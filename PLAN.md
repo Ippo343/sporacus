@@ -27,12 +27,13 @@ One relay, several reasons to run. In priority order:
 
 1. **Safety limits**
 2. **Manual override**: on or off for a chosen time, then back to automatic.
-3. **Emergency cooling**: vent while the temperature is above a threshold you set; stop once it is 1 °C below it.
+3. **Emergency cooling**: a last resort, because it dries the box out. Vent above 35 °C (configurable), stop once it is
+   1 °C below. The heating mat's own controller handles normal temperature.
 4. **Mist spread**: a burst of a few seconds, a set delay after each mist pulse. 0 disables it.
 5. **Fresh air**: every X min for Y min, starting at 1 min every 15 min, but **humidity comes first** (see Mister). With
    a failed sensor it simply follows the timer. Needs no clock.
 
-The UI always shows the current reason.
+The UI always shows the current reason, see "Explaining itself".
 
 ### Mister
 
@@ -87,6 +88,16 @@ The UI always shows the current reason.
 ### Without a grow in progress
 
 Fans and mister stay off until a grow is started. Live readings and manual override still work.
+
+### Explaining itself
+
+So nobody has to remember the rules, and friends can look them up instead of asking.
+
+- **On the main page:** a short text saying what the box is doing, why, and what happens next and when. For example: "Letting
+  the mist settle. Humidity is 87 %, just under the 90 % target. It misted at 14:22 and checks again at 14:25."
+- **"How Sporacus decides" page:** all the rules in plain words, with the band that applies now highlighted.
+- **Never written by hand twice:** the controller reports its decision as a reason plus the numbers behind it, and the
+  text is built from that and the live settings. A test checks that every reason has a text.
 
 ### Alerts
 
@@ -263,7 +274,7 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 ## 7. Open points
 
 1. ~~Project name~~: Sporacus ("No, I'm Sporacus!"), successor to "Henry Il Selvaggio".
-2. Starting values for pulse and settle times, cooling threshold and limits.
+2. Starting values for alert limits (too hot, too cold).
 3. Relay signal: unknown whether high or low means on. One setting in the code; first bench test with fans and mister
    unplugged. Also, at power-up: some level shifters pull their inputs high, which could switch a relay on for a moment while the
    board boots. Check on the bench.
