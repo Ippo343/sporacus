@@ -203,7 +203,9 @@ Flashing new firmware over USB leaves the history intact as long as this layout 
    time. If round 3 still finds a real problem, work stops and the coordinator rethinks the task.
 4. `/prep-pr` tidies the commits, runs all tests on every commit and opens the PR.
 5. The coordinator reviews the cleared PR and sends problems back to the implementer.
-6. **You approve every merge.** If you're away, the next task can be stacked on top of the unmerged branch.
+6. The coordinator merges once the PR is reviewed and its full test sweep is green. Standing authorization given
+   2026-12-26, until revoked; before that, and if revoked, you approve every merge.
+7. The full sweep also runs on battery (`-AllowBattery`). Standing authorization given 2026-12-26, until revoked.
 
 **Limits**
 
@@ -222,9 +224,9 @@ Flashing new firmware over USB leaves the history intact as long as this layout 
 
 ## 6. GUI mockups first
 
-First version, awaiting feedback: https://claude.ai/artifact/LcwzYQmEAmtmDU5CqtKxG7
+**Approved 2026-12-26**, the reference for the web app: https://claude.ai/artifact/LcwzYQmEAmtmDU5CqtKxG7
 
-No GUI code until you approve mockups. Clickable, phone-sized pages with made-up data, starting from andromeda's look:
+Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 
 1. Status: readings, what is running and why, next events, override, alert banner
 2. History: charts and event list
