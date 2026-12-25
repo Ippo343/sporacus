@@ -27,12 +27,13 @@ One relay, several reasons to run. In priority order:
 
 1. **Safety limits**
 2. **Manual override**: on or off for a chosen time, then back to automatic.
-3. **Emergency cooling**: vent while the temperature is above a threshold you set; stop once it is 1 °C below it.
+3. **Emergency cooling**: a last resort, because it dries the box out. Vent above 35 °C (configurable), stop once it is
+   1 °C below. The heating mat's own controller handles normal temperature.
 4. **Mist spread**: a burst of a few seconds, a set delay after each mist pulse. 0 disables it.
 5. **Fresh air**: every X min for Y min, starting at 1 min every 15 min, but **humidity comes first** (see Mister). With
    a failed sensor it simply follows the timer. Needs no clock.
 
-The UI always shows the current reason.
+The UI always shows the current reason, see "Explaining itself".
 
 ### Mister
 
@@ -49,7 +50,8 @@ The UI always shows the current reason.
 
 - **Humidity comes far before fresh air.** **(details proposed)**
   - Fresh air only runs at 85 % or more. Below that it is put off until humidity has recovered.
-  - A pulse that is due goes first, including its 3 min wait and the new measurement.
+  - A pulse that is due goes first, including its 3 min wait and the new measurement. At 85 % or more that is one pulse
+    at most, then fresh air gets its turn. Otherwise a box hovering just under the target would never get any.
   - A fresh-air run stops early if humidity falls below 75 %.
   - After 2 hours without fresh air, one normal run (1 min) happens anyway, so an empty tank can't cut off the air for
     days.
@@ -58,7 +60,15 @@ The UI always shows the current reason.
 - Maximum run time (60 s, never above 120 s) and minimum rest (30 s, never below 10 s) apply always, including during a manual override. The mister also
   rests first after every restart, so a reboot loop can't keep it on. These limits are a backstop against bugs and
   soaking, chosen by judgement, not taken from the mister's specifications. **(values proposed)**
-- **Sensor failure:** switches to a conservative fixed cycle and raises a fault.
+- **Sensor failure:** raises a fault and repeats what worked: the same amount of misting as in the last 24 hours with a
+  working sensor, in evenly spread 10 s pulses. Details **(proposed)**:
+  - It is the same average duty cycle, not a replay: total mist seconds divided by usable hours, frozen when the sensor
+    fails. Example: 15 min of mist in 24 h is 37.5 s an hour, so one 10 s pulse every 16 min.
+  - Hours with a manual override, a suspected empty tank or no grow don't count.
+  - With less than 6 usable hours, it uses the fixed timer instead: 10 s every 20 min (configurable).
+  - Never less than 10 s an hour, never more than 10 s every 5 min, so one odd day can't flood or dry the box.
+  - The learned amount is saved every hour, so it survives a restart, and is cleared when a grow is finished.
+  - Known gap: it repeats yesterday even if today is drier.
 
 ### Humidity out of sensor range
 
@@ -69,8 +79,8 @@ The UI always shows the current reason.
   that zone. Too humid also means no misting is needed, so control still works.
 - It is a **warning in the app, not a Telegram alert**: right after misting it is normal and even desirable.
   **(proposed)**
-- **Stuck sensor:** if it stays above the limit for hours, even through fresh-air cycles, raise a real fault: the
-  sensor is probably wet or broken. Then use the sensor-failure mist cycle. **(proposed)**
+- **Stuck sensor: not detected automatically for now.** Hours above 90 % used to look suspicious, but with a 90 % target
+  that is what a healthy box does. Reconsider with real data. **(proposed)**
 - The target can be set up to 90 % with the DHT11, the last value it can confirm. The sensor can tell that 90 % has been
   reached, not how far above it the box is.
 
@@ -88,10 +98,20 @@ The UI always shows the current reason.
 
 Fans and mister stay off until a grow is started. Live readings and manual override still work.
 
+### Explaining itself
+
+So nobody has to remember the rules, and friends can look them up instead of asking.
+
+- **On the main page:** a short text saying what the box is doing, why, and what happens next and when. For example: "Letting
+  the mist settle. Humidity is 87 %, just under the 90 % target. It misted at 14:22 and checks again at 14:25."
+- **"How Sporacus decides" page:** all the rules in plain words, with the band that applies now highlighted.
+- **Never written by hand twice:** the controller reports its decision as a reason plus the numbers behind it, and the
+  text is built from that and the live settings. A test checks that every reason has a text.
+
 ### Alerts
 
 - Banner in the web app, status light, and Telegram message when a fault starts and when it clears.
-- Faults: sensor failed or stuck, tank probably empty, too hot, too cold, humidity too low for too long. **(list proposed)**
+- Faults: sensor failed, tank probably empty, too hot, too cold, humidity too low for too long. **(list proposed)**
 - No "too humid" alert, for the same reason there is no humidity venting.
 - Known gap: with no power or no WiFi the box can't send anything. Messages queue until WiFi returns.
 
@@ -158,6 +178,7 @@ Always compiled in: there are no public releases, and it needs a USB cable.
 - **Faults:** empty tank, WiFi loss, full history, reboot in the middle of a write. **Fill the history** with made-up data.
 - `OutputGuard` always runs on real time and can't be bypassed, so a test can't leave the mister running. **(proposed)**
 - The harness refuses destructive tests while a grow is in progress, unless forced. **(proposed)**
+- Fake readings never reach the history or the learned misting.
 - Every later task adds its own commands and board tests.
 
 ### Data retention
@@ -250,7 +271,8 @@ Flashing new firmware over USB leaves the history intact as long as this layout 
 
 ## 6. GUI mockups first
 
-**Approved 2026-12-26**, the reference for the web app: https://claude.ai/artifact/LcwzYQmEAmtmDU5CqtKxG7
+**Approved 2026-12-26**, the reference for the web app. Includes the status explanation and
+the "How Sporacus decides" page: https://claude.ai/artifact/LcwzYQmEAmtmDU5CqtKxG7
 
 Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 
@@ -263,7 +285,7 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 ## 7. Open points
 
 1. ~~Project name~~: Sporacus ("No, I'm Sporacus!"), successor to "Henry Il Selvaggio".
-2. Starting values for pulse and settle times, cooling threshold and limits.
+2. Starting values for alert limits (too hot, too cold).
 3. Relay signal: unknown whether high or low means on. One setting in the code; first bench test with fans and mister
    unplugged. Also, at power-up: some level shifters pull their inputs high, which could switch a relay on for a moment while the
    board boots. Check on the bench.
@@ -274,8 +296,8 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 ## 8. Build order (proposed)
 
 1. Repository, `AGENTS.md`, adapted `/prep-pr`, build and test setup. **Done 2026-12-26.**
-2. Board bring-up, in two tasks: (a) relays, output guard, sensor, **done 2026-12-26**; (b) God mode console and board test harness. Pins: sensor GPIO4, fans GPIO5, mister GPIO6.
-3. Control logic with tests and simulator.
+2. Board bring-up, in two tasks: (a) relays, output guard, sensor, **done 2026-12-26**; (b) God mode console, **done 2026-12-26**, and board test harness. Pins: sensor GPIO4, fans GPIO5, mister GPIO6.
+3. In two tasks: (a) control logic; (b) simulator, learned misting, and the explanation texts.
 4. History store.
 5. WiFi, access point, web server.
 6. Web app, from the approved mockups.
