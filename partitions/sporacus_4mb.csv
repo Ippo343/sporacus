@@ -1,0 +1,9 @@
+# Sporacus 4 MB partition table (ESP32-S3-Zero). Everything sums to exactly 4 MiB, counting the
+# 36 KiB of bootloader and table below 0x9000. One app slot: no OTA, so no otadata, and no
+# coredump or filesystem partition. Moving `history` loses the recorded data on reflash.
+# `history` is raw ring buffers with a custom data subtype (include/flash-layout.h).
+#
+# Name,   Type, SubType, Offset,   Size,     Flags
+nvs,      data, nvs,     0x9000,   0x27000,
+app,      app,  factory, 0x30000,  0x1F0000,
+history,  data, 0x40,    0x220000, 0x1E0000,
