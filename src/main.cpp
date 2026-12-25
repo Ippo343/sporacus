@@ -6,18 +6,26 @@
 #include <cstdlib>
 
 #include "board.h"
+#include "console.h"
+#include "control.h"
 #include "dht11.h"
 #include "flash-layout.h"
-#include "output-guard.h"
+#include "line-reader.h"
 #include "relays.h"
+#include "serial-console.h"
 #include "version.h"
 
 namespace
 {
 constexpr uint32_t kReadingPrintMs = 10000;
+constexpr uint32_t kBytesPerLoop = 128;
+constexpr uint32_t kRebootDelayMs = 200;  // lets the reply leave
 
 Dht11 sensor(Board::kDhtDataPin);
-OutputGuard guard;
+Control control(sensor, Dht11Decoder::kTrustedRange);
+LineReader reader;
+bool rebootPending = false;
+uint32_t rebootAskedMs = 0;
 
 const char* resetReasonName(esp_reset_reason_t reason)
 {
@@ -61,21 +69,23 @@ void printHistoryPartition()
         FlashLayout::kHistoryName);
     if (history == nullptr)
     {
-        Serial.println("history partition: MISSING");
+        SerialConsole::print("history partition: MISSING");
         return;
     }
-    Serial.printf("history partition: %s, %" PRIu32 " bytes (expected %" PRIu32 ")\n",
-                  history->size == FlashLayout::kHistorySize ? "ok" : "WRONG SIZE", history->size,
-                  FlashLayout::kHistorySize);
+    SerialConsole::print("history partition: %s, %" PRIu32 " bytes (expected %" PRIu32 ")",
+                         history->size == FlashLayout::kHistorySize ? "ok" : "WRONG SIZE",
+                         history->size, FlashLayout::kHistorySize);
 }
 
 void printBanner()
 {
-    Serial.printf("\nSporacus %s\n", VERSION);
-    Serial.printf("board: ESP32-S3-Zero (%s)\n", ESP.getChipModel());
-    Serial.printf("reset reason: %s\n", resetReasonName(esp_reset_reason()));
-    Serial.printf("free heap: %" PRIu32 " bytes\n", ESP.getFreeHeap());
+    SerialConsole::print("%s", "");
+    SerialConsole::print("Sporacus %s", VERSION);
+    SerialConsole::print("board: ESP32-S3-Zero (%s)", ESP.getChipModel());
+    SerialConsole::print("reset reason: %s", resetReasonName(esp_reset_reason()));
+    SerialConsole::print("free heap: %" PRIu32 " bytes", ESP.getFreeHeap());
     printHistoryPartition();
+    SerialConsole::print("console: type help");
 }
 
 const char* humidityRangeNote(HumidityRange range)
@@ -95,60 +105,92 @@ const char* humidityRangeNote(HumidityRange range)
 void printSensor(uint32_t nowMs)
 {
     static SensorState shownState = SensorState::Waiting;
+    static bool shownInjected = false;
     static bool readingShown = false;
     static uint32_t readingShownMs = 0;
 
-    const SensorReading& reading = sensor.reading();
-    if (reading.state != shownState)
+    const SensorReading& reading = control.sensor.reading();
+    const bool injected = control.sensor.injected();
+    const char* note = injected ? " (injected)" : "";
+    if (reading.state != shownState || injected != shownInjected)
     {
         shownState = reading.state;
+        shownInjected = injected;
+        readingShown = false;
         if (reading.state == SensorState::Ok)
-            Serial.println("sensor: ok");
-        else
-            Serial.printf("sensor: failed (%s)\n", Dht11Decoder::errorName(sensor.lastError()));
+            SerialConsole::print("sensor: ok%s", note);
+        else if (reading.state == SensorState::Failed)
+            SerialConsole::print(
+                "sensor: failed (%s)",
+                injected ? "injected" : Dht11Decoder::errorName(sensor.lastError()));
     }
     if (reading.state != SensorState::Ok) return;
     if (readingShown && nowMs - readingShownMs < kReadingPrintMs) return;
     readingShown = true;
     readingShownMs = nowMs;
-    Serial.printf("reading: %s%d.%d C, %d.%d %%RH%s\n", reading.temperatureTenths < 0 ? "-" : "",
-                  std::abs(reading.temperatureTenths) / 10,
-                  std::abs(reading.temperatureTenths) % 10, reading.humidityTenths / 10,
-                  reading.humidityTenths % 10, humidityRangeNote(reading.range));
+    SerialConsole::print(
+        "reading%s: %s%d.%d C, %d.%d %%RH%s", note, reading.temperatureTenths < 0 ? "-" : "",
+        std::abs(reading.temperatureTenths) / 10, std::abs(reading.temperatureTenths) % 10,
+        reading.humidityTenths / 10, reading.humidityTenths % 10, humidityRangeNote(reading.range));
+}
+
+// At most one command a loop, so that control.update() runs between any two of them.
+void pollConsole(uint32_t nowMs)
+{
+    static char reply[Console::kReplySize];
+    for (uint32_t i = 0; i < kBytesPerLoop && !rebootPending && Serial.available() > 0; ++i)
+    {
+        const LineReader::Result result = reader.feed(static_cast<char>(Serial.read()), nowMs);
+        if (result == LineReader::Result::None) continue;
+
+        Console::Action action = Console::Action::None;
+        if (result == LineReader::Result::Line)
+        {
+            const Console::DeviceInfo info{VERSION, resetReasonName(esp_reset_reason()),
+                                           ESP.getFreeHeap(),
+                                           Dht11Decoder::errorName(sensor.lastError())};
+            action = Console::handle(reader.line(), nowMs, control, info, reply, sizeof(reply));
+        }
+        else
+        {
+            Console::reject(result == LineReader::Result::Overlong ? "line too long" : "not text",
+                            reply, sizeof(reply));
+        }
+
+        if (action == Console::Action::Banner) printBanner();
+        if (reply[0] != '\0') SerialConsole::writeLine(reply);
+        if (action == Console::Action::Reboot)
+        {
+            rebootPending = true;
+            rebootAskedMs = nowMs;
+        }
+        return;
+    }
 }
 }  // namespace
 
 void setup()
 {
     Relays::begin();  // first, so nothing can delay it
-    Serial.begin(115200);
-    Serial.setTxTimeoutMs(0);  // drop output rather than wait for a host that is not reading
-    enableLoopWDT();           // the core feeds it between loop() calls
+    SerialConsole::begin();
+    enableLoopWDT();  // the core feeds it between loop() calls
     sensor.begin(millis());
 }
 
 void loop()
 {
     // USB serial has no host at boot and nothing may wait for one, so the banner is printed when
-    // the link comes up, which may be before a monitor is open. Reopening a monitor is not seen as
-    // a new connection: any input, such as Enter, prints it again.
+    // the link comes up, which may be before a monitor is open. The banner command repeats it.
     static bool hostConnected = false;
     const bool connected = static_cast<bool>(Serial);
-    bool asked = false;
-    while (Serial.available() > 0)
-    {
-        Serial.read();
-        asked = true;
-    }
-    if (asked || (connected && !hostConnected)) printBanner();
+    if (connected && !hostConnected) printBanner();
     hostConnected = connected;
 
     const uint32_t nowMs = millis();
-    sensor.update(nowMs);
-    // Nothing asks for an output yet.
-    const GuardResult outputs = guard.update(nowMs, {false, false});
-    Relays::write(outputs);
+    pollConsole(nowMs);
+    Relays::write(control.update(nowMs));
     printSensor(nowMs);
+    if (rebootPending && nowMs - rebootAskedMs >= kRebootDelayMs) ESP.restart();
 
     delay(1);  // lets the idle task run instead of spinning the core
 }
