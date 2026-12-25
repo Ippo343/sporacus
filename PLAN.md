@@ -61,6 +61,8 @@ The UI always shows the current reason, see "Explaining itself".
   soaking, chosen by judgement, not taken from the mister's specifications. **(values proposed)**
 - **Sensor failure:** raises a fault and repeats what worked: the same amount of misting as in the last 24 hours with a
   working sensor, in evenly spread 10 s pulses. Details **(proposed)**:
+  - It is the same average duty cycle, not a replay: total mist seconds divided by usable hours, frozen when the sensor
+    fails. Example: 15 min of mist in 24 h is 37.5 s an hour, so one 10 s pulse every 16 min.
   - Hours with a manual override, a suspected empty tank or no grow don't count.
   - With less than 6 usable hours, it uses the fixed timer instead: 10 s every 20 min (configurable).
   - Never less than 10 s an hour, never more than 10 s every 5 min, so one odd day can't flood or dry the box.
