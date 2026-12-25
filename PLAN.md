@@ -261,7 +261,8 @@ Flashing new firmware over USB leaves the history intact as long as this layout 
 
 ## 6. GUI mockups first
 
-**Approved 2026-12-26**, the reference for the web app: https://claude.ai/artifact/LcwzYQmEAmtmDU5CqtKxG7
+**Approved 2026-12-26**, the reference for the web app. The status explanation and the "How Sporacus decides" page were
+added later that day and await approval: https://claude.ai/artifact/LcwzYQmEAmtmDU5CqtKxG7
 
 Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 
