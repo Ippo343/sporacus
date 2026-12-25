@@ -55,7 +55,7 @@ The UI always shows the current reason.
     days.
 - Never mists during a fresh-air cycle; one that comes due mid-pulse waits for the pulse to end. Emergency cooling
   does not block misting, otherwise a hot day would dry the box out. **(proposed)**
-- Maximum run time (60 s) and minimum rest (30 s) apply always, including during a manual override. The mister also
+- Maximum run time (60 s, never above 120 s) and minimum rest (30 s, never below 10 s) apply always, including during a manual override. The mister also
   rests first after every restart, so a reboot loop can't keep it on. These limits are a backstop against bugs and
   soaking, chosen by judgement, not taken from the mister's specifications. **(values proposed)**
 - **Sensor failure:** switches to a conservative fixed cycle and raises a fault.
@@ -274,7 +274,7 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 ## 8. Build order (proposed)
 
 1. Repository, `AGENTS.md`, adapted `/prep-pr`, build and test setup. **Done 2026-12-26.**
-2. Board bring-up, in two tasks: (a) relays, output guard, sensor; (b) God mode console and board test harness. Pins: sensor GPIO4, fans GPIO5, mister GPIO6.
+2. Board bring-up, in two tasks: (a) relays, output guard, sensor, **done 2026-12-26**; (b) God mode console and board test harness. Pins: sensor GPIO4, fans GPIO5, mister GPIO6.
 3. Control logic with tests and simulator.
 4. History store.
 5. WiFi, access point, web server.
