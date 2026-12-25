@@ -59,7 +59,13 @@ The UI always shows the current reason, see "Explaining itself".
 - Maximum run time (60 s, never above 120 s) and minimum rest (30 s, never below 10 s) apply always, including during a manual override. The mister also
   rests first after every restart, so a reboot loop can't keep it on. These limits are a backstop against bugs and
   soaking, chosen by judgement, not taken from the mister's specifications. **(values proposed)**
-- **Sensor failure:** switches to a conservative fixed cycle and raises a fault.
+- **Sensor failure:** raises a fault and repeats what worked: the same amount of misting as in the last 24 hours with a
+  working sensor, in evenly spread 10 s pulses. Details **(proposed)**:
+  - Hours with a manual override, a suspected empty tank or no grow don't count.
+  - With less than 6 usable hours, it uses the fixed timer instead: 10 s every 20 min (configurable).
+  - Never less than 10 s an hour, never more than 10 s every 5 min, so one odd day can't flood or dry the box.
+  - The learned amount is saved every hour, so it survives a restart, and is cleared when a grow is finished.
+  - Known gap: it repeats yesterday even if today is drier.
 
 ### Humidity out of sensor range
 
