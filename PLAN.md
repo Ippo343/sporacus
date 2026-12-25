@@ -38,7 +38,8 @@ The UI always shows the current reason.
 - **Pulse and wait:** below the minimum humidity (85 % to start with), mist for N seconds, wait for the spread and settling, measure again.
 - Never mists during a fresh-air cycle; one that comes due mid-pulse waits for the pulse to end. Emergency cooling
   does not block misting, otherwise a hot day would dry the box out. **(proposed)**
-- Maximum run time and minimum rest apply always, including during a manual override.
+- Maximum run time (20 s) and minimum rest (30 s) apply always, including during a manual override. The mister also
+  rests first after every restart, so a reboot loop can't keep it on. **(values proposed)**
 - **Sensor failure:** switches to a conservative fixed cycle and raises a fault.
 
 ### Humidity out of sensor range
@@ -245,8 +246,9 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 
 ## 8. Build order (proposed)
 
-1. Repository, `AGENTS.md`, adapted `/prep-pr`, build and test setup.
-2. Board bring-up: relays, sensor, output guard, God mode console and board test harness.
+1. Repository, `AGENTS.md`, adapted `/prep-pr`, build and test setup. **Done 2026-12-26.**
+2. Board bring-up, in two tasks: (a) relays, output guard, sensor; (b) God mode console and board test harness. Then the
+   first bench test. Pins: sensor GPIO4, fans GPIO5, mister GPIO6.
 3. Control logic with tests and simulator.
 4. History store.
 5. WiFi, access point, web server.
