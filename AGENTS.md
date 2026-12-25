@@ -39,7 +39,8 @@ Otherwise search: headers `include/<topic>.h`, implementations `src/<topic>.cpp`
 - One task at a time. Two at most, only if both are simple and touch different files, each in its own worktree.
 - At most 3 review rounds, a new reviewer each. If round 3 still finds a real problem, stop: the coordinator
   splits the task smaller before retrying.
-- **The user approves every merge.** Unmerged work can be stacked on.
+- **The coordinator merges** after review and a green sweep, under the user's standing authorization of 2026-12-26,
+  until revoked (then the user approves every merge). Unmerged work can be stacked on.
 - **Anything with a look** (web UI, status light): the user's visual sign-off comes before the PR.
 
 ## Workflow
@@ -47,7 +48,7 @@ Otherwise search: headers `include/<topic>.h`, implementations `src/<topic>.cpp`
 1. **Branch** off `origin/main` (`git switch -c <branch> origin/main`).
 2. **Commits**: logically isolated, independently revertable, each explaining *why*.
 3. **Finish → `/prep-pr`, unasked.** It reviews, folds history, verifies every commit and opens the PR.
-4. **Never merge without the user's explicit, per-PR approval.** Report the URL and stop.
+4. **Implementers never merge.** Report the URL and stop.
 
 ## Build and test
 
@@ -58,7 +59,8 @@ Run from PowerShell (Git Bash's PATH shadows the compiler the native build needs
 & "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe" run -e esp32_s3_zero   # firmware
 ```
 
-There is no CI: these runs are the only checks. `pio run -t erase` wipes the settings and history too.
+There is no CI: these runs are the only checks. The user has authorized the full sweep on battery until revoked:
+run `verify-commits.ps1 -AllowBattery` and open a normal PR (if revoked, the skill's "On battery" applies). `pio run -t erase` wipes the settings and history too.
 
 Formatting: install the clang-format hook once per clone with
 `cp build-scripts/pre-commit.hook .git/hooks/pre-commit` (needs `clang-format` on PATH).

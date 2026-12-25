@@ -4,13 +4,13 @@ description: >-
   Turn the current branch into a review-ready pull request: review the whole diff with a fresh
   subagent and fix what it finds (at most 3 rounds), fold history, verify the tip and every commit,
   push and open the PR; a stack of PRs when the branch holds several independent items. On battery
-  it stops after review and folding and opens a draft. Invoke as soon as a line of work is
+  it sweeps anyway while the user's authorization stands. Invoke as soon as a line of work is
   finished, or when the user says "prep a PR", "get this PR-ready", "open the PR".
 ---
 
 # prep-pr
 
-Phases 0-5 run when the branch is ready; Phase 6 after the PR has merged. There is no CI: Phase 4
+Phases 0-5 run when the branch is ready; Phase 6 merges and cleans up. There is no CI: Phase 4
 is the **only** thing that tests a PR, single-commit ones included.
 
 Scripts are in this skill's `scripts/`; run them from PowerShell with
@@ -103,7 +103,10 @@ fold-commits.ps1 -Keep <sha>,<sha> [-DryRun]     # the first commit must be kept
 
 It folds everything not kept and asserts the final tree is unchanged.
 
-## Phase 4: verify (skipped entirely on battery)
+## Phase 4: verify
+
+**Battery:** the user has authorized the full sweep on battery until revoked. Add `-AllowBattery` to
+`verify-commits.ps1` and open a normal PR. If revoked, skip this phase on battery and follow "On battery" below.
 
 **Anything with a look** (web UI, status light) needs the user's visual sign-off before this.
 
@@ -136,7 +139,7 @@ Prose-only changes (`*.md`) skip the sweep; changes to the skill's scripts do no
 
 ### On battery
 
-Open a **draft** (`--draft`; each layer of a stack) whose body **opens** with:
+Only if the authorization in Phase 4 has been revoked. Open a **draft** (`--draft`; each layer of a stack) whose body **opens** with:
 
 ```markdown
 ## BLOCKED - verification sweep not run
@@ -156,8 +159,9 @@ Closing it out later, on AC: run the list above; on a RED, fix the branch (fixup
 
 ## Phase 6: merge and clean up
 
-Only with the user's explicit approval of that PR (a stack: of the stack), and never while its body
-still opens with the BLOCKED section.
+Not the implementer's job. The coordinator merges after review and a green sweep, under the user's
+standing authorization of 2026-12-26, until revoked (then only with the user's explicit approval of
+that PR, or of the stack). Never while the body still opens with the BLOCKED section.
 
 - If the branch has its own worktree, `git worktree remove` it first.
 - `gh pr merge <n> --merge --delete-branch`. If GitHub reports conflicts: `git fetch origin`,
