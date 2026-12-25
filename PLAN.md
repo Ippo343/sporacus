@@ -28,14 +28,14 @@ One relay, several reasons to run. In priority order:
 1. **Safety limits**
 2. **Manual override**: on or off for a chosen time, then back to automatic.
 3. **Emergency cooling**: vent while the temperature is above a threshold you set; stop once it is 1 °C below it.
-4. **Fresh air**: every X min for Y min. Always active, even with a dead sensor. Needs no clock.
+4. **Fresh air**: every X min for Y min, starting at 1 min every 15 min. Always active, even with a dead sensor. Needs no clock.
 5. **Mist spread**: a burst of a few seconds, a set delay after each mist pulse. 0 disables it.
 
 The UI always shows the current reason.
 
 ### Mister
 
-- **Pulse and wait:** below the minimum humidity, mist for N seconds, wait for the spread and settling, measure again.
+- **Pulse and wait:** below the minimum humidity (85 % to start with), mist for N seconds, wait for the spread and settling, measure again.
 - Never mists during a fresh-air cycle; one that comes due mid-pulse waits for the pulse to end. Emergency cooling
   does not block misting, otherwise a hot day would dry the box out. **(proposed)**
 - Maximum run time and minimum rest apply always, including during a manual override.
@@ -73,7 +73,31 @@ The UI always shows the current reason.
 
 - Charts: day / week / month, with fan and mist activity marked.
 - Event list, CSV download.
-- Named grows with start, end and notes.
+
+### The current grow
+
+One grow at a time. There is no way to run several side by side.
+
+- **Start:** give it a name. **During:** add dated notes and harvests; both are marked on the charts.
+- **Harvests are logged per flush**, with date and grams, and can be corrected or deleted.
+- **Finish:** the app offers the CSV download and asks for confirmation. The report is written and verified first; only
+  then are the readings, events and diary cleared, so a power cut can't lose both. WiFi and settings stay.
+- Full charts cover the whole grow in progress; see the tiers in section 3.
+
+### Harvest reports
+
+The last **10** finished grows, in detail (2 or 3 grows a year are expected). Each report holds:
+
+- name, start and end dates, final note, and the dated diary notes
+- every flush: date, grams, days since the start or the previous flush, plus the total
+- one line per day: lowest, average and highest temperature and humidity, misting time, fan time, share of time at or
+  above the minimum humidity
+- settings used, including changes made during the grow
+- faults: what, when, how long
+
+Daily figures are gathered as the grow runs, so they cover all of it even after detailed readings are overwritten.
+When all 10 slots are full, finishing a grow replaces the oldest report, after a warning and an offer to download it.
+Reports can be deleted one by one.
 
 ### Setup
 
@@ -97,6 +121,19 @@ web app <--> WebSocket commands + state broadcast
 - The control loop never waits for network or flash. A watchdog restarts a hung board, and relays start off.
 - **Telegram** runs in its own task, because an encrypted connection can block for seconds.
 
+### God mode
+
+Andromeda's USB serial console (one JSON object per line) and its Python harness that runs tests on the real board.
+Always compiled in: there are no public releases, and it needs a USB cable.
+
+- **Fake sensor:** any reading, or a dead, stuck or out-of-range sensor.
+- **Fast clock** for the control logic, to check a day of cycles in minutes.
+- **Read everything:** outputs and reasons, controller state, settings, history, memory.
+- **Faults:** empty tank, WiFi loss, full history, reboot in the middle of a write. **Fill the history** with made-up data.
+- `OutputGuard` always runs on real time and can't be bypassed, so a test can't leave the mister running. **(proposed)**
+- The harness refuses destructive tests while a grow is in progress, unless forced. **(proposed)**
+- Every later task adds its own commands and board tests.
+
 ### Data retention
 
 Three tiers, each fed directly from the live readings. Sizes are coarse; exact record formats come at implementation.
@@ -105,14 +142,15 @@ Three tiers, each fed directly from the live readings. Sizes are coarse; exact r
 |---|---|---|---|---|
 | Fine | 5 s | 24 hours | 192 KB | Watching single mist pulses, tuning |
 | Medium | 1 min | 14 days | 192 KB | Day and week charts |
-| Coarse | 10 min, with min / average / max | 60 days, or 1 year **(proposed)** | 192 KB, or 832 KB | Month charts, comparing grows |
+| Coarse | 10 min, with min / average / max | about 6 months | 448 KB | Charts of the whole grow |
 | Events | each pulse, vent, fault, change, reboot | 60 days at up to about 540 a day | 512 KB | Event list, chart markers |
-| Grows and notes | - | until you delete them | 64 KB | Grow list |
+| Current grow's diary | - | until the grow is finished | 64 KB | Notes and harvests |
+| Harvest reports | one line per day, plus details | last 10 grows | 160 KB (16 KB each) | Past grows |
 
 - 5 s is about as fast as is useful: the DHT11 takes 6 s or more to respond to a change.
 - Coarse records keep the minimum and maximum so short spikes don't vanish in the average.
 - Charts pick the finest tier that covers the visible period. CSV download lets you choose the tier.
-- The oldest records in each tier are overwritten first. Total: 1.13 MB with 60 days of coarse data, 1.75 MB with a year.
+- The oldest records in each tier are overwritten first. Total: 1.53 MB of the 1.88 MB data area.
 - Ring buffers written straight to the data partition, with no file system: a power cut loses at most the record being
   written, and flash wear is negligible.
 - **Time:** records made before the clock is known are stored against a boot number and uptime, then dated once the
@@ -139,7 +177,7 @@ Flashing new firmware over USB leaves the history intact as long as this layout 
 | Write queue and settings helpers | Serial console | Battery, brightness, power |
 | Log ring and loggers | mDNS (theirs is mostly multi-lamp logic) | Multi-lamp "constellation" |
 | UI build into one gzipped page, WiFi and time views | Native simulator and Node bridge | Mutation and coverage tooling |
-| `/prep-pr` scripts, `AGENTS.md` structure | `/prep-pr` review checklist and test commands | `/release` |
+| `/prep-pr` scripts, `AGENTS.md` structure, on-board test harness | `/prep-pr` review checklist and test commands | `/release` |
 
 - **New standalone repository, locally and on GitHub**, copying files rather than sharing a library: andromeda's web
   layer is tied to its render loop and OTA. Private, like `andromeda-dev`. **(visibility proposed)**
@@ -188,22 +226,23 @@ No GUI code until you approve mockups. Clickable, phone-sized pages with made-up
 
 1. Status: readings, what is running and why, next events, override, alert banner
 2. History: charts and event list
-3. Grows
+3. Current grow, finishing it, and harvest reports
 4. Settings: humidity, fresh air, cooling, alerts and Telegram
 5. WiFi, time and device pages, adapted from andromeda
 
 ## 7. Open points
 
 1. ~~Project name~~: Sporacus ("No, I'm Sporacus!"), successor to "Henry Il Selvaggio".
-2. Starting values: minimum humidity, fresh-air cycle, pulse and settle times, limits.
-3. Relays at power-up: some level shifters pull their inputs high, which could switch a relay on for a moment while the
-   board boots. Check on the bench, along with whether high or low means on.
+2. Starting values for pulse and settle times, cooling threshold and limits.
+3. Relay signal: unknown whether high or low means on. One setting in the code; first bench test with fans and mister
+   unplugged. Also, at power-up: some level shifters pull their inputs high, which could switch a relay on for a moment while the
+   board boots. Check on the bench.
 4. Sensor position: away from the direct mist path, or it reads wet.
 
 ## 8. Build order (proposed)
 
 1. Repository, `AGENTS.md`, adapted `/prep-pr`, build and test setup.
-2. Board bring-up: relays, sensor, output guard.
+2. Board bring-up: relays, sensor, output guard, God mode console and board test harness.
 3. Control logic with tests and simulator.
 4. History store.
 5. WiFi, access point, web server.
