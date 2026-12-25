@@ -247,13 +247,14 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 ## 8. Build order (proposed)
 
 1. Repository, `AGENTS.md`, adapted `/prep-pr`, build and test setup. **Done 2026-12-26.**
-2. Board bring-up, in two tasks: (a) relays, output guard, sensor; (b) God mode console and board test harness. Then the
-   first bench test. Pins: sensor GPIO4, fans GPIO5, mister GPIO6.
+2. Board bring-up, in two tasks: (a) relays, output guard, sensor; (b) God mode console and board test harness. Pins: sensor GPIO4, fans GPIO5, mister GPIO6.
 3. Control logic with tests and simulator.
 4. History store.
 5. WiFi, access point, web server.
 6. Web app, from the approved mockups.
 7. Alerts and Telegram.
-8. Run on the real box without mushrooms for a few days and tune.
+8. First bench test, with fans and mister unplugged: relay signal, sensor, on-board tests, everything above. Decided
+   2026-12-26: write all the software first, debug on hardware afterwards. Until then every PR says what is untested.
+9. Run on the real box without mushrooms for a few days and tune.
 
 The mockups can be made and approved at any point before step 6.
