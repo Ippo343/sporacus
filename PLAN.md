@@ -50,7 +50,8 @@ The UI always shows the current reason, see "Explaining itself".
 
 - **Humidity comes far before fresh air.** **(details proposed)**
   - Fresh air only runs at 85 % or more. Below that it is put off until humidity has recovered.
-  - A pulse that is due goes first, including its 3 min wait and the new measurement.
+  - A pulse that is due goes first, including its 3 min wait and the new measurement. At 85 % or more that is one pulse
+    at most, then fresh air gets its turn. Otherwise a box hovering just under the target would never get any.
   - A fresh-air run stops early if humidity falls below 75 %.
   - After 2 hours without fresh air, one normal run (1 min) happens anyway, so an empty tank can't cut off the air for
     days.
@@ -78,8 +79,8 @@ The UI always shows the current reason, see "Explaining itself".
   that zone. Too humid also means no misting is needed, so control still works.
 - It is a **warning in the app, not a Telegram alert**: right after misting it is normal and even desirable.
   **(proposed)**
-- **Stuck sensor:** if it stays above the limit for hours, even through fresh-air cycles, raise a real fault: the
-  sensor is probably wet or broken. Then use the sensor-failure mist cycle. **(proposed)**
+- **Stuck sensor: not detected automatically for now.** Hours above 90 % used to look suspicious, but with a 90 % target
+  that is what a healthy box does. Reconsider with real data. **(proposed)**
 - The target can be set up to 90 % with the DHT11, the last value it can confirm. The sensor can tell that 90 % has been
   reached, not how far above it the box is.
 
@@ -110,7 +111,7 @@ So nobody has to remember the rules, and friends can look them up instead of ask
 ### Alerts
 
 - Banner in the web app, status light, and Telegram message when a fault starts and when it clears.
-- Faults: sensor failed or stuck, tank probably empty, too hot, too cold, humidity too low for too long. **(list proposed)**
+- Faults: sensor failed, tank probably empty, too hot, too cold, humidity too low for too long. **(list proposed)**
 - No "too humid" alert, for the same reason there is no humidity venting.
 - Known gap: with no power or no WiFi the box can't send anything. Messages queue until WiFi returns.
 
@@ -177,6 +178,7 @@ Always compiled in: there are no public releases, and it needs a USB cable.
 - **Faults:** empty tank, WiFi loss, full history, reboot in the middle of a write. **Fill the history** with made-up data.
 - `OutputGuard` always runs on real time and can't be bypassed, so a test can't leave the mister running. **(proposed)**
 - The harness refuses destructive tests while a grow is in progress, unless forced. **(proposed)**
+- Fake readings never reach the history or the learned misting.
 - Every later task adds its own commands and board tests.
 
 ### Data retention
@@ -294,8 +296,8 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 ## 8. Build order (proposed)
 
 1. Repository, `AGENTS.md`, adapted `/prep-pr`, build and test setup. **Done 2026-12-26.**
-2. Board bring-up, in two tasks: (a) relays, output guard, sensor, **done 2026-12-26**; (b) God mode console and board test harness. Pins: sensor GPIO4, fans GPIO5, mister GPIO6.
-3. Control logic with tests and simulator.
+2. Board bring-up, in two tasks: (a) relays, output guard, sensor, **done 2026-12-26**; (b) God mode console, **done 2026-12-26**, and board test harness. Pins: sensor GPIO4, fans GPIO5, mister GPIO6.
+3. In two tasks: (a) control logic; (b) simulator, learned misting, and the explanation texts.
 4. History store.
 5. WiFi, access point, web server.
 6. Web app, from the approved mockups.
