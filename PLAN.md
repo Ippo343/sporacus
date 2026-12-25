@@ -222,6 +222,8 @@ Flashing new firmware over USB leaves the history intact as long as this layout 
 
 ## 6. GUI mockups first
 
+First version, awaiting feedback: https://claude.ai/artifact/LcwzYQmEAmtmDU5CqtKxG7
+
 No GUI code until you approve mockups. Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 
 1. Status: readings, what is running and why, next events, override, alert banner
