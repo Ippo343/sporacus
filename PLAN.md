@@ -35,11 +35,22 @@ The UI always shows the current reason.
 
 ### Mister
 
-- **Pulse and wait:** below the minimum humidity (85 % to start with), mist for N seconds, wait for the spread and settling, measure again.
+- **Target: 90 % or more at all times.** Mist, wait for the fan burst and for the air to settle, measure again.
+- **The drier the box, the harder it works** **(band values proposed)**:
+
+  | Reading, with a 90 % target | Band | Mist | Then wait |
+  |---|---|---|---|
+  | 90 % or more | Fine | - | - |
+  | 85 to 90 % (up to 5 below) | Top-up | 10 s | 3 min |
+  | 75 to 85 % (5 to 15 below) | Dry | 20 s | 2 min |
+  | under 75 % (more than 15 below) | Emergency | 60 s | 1 min |
+
+  In an emergency, fresh air is put off by at most one cycle, so humidity recovers first. **(proposed)**
 - Never mists during a fresh-air cycle; one that comes due mid-pulse waits for the pulse to end. Emergency cooling
   does not block misting, otherwise a hot day would dry the box out. **(proposed)**
-- Maximum run time (20 s) and minimum rest (30 s) apply always, including during a manual override. The mister also
-  rests first after every restart, so a reboot loop can't keep it on. **(values proposed)**
+- Maximum run time (60 s) and minimum rest (30 s) apply always, including during a manual override. The mister also
+  rests first after every restart, so a reboot loop can't keep it on. These limits are a backstop against bugs and
+  soaking, chosen by judgement, not taken from the mister's specifications. **(values proposed)**
 - **Sensor failure:** switches to a conservative fixed cycle and raises a fault.
 
 ### Humidity out of sensor range
@@ -53,15 +64,22 @@ The UI always shows the current reason.
   **(proposed)**
 - **Stuck sensor:** if it stays above the limit for hours, even through fresh-air cycles, raise a real fault: the
   sensor is probably wet or broken. Then use the sensor-failure mist cycle. **(proposed)**
-- The minimum-humidity setting is capped at 85 % with the DHT11, so there is room to see it being reached.
-  **(proposed)**
+- The target can be set up to 90 % with the DHT11, the last value it can confirm. The sensor can tell that 90 % has been
+  reached, not how far above it the box is.
 
 ### Empty water tank (inferred from the sensor)
 
-- Several pulses in a row with no rise in humidity: raise "tank probably empty", stop misting, send an alert.
+- 5 pulses in a row, or 2 minutes of misting in total, with no rise in humidity: raise "tank probably empty", stop
+  misting, send an alert. The 2-minute rule matters in an emergency, when 5 pulses would mean 5 minutes of running dry.
+  **(2 minutes proposed)**
+- Only pulses below 85 % count. Close to the target the DHT11 may simply not show a rise. **(proposed)**
 - One test pulse per hour checks whether it has recovered, so a false alarm can't dry the box out. An "I refilled it"
   button resumes at once. **(proposed)**
 - Known gaps: it's a guess near 90 % humidity with the DHT11, and impossible while the sensor is dead.
+
+### Without a grow in progress
+
+Fans and mister stay off until a grow is started. Live readings and manual override still work.
 
 ### Alerts
 
@@ -242,7 +260,9 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 3. Relay signal: unknown whether high or low means on. One setting in the code; first bench test with fans and mister
    unplugged. Also, at power-up: some level shifters pull their inputs high, which could switch a relay on for a moment while the
    board boots. Check on the bench.
-4. Sensor position: away from the direct mist path, or it reads wet.
+4. Layout of the box, to check with a fog test: intake fan high on one side, exhaust fan low on the opposite side, mister
+   a little downstream of the intake and not in front of the exhaust. Sensor at mushroom height, past the middle towards
+   the exhaust, out of the direct fog path, or it reads wet.
 
 ## 8. Build order (proposed)
 
