@@ -28,24 +28,31 @@ One relay, several reasons to run. In priority order:
 1. **Safety limits**
 2. **Manual override**: on or off for a chosen time, then back to automatic.
 3. **Emergency cooling**: vent while the temperature is above a threshold you set; stop once it is 1 °C below it.
-4. **Fresh air**: every X min for Y min, starting at 1 min every 15 min. Always active, even with a dead sensor. Needs no clock.
-5. **Mist spread**: a burst of a few seconds, a set delay after each mist pulse. 0 disables it.
+4. **Mist spread**: a burst of a few seconds, a set delay after each mist pulse. 0 disables it.
+5. **Fresh air**: every X min for Y min, starting at 1 min every 15 min, but **humidity comes first** (see Mister). With
+   a failed sensor it simply follows the timer. Needs no clock.
 
 The UI always shows the current reason.
 
 ### Mister
 
 - **Target: 90 % or more at all times.** Mist, wait for the fan burst and for the air to settle, measure again.
-- **The drier the box, the harder it works** **(band values proposed)**:
+- **The drier the box, the longer the pulse.** The wait is always 3 min: the DHT11 needs 6 to 30 s in moving air to
+  show two thirds of a change, and longer in still air.
 
   | Reading, with a 90 % target | Band | Mist | Then wait |
   |---|---|---|---|
   | 90 % or more | Fine | - | - |
   | 85 to 90 % (up to 5 below) | Top-up | 10 s | 3 min |
-  | 75 to 85 % (5 to 15 below) | Dry | 20 s | 2 min |
-  | under 75 % (more than 15 below) | Emergency | 60 s | 1 min |
+  | 75 to 85 % (5 to 15 below) | Dry | 20 s | 3 min |
+  | under 75 % (more than 15 below) | Emergency | 60 s | 3 min |
 
-  In an emergency, fresh air is put off by at most one cycle, so humidity recovers first. **(proposed)**
+- **Humidity comes far before fresh air.** **(details proposed)**
+  - Fresh air only runs at 85 % or more. Below that it is put off until humidity has recovered.
+  - A pulse that is due goes first, including its 3 min wait and the new measurement.
+  - A fresh-air run stops early if humidity falls below 75 %.
+  - After 2 hours without fresh air, one normal run (1 min) happens anyway, so an empty tank can't cut off the air for
+    days.
 - Never mists during a fresh-air cycle; one that comes due mid-pulse waits for the pulse to end. Emergency cooling
   does not block misting, otherwise a hot day would dry the box out. **(proposed)**
 - Maximum run time (60 s) and minimum rest (30 s) apply always, including during a manual override. The mister also
