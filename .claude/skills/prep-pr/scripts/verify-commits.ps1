@@ -5,10 +5,10 @@
 .DESCRIPTION
   Phase 4 of the prep-pr skill.
 
-    tip    native tests + verdict assert, web tests, ESP32-S3 firmware build
-    tests  every commit but the tip, oldest first: native tests + verdict assert, web tests
+    tip    native tests + verdict assert, harness tests, web tests, ESP32-S3 firmware build
+    tests  every commit but the tip, oldest first: the same without the firmware build
 
-  Web tests run only on commits that have a package.json. Logs are kept under .pio/verify/logs.
+  Harness and web tests run only on commits that have them. Logs are kept under .pio/verify/logs.
   Exit codes: 0 GREEN, 1 RED, 2 refused because the machine is on battery.
 
 .PARAMETER Base
@@ -33,6 +33,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $pio = "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe"
+$python = "$env:USERPROFILE\.platformio\penv\Scripts\python.exe"
 
 # No BatteryStatus instance is a desktop. An unreadable state runs: a false refusal would block
 # every run on a machine that cannot be on battery.
@@ -105,6 +106,11 @@ function Test-Commit([string]$Sha, [bool]$Firmware) {
         -JsonPath (Join-Path $dir 'native.out') -Env native -ExpectedPrograms ($programs -join ',') | Out-Host
     if ($LASTEXITCODE -ne 0) { $results.native = 1 }
 
+    if (Test-Path (Join-Path $repo 'tools\hardware-tests\test_harness.py')) {
+        $results.harness = Invoke-Step $dir 'harness' { & $python -m unittest discover -s tools/hardware-tests -p 'test_*.py' }
+        # unittest exits 0 when it finds nothing to run.
+        if (-not (Select-String -Path (Join-Path $dir 'harness.err') -Pattern '^Ran [1-9]' -Quiet)) { $results.harness = 1 }
+    }
     if (Test-Path (Join-Path $repo 'package.json')) {
         $results.web = Invoke-Step $dir 'web' { npm run test:web }
     }

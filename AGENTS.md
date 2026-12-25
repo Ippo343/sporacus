@@ -14,7 +14,7 @@ flash layout and build order.
 | if you are… | read |
 |---|---|
 | changing behaviour or starting a task | `PLAN.md` |
-| using or extending the serial console | [`docs/console.md`](docs/console.md) |
+| using or extending the serial console, or testing on the board | [`docs/console.md`](docs/console.md) |
 | touching the flash layout | `partitions/sporacus_4mb.csv`, `include/flash-layout.h`, `build-scripts/flash_layout_guard.py` |
 | finishing a branch | [`.claude/skills/prep-pr/SKILL.md`](.claude/skills/prep-pr/SKILL.md) |
 
@@ -58,6 +58,7 @@ Run from PowerShell (Git Bash's PATH shadows the compiler the native build needs
 ```
 & "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe" test -e native         # host tests
 & "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe" run -e esp32_s3_zero   # firmware
+& "$env:USERPROFILE\.platformio\penv\Scripts\python.exe" -m unittest discover -s tools/hardware-tests   # harness
 ```
 
 There is no CI: these runs are the only checks. The user has authorized the full sweep on battery until revoked:
