@@ -210,3 +210,121 @@ TEST(test_the_longest_replies_fit)
         assertHas(rig.out, "{\"ok\":true");
     }
 }
+
+TEST(test_climate_shows_the_decision)
+{
+    Rig rig;
+    rig.real.set(220, 870);
+    rig.at(1000);
+    assertHas(rig.run("climate"), "\"grow\":false");
+    assertHas(rig.run("climate"), "\"mister_reason\":\"no-grow\"");
+    TEST_ASSERT_TRUE(rig.ok("grow on"));
+    const std::string reply = rig.run("#999999999 climate");
+    assertHas(reply, "\"humidity\":87.0");
+    assertHas(reply, "\"band\":\"top-up\"");
+    assertHas(reply, "\"mister_reason\":\"pulse\"");
+    assertHas(reply, "\"pulse_s\":10");
+    assertHas(reply, "\"test_in_s\":null");
+    assertHas(reply, "\"mister_override_s\":null}");
+    TEST_ASSERT_TRUE(rig.control.requested().mister);
+    TEST_ASSERT_TRUE(rig.ok("grow off"));
+    TEST_ASSERT_FALSE(rig.control.requested().mister);
+    TEST_ASSERT_TRUE(rig.rejected("grow"));
+    TEST_ASSERT_TRUE(rig.rejected("grow maybe"));
+}
+
+TEST(test_climate_the_longest_reply_fits)
+{
+    Rig rig;
+    rig.run("grow on");
+    rig.run("override fans on 14400");
+    rig.run("override mister off 14400");
+    rig.run("inject fail");
+    assertHas(rig.run("#999999999 climate"), "{\"ok\":true");
+}
+
+TEST(test_override)
+{
+    Rig rig;
+    TEST_ASSERT_TRUE(rig.ok("override fans on 14400"));
+    TEST_ASSERT_TRUE(rig.control.requested().fans);
+    rig.at(14399999);
+    TEST_ASSERT_TRUE(rig.control.requested().fans);
+    rig.at(14400000);
+    TEST_ASSERT_FALSE(rig.control.requested().fans);
+    TEST_ASSERT_TRUE(rig.ok("override mister on 60"));
+    TEST_ASSERT_TRUE(rig.control.requested().mister);
+    TEST_ASSERT_TRUE(rig.ok("override mister auto"));
+    TEST_ASSERT_FALSE(rig.control.requested().mister);
+    TEST_ASSERT_TRUE(rig.ok("override fans off 60"));
+    for (const char* line : {"override", "override fans", "override light on 5", "override fans on",
+                             "override fans on 0", "override fans on 14401", "override fans auto 5",
+                             "override mister maybe 5"})
+        TEST_ASSERT_TRUE_MESSAGE(rig.rejected(line), line);
+}
+
+TEST(test_injected_readings_drive_the_controller_and_refilled_clears_the_tank)
+{
+    Rig rig;
+    rig.run("grow on");
+    rig.run("inject reading 22 70");
+    for (uint32_t ms = 100; ms <= 600000; ms += 100)
+    {
+        if (ms % 100000 == 0) rig.run("inject reading 22 70");
+        rig.at(ms);
+    }
+    assertHas(rig.run("climate"), "\"tank_empty\":true");
+    TEST_ASSERT_TRUE(rig.ok("refilled"));
+    assertHas(rig.run("climate"), "\"tank_empty\":false");
+    TEST_ASSERT_TRUE(rig.rejected("refilled now"));
+}
+
+TEST(test_settings_are_listed_and_described)
+{
+    Rig rig;
+    const std::string reply = rig.run("#999999999 settings");
+    assertHas(reply, "{\"ok\":true");
+    for (const SettingDef& def : kSettings)
+        assertHas(reply, ("\"" + std::string(def.name) + "\":").c_str());
+    assertHas(reply, "\"target\":90.0");
+    assertHas(rig.run("settings fresh_run"),
+              "\"name\":\"fresh_run\",\"unit\":\"s\",\"value\":60,\"default\":60,\"min\":10,"
+              "\"max\":300,\"step\":10}");
+    TEST_ASSERT_TRUE(rig.rejected("settings nonsense"));
+}
+
+TEST(test_set_changes_or_rejects_and_never_clamps)
+{
+    Rig rig;
+    TEST_ASSERT_TRUE(rig.ok("set target 87.5"));
+    TEST_ASSERT_EQUAL_INT32(875, rig.control.settings.target);
+    TEST_ASSERT_TRUE(rig.ok("set fresh_run 10"));
+    TEST_ASSERT_TRUE(rig.ok("set override_max 100"));
+    TEST_ASSERT_TRUE(rig.rejected("override fans on 101"));
+    TEST_ASSERT_TRUE(rig.ok("override fans on 100"));
+    for (const char* line :
+         {"set", "set target", "set nonsense 1", "set target x", "set settle 59", "set settle 901",
+          "set fresh_run 15", "set target 90.1", "set dry_offset 15", "set fresh_max_gap 1800",
+          "set settle 100.5", "set settle -1"})
+    {
+        const bool shortGap = std::string(line) == "set fresh_max_gap 1800";
+        if (shortGap) TEST_ASSERT_TRUE(rig.ok("set fresh_interval 3600"));
+        TEST_ASSERT_TRUE_MESSAGE(rig.rejected(line), line);
+    }
+    TEST_ASSERT_EQUAL_INT32(875, rig.control.settings.target);
+    TEST_ASSERT_EQUAL_INT32(180, rig.control.settings.settle);
+    TEST_ASSERT_EQUAL_INT32(50, rig.control.settings.dryOffset);
+    TEST_ASSERT_TRUE(rig.ok("set defaults"));
+    TEST_ASSERT_EQUAL_INT32(900, rig.control.settings.target);
+    TEST_ASSERT_EQUAL_INT32(60, rig.control.settings.freshRun);
+}
+
+TEST(test_set_rejects_more_than_a_thirtieth_of_fallback_misting)
+{
+    Rig rig;
+    assertHas(rig.run("set fallback_pulse 60"), "1/30");
+    TEST_ASSERT_TRUE(rig.ok("set fallback_interval 1800"));
+    TEST_ASSERT_TRUE(rig.ok("set fallback_pulse 60"));
+    assertHas(rig.run("set fallback_interval 1799"), "1/30");
+    TEST_ASSERT_EQUAL_INT32(1800, rig.control.settings.fallbackInterval);
+}

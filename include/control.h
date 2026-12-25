@@ -5,6 +5,7 @@
 
 #include <cstdint>
 
+#include "climate-controller.h"
 #include "fake-sensor.h"
 #include "output-guard.h"
 #include "sensor.h"
@@ -77,6 +78,28 @@ class InjectedSensor : public SensorSource
     Countdown mCountdown;
 };
 
+// A manual override, for a set time and then back to automatic.
+class OverrideTimer
+{
+   public:
+    void start(uint32_t nowMs, bool on, uint32_t durationMs)
+    {
+        mOn = on;
+        mCountdown.start(nowMs, durationMs);
+    }
+    void stop() { mCountdown.stop(); }
+    void update(uint32_t nowMs) { mCountdown.update(nowMs); }
+    ManualOverride state(uint32_t nowMs) const
+    {
+        if (!mCountdown.running()) return {};
+        return {mOn ? Override::On : Override::Off, mCountdown.leftMs(nowMs)};
+    }
+
+   private:
+    Countdown mCountdown;
+    bool mOn = false;
+};
+
 // The one place where requests meet. The climate controller's join the console's here.
 inline OutputRequest joinRequests(const OutputRequest& automatic, const OutputRequest& console)
 {
@@ -86,7 +109,10 @@ inline OutputRequest joinRequests(const OutputRequest& automatic, const OutputRe
 class Control
 {
    public:
-    Control(SensorSource& real, const TrustedRange& trusted) : sensor(real, trusted) {}
+    Control(SensorSource& real, const TrustedRange& trusted)
+        : sensor(real, trusted), sensorTopTenths(trusted.maxTenths)
+    {
+    }
 
     // Call every loop with millis(); what it returns is what the relays get.
     GuardResult update(uint32_t nowMs)
@@ -94,8 +120,25 @@ class Control
         sensor.update(nowMs);
         fans.update(nowMs);
         mister.update(nowMs);
-        // No climate controller yet, so it asks for nothing.
-        mRequested = joinRequests({false, false}, {fans.running(), mister.running()});
+        fansOverride.update(nowMs);
+        misterOverride.update(nowMs);
+
+        ClimateInput in;
+        in.nowMs = nowMs;
+        in.reading = sensor.reading();
+        in.readingAgeMs = nowMs - in.reading.timeMs;
+        in.settings = settings;
+        in.sensorTopTenths = sensorTopTenths;
+        in.growActive = grow;
+        in.fans = fansOverride.state(nowMs);
+        in.mister = misterOverride.state(nowMs);
+        in.misterOn = mOutputs.mister;  // since the last update
+        in.refilled = mRefilled;
+        mRefilled = false;
+        mDecision = mClimate.update(in);
+
+        mRequested =
+            joinRequests({mDecision.fans, mDecision.mister}, {fans.running(), mister.running()});
         mOutputs = mGuard.update(nowMs, mRequested);
         return mOutputs;
     }
@@ -104,12 +147,23 @@ class Control
     const OutputRequest& requested() const { return mRequested; }
     const GuardResult& outputs() const { return mOutputs; }
 
+    void refilled() { mRefilled = true; }
+    const ClimateDecision& decision() const { return mDecision; }
+
     InjectedSensor sensor;
+    const uint16_t sensorTopTenths;
     // The console's requests.
     Countdown fans;
     Countdown mister;
+    OverrideTimer fansOverride;
+    OverrideTimer misterOverride;
+    ClimateSettings settings;
+    bool grow = false;  // in RAM for now: a restarted board does nothing by itself
 
    private:
+    ClimateController mClimate;
+    ClimateDecision mDecision;
+    bool mRefilled = false;
     OutputGuard mGuard;  // private: nothing can change its limits or its clock
     OutputRequest mRequested = {false, false};
     GuardResult mOutputs = {false, false, GuardReason::None, GuardReason::None};
