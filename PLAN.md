@@ -1,0 +1,214 @@
+# Sporacus: plan
+
+Status: agreed baseline, 2026-12-25; details are settled as each step starts. Items marked **(proposed)** have not been agreed yet; everything else has.
+
+## 1. Scope
+
+An ESP32-S3-Zero that keeps a fruiting box humid and ventilated, records what happened, and is run from a phone.
+
+**Hardware**
+
+| Part | Connection | Notes |
+|---|---|---|
+| Two fans | One shared 5 V relay | One blows in, one blows out, on opposite sides of the box |
+| Ultrasonic mister | Its own 5 V relay | Inside the box, next to the incoming-air fan. Starts by itself when powered |
+| Relay inputs | Through a level shifter | 3.3 V control signals are not a problem |
+| DHT11 | 3.3 V, one data pin | To be replaced later, probably by an SHT31/SHT4x |
+| Status light | Colour LED built into the board (GPIO21) | No extra part |
+
+**Out of scope:** OTA updates, heating (separate mat with its own probe and controller), CO2 sensing, a colonisation
+mode, venting for high humidity (the DHT11 can't be trusted there), a web app password, inbound Telegram commands.
+
+## 2. Features
+
+### Fans
+
+One relay, several reasons to run. In priority order:
+
+1. **Safety limits**
+2. **Manual override**: on or off for a chosen time, then back to automatic.
+3. **Emergency cooling**: vent while the temperature is above a threshold you set; stop once it is 1 °C below it.
+4. **Fresh air**: every X min for Y min. Always active, even with a dead sensor. Needs no clock.
+5. **Mist spread**: a burst of a few seconds, a set delay after each mist pulse. 0 disables it.
+
+The UI always shows the current reason.
+
+### Mister
+
+- **Pulse and wait:** below the minimum humidity, mist for N seconds, wait for the spread and settling, measure again.
+- Never mists during a fresh-air cycle; one that comes due mid-pulse waits for the pulse to end. Emergency cooling
+  does not block misting, otherwise a hot day would dry the box out. **(proposed)**
+- Maximum run time and minimum rest apply always, including during a manual override.
+- **Sensor failure:** switches to a conservative fixed cycle and raises a fault.
+
+### Humidity out of sensor range
+
+- The DHT11 has two published specifications: 20-90 % RH (older) and 5-95 % (2018), both around ±5 %. So a reading of
+  85 % means roughly 80-90 %, and above the limit the number means only "very humid".
+- Each sensor driver declares its own trusted range. DHT11 default: 20-90 %. Swapping the sensor changes the limits.
+- **Outside the range:** the app shows "above 90 %, out of sensor range" instead of a precise figure, and charts shade
+  that zone. Too humid also means no misting is needed, so control still works.
+- It is a **warning in the app, not a Telegram alert**: right after misting it is normal and even desirable.
+  **(proposed)**
+- **Stuck sensor:** if it stays above the limit for hours, even through fresh-air cycles, raise a real fault: the
+  sensor is probably wet or broken. Then use the sensor-failure mist cycle. **(proposed)**
+- The minimum-humidity setting is capped at 85 % with the DHT11, so there is room to see it being reached.
+  **(proposed)**
+
+### Empty water tank (inferred from the sensor)
+
+- Several pulses in a row with no rise in humidity: raise "tank probably empty", stop misting, send an alert.
+- One test pulse per hour checks whether it has recovered, so a false alarm can't dry the box out. An "I refilled it"
+  button resumes at once. **(proposed)**
+- Known gaps: it's a guess near 90 % humidity with the DHT11, and impossible while the sensor is dead.
+
+### Alerts
+
+- Banner in the web app, status light, and Telegram message when a fault starts and when it clears.
+- Faults: sensor failed or stuck, tank probably empty, too hot, too cold, humidity too low for too long. **(list proposed)**
+- No "too humid" alert, for the same reason there is no humidity venting.
+- Known gap: with no power or no WiFi the box can't send anything. Messages queue until WiFi returns.
+
+### History
+
+- Charts: day / week / month, with fan and mist activity marked.
+- Event list, CSV download.
+- Named grows with start, end and notes.
+
+### Setup
+
+Access point with captive page, WiFi setup, device name, `.local` address, time from the internet or the phone.
+The full web app also works over the access point.
+
+## 3. Architecture (proposed)
+
+```
+sensor driver --> ClimateController (pure logic) --> OutputGuard --> relays
+                        |                              (max on, min rest, off at boot)
+                        +--> history store --> charts / CSV
+                        +--> alerts --> banner, LED, Telegram
+web app <--> WebSocket commands + state broadcast
+```
+
+- **`ClimateController`** takes time, reading and settings, and returns outputs plus a reason. No Arduino code, so it
+  is tested on the PC.
+- **`OutputGuard`** is a separate last step that enforces the hard limits, so a control bug can't leave the mister on.
+- **`SensorSource`** is a small interface: DHT11 now, SHT later, simulated on the PC.
+- The control loop never waits for network or flash. A watchdog restarts a hung board, and relays start off.
+- **Telegram** runs in its own task, because an encrypted connection can block for seconds.
+
+### Data retention
+
+Three tiers, each fed directly from the live readings. Sizes are coarse; exact record formats come at implementation.
+
+| Tier | One record per | Kept for at least | Reserved | Used for |
+|---|---|---|---|---|
+| Fine | 5 s | 24 hours | 192 KB | Watching single mist pulses, tuning |
+| Medium | 1 min | 14 days | 192 KB | Day and week charts |
+| Coarse | 10 min, with min / average / max | 60 days, or 1 year **(proposed)** | 192 KB, or 832 KB | Month charts, comparing grows |
+| Events | each pulse, vent, fault, change, reboot | 60 days at up to about 540 a day | 512 KB | Event list, chart markers |
+| Grows and notes | - | until you delete them | 64 KB | Grow list |
+
+- 5 s is about as fast as is useful: the DHT11 takes 6 s or more to respond to a change.
+- Coarse records keep the minimum and maximum so short spikes don't vanish in the average.
+- Charts pick the finest tier that covers the visible period. CSV download lets you choose the tier.
+- The oldest records in each tier are overwritten first. Total: 1.13 MB with 60 days of coarse data, 1.75 MB with a year.
+- Ring buffers written straight to the data partition, with no file system: a power cut loses at most the record being
+  written, and flash wear is negligible.
+- **Time:** records made before the clock is known are stored against a boot number and uptime, then dated once the
+  time arrives. If the power goes again first, they stay undated.
+
+### Flash layout (4 MB)
+
+| Area | Size | Use |
+|---|---|---|
+| Boot | 36 KB | Bootloader and partition table, fixed by the chip |
+| Settings (NVS) | 156 KB | WiFi, limits, Telegram token |
+| App | 1.94 MB | Andromeda's S3 build is about 1.41 MB, including code we drop |
+| Data | 1.88 MB | The tiers above |
+
+No space is left over. The app must start on a 64 KB boundary, which is why boot and settings share the first 192 KB.
+Flashing new firmware over USB leaves the history intact as long as this layout stays fixed.
+
+## 4. What comes from andromeda
+
+| Take almost as is | Take the pattern, rewrite the content | Leave |
+|---|---|---|
+| WiFi manager, recovery, saved networks, AP rejoin | Web server and WebSocket layer | Effects, geometry, FastLED rendering |
+| Wall clock, time sync, timezone table | Command parser, state builder | OTA, release scripts, web installer |
+| Write queue and settings helpers | Serial console | Battery, brightness, power |
+| Log ring and loggers | mDNS (theirs is mostly multi-lamp logic) | Multi-lamp "constellation" |
+| UI build into one gzipped page, WiFi and time views | Native simulator and Node bridge | Mutation and coverage tooling |
+| `/prep-pr` scripts, `AGENTS.md` structure | `/prep-pr` review checklist and test commands | `/release` |
+
+- **New standalone repository, locally and on GitHub**, copying files rather than sharing a library: andromeda's web
+  layer is tied to its render loop and OTA. Private, like `andromeda-dev`. **(visibility proposed)**
+- Same pinned toolchain: PlatformIO, Arduino core 3.3.12, C++17.
+- **Simulator:** a simple box model (mist raises humidity, vents pull it toward room level) with sped-up time, so
+  days of control can be watched in minutes.
+
+## 5. How the work gets done
+
+**Roles**
+
+| Role | Model | Does | Does not |
+|---|---|---|---|
+| Coordinator | Opus | Splits the work, writes briefs, reviews finished PRs, reports to you | Write implementation code |
+| Implementer | Sonnet subagent | One task on one branch, takes it through `/prep-pr` | Merge |
+| Reviewer | A different, fresh Sonnet subagent | Reviews the branch without seeing the implementer's conversation | Edit the code |
+
+**Each task**
+
+1. The coordinator writes a brief: goal, files, which andromeda files to copy, tests expected, what done looks like.
+2. The implementer builds it with tests, then starts `/prep-pr`.
+3. A fresh reviewer returns findings and the implementer fixes them. **At most 3 rounds**, with a new reviewer each
+   time. If round 3 still finds a real problem, work stops and the coordinator rethinks the task.
+4. `/prep-pr` tidies the commits, runs all tests on every commit and opens the PR.
+5. The coordinator reviews the cleared PR and sends problems back to the implementer.
+6. **You approve every merge.** If you're away, the next task can be stacked on top of the unmerged branch.
+
+**Limits**
+
+- One task at a time. Two at most, and only if both are simple and touch different files; each then gets its own
+  worktree, because `/prep-pr` checks out commits while testing.
+- If a subagent can't start its own reviewer, the coordinator starts it and passes the findings back.
+
+**Changes to andromeda's rules**
+
+- Its `conventions.md` rule against weaker subagent models came from a trial of free OpenCode agents. It does not apply
+  to Sonnet or Haiku and is not carried over.
+- If a task fails its 3 rounds, the coordinator splits it smaller before retrying.
+- `/prep-pr`'s interaction checklist is about lamps (render modes, brightness, OTA). Ours covers overrides, output
+  limits, vent and mist overlap, sensor failure, clock changes, WiFi/AP changes, history writes and settings.
+- Its rule that anything visual needs your sign-off before the PR stays.
+
+## 6. GUI mockups first
+
+No GUI code until you approve mockups. Clickable, phone-sized pages with made-up data, starting from andromeda's look:
+
+1. Status: readings, what is running and why, next events, override, alert banner
+2. History: charts and event list
+3. Grows
+4. Settings: humidity, fresh air, cooling, alerts and Telegram
+5. WiFi, time and device pages, adapted from andromeda
+
+## 7. Open points
+
+1. ~~Project name~~: Sporacus ("No, I'm Sporacus!"), successor to "Henry Il Selvaggio".
+2. Starting values: minimum humidity, fresh-air cycle, pulse and settle times, limits.
+3. Relays at power-up: some level shifters pull their inputs high, which could switch a relay on for a moment while the
+   board boots. Check on the bench, along with whether high or low means on.
+4. Sensor position: away from the direct mist path, or it reads wet.
+
+## 8. Build order (proposed)
+
+1. Repository, `AGENTS.md`, adapted `/prep-pr`, build and test setup.
+2. Board bring-up: relays, sensor, output guard.
+3. Control logic with tests and simulator.
+4. History store.
+5. WiFi, access point, web server.
+6. Web app, from the approved mockups.
+7. Alerts and Telegram.
+8. Run on the real box without mushrooms for a few days and tune.
+
+The mockups can be made and approved at any point before step 6.

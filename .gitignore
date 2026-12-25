@@ -1,0 +1,11 @@
+.pio/
+.vscode/
+.idea/
+node_modules/
+__pycache__/
+.claude/worktrees/
+.claude/settings.local.json
+include/version.h
+include/ui-app.h
+*.swp
+*~
