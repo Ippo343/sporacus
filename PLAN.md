@@ -412,12 +412,13 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 
 Agreed 2026-12-26 for unattended work: the simulator's findings about default numbers are reported, not applied. Usage may be used up.
 
-Order agreed with the user on 2026-12-26: long simulated runs, then the two items below, then the consolidation rounds last, so that they
-cover all the code.
+Order agreed with the user on 2026-12-26: long simulated runs, then the items below, then the consolidation rounds last, so that they
+cover all the code. The goal set for today includes these nice-to-haves.
 
 - A status message in the Telegram chat that updates itself.
 - A control page for the simulated box, like Andromeda's simulator has. In a second tab the user sets humidity and temperature by hand,
   fails the sensor or empties the tank, and watches the app react. Simulator only, never in the firmware.
+- God mode's fast clock (section 3), found missing in a check of this plan against the code.
 
 When all that is merged: up to five consolidation rounds over the whole program, one after the other. Each looks
 for bugs, streamlines the code, improves performance and removes duplication, and ends in a reviewed PR. Stop early if a round finds nothing
