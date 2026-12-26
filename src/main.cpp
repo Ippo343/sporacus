@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <esp_partition.h>
+#include <esp_random.h>
 #include <esp_system.h>
 #include <esp_timer.h>
 
@@ -18,6 +19,7 @@
 #include "relays.h"
 #include "serial-console.h"
 #include "storage.h"
+#include "telegram-task.h"
 #include "version.h"
 
 namespace
@@ -92,6 +94,7 @@ void printBanner()
     printHistoryPartition();
     HistoryTask::printStatus();
     Net::printStatus();
+    TelegramTask::printStatus();
     SerialConsole::print("console: type help");
 }
 
@@ -158,7 +161,9 @@ void pollConsole(uint32_t nowMs)
                                            ESP.getFreeHeap(),
                                            Dht11Decoder::errorName(sensor.lastError()),
                                            &HistoryTask::port(),
-                                           &Net::core()};
+                                           &Net::core(),
+                                           TelegramTask::core(),
+                                           esp_random()};
             action = Console::handle(reader.line(), nowMs, control, info, reply, sizeof(reply));
         }
         else
@@ -189,6 +194,7 @@ void setup()
     Storage::begin(control);  // before the first loop(), so that nothing restored is a change
     HistoryTask::begin(static_cast<uint8_t>(esp_reset_reason()));
     Net::begin();  // takes a while; the outputs are already off
+    TelegramTask::begin();
 }
 
 void loop()
@@ -210,6 +216,7 @@ void loop()
     const bool quiet = sensor.idleFor(millis(), HistoryTask::kWindowMs);
     HistoryTask::window(quiet);
     Net::update(nowMs, quiet);
+    TelegramTask::update(nowMs, control, quiet);
     if (quiet) Storage::save(control);
     Led::update(nowMs, control, Net::core().status().accessPoint, sensor.idleFor(millis(), 1));
     printSensor(nowMs);
@@ -217,6 +224,7 @@ void loop()
     {
         Storage::save(control, true);
         Net::flush();
+        TelegramTask::flush();
         ESP.restart();
     }
 

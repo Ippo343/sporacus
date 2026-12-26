@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "control.h"
+#include "store.h"
 
 namespace Storage
 {
@@ -15,6 +16,8 @@ void begin(Control& control);
 void update(Control& control, uint64_t uptimeMs);
 // Writes what has changed: when the sensor is not being read, and before a restart.
 void save(const Control& control, bool restarting = false);
+// The NVS blobs that SavedRecord writes, for others with something to keep.
+Store& store();
 // Whether the last reset kept the memory.
 bool warmReset();
 }  // namespace Storage
