@@ -7,6 +7,7 @@ import os
 import time
 import unittest
 
+import cases
 from webclient import Client, Refused
 
 _PATH = os.path.join(os.path.dirname(__file__), "..", "simulator", "web-server.py")
@@ -214,6 +215,22 @@ class Commands(Server):
         client.ok("wifi_remove", ssid="Other", confirm=True)
         client.ok("telegram_off", confirm=True)
         client.ok("restart", confirm=True)
+
+
+class BoardCases(Server):
+    """The harness's cases over WiFi, with a console that points them here."""
+
+    def test_they_pass(self):
+        port = self.server.server_port
+
+        class Console:
+            def command(self, text):
+                return {"ok": True, "state": "connected", "ip": "127.0.0.1"}
+
+        old, cases.WEB_PORT = cases.WEB_PORT, port
+        self.addCleanup(setattr, cases, "WEB_PORT", old)
+        for case in (cases.web_page, cases.web_socket, cases.web_csv):
+            case(Console())
 
 
 class Setup(Server):

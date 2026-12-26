@@ -254,11 +254,14 @@ class Server(http.server.ThreadingHTTPServer):
         pass  # a client that went away
 
 
+WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "web")
+
+
 def serve(scenario, speed=1, port=0, static=None):
     """A running server and its simulator, for the tests; port 0 takes a free one."""
     build()
     sim = Sim(scenario, speed)
-    server = Server(port, sim, static)
+    server = Server(port, sim, static or WEB)
     for run in (server.serve_forever, sim.tick):
         threading.Thread(target=run, daemon=True).start()
     return server

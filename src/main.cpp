@@ -22,12 +22,14 @@
 #include "storage.h"
 #include "telegram-task.h"
 #include "version.h"
+#include "web-server.h"
 
 namespace
 {
 constexpr uint32_t kReadingPrintMs = 10000;
 constexpr uint32_t kBytesPerLoop = 128;
 constexpr uint32_t kRebootDelayMs = 200;  // lets the reply leave
+constexpr uint32_t kFlashReadMs = 50;     // quiet needed to read the history
 
 Dht11 sensor(Board::kDhtDataPin);
 Control control(sensor, Dht11Decoder::kTrustedRange);
@@ -98,6 +100,7 @@ void printBanner()
     HistoryTask::printStatus();
     Net::printStatus();
     TelegramTask::printStatus();
+    WebServer::printStatus();
     SerialConsole::print("console: type help");
 }
 
@@ -147,8 +150,9 @@ void printSensor(uint32_t nowMs)
         reading.humidityTenths / 10, reading.humidityTenths % 10, humidityRangeNote(reading.range));
 }
 
-// At most one command a loop, so that control.update() runs between any two of them.
-void pollConsole(uint32_t nowMs)
+// At most one command a loop, so that control.update() runs between any two of them. True if one
+// was taken.
+bool pollConsole(uint32_t nowMs)
 {
     static char reply[Console::kReplySize];
     for (uint32_t i = 0; i < kBytesPerLoop && !rebootPending && Serial.available() > 0; ++i)
@@ -184,8 +188,9 @@ void pollConsole(uint32_t nowMs)
             rebootPending = true;
             rebootAskedMs = nowMs;
         }
-        return;
+        return true;
     }
+    return false;
 }
 }  // namespace
 
@@ -200,6 +205,7 @@ void setup()
     HistoryTask::begin(static_cast<uint8_t>(esp_reset_reason()));
     Net::begin();  // takes a while; the outputs are already off
     TelegramTask::begin();
+    WebServer::begin(control, grows);
 }
 
 void loop()
@@ -212,7 +218,13 @@ void loop()
     hostConnected = connected;
 
     const uint32_t nowMs = millis();
-    pollConsole(nowMs);
+    const bool consoleTook = pollConsole(nowMs);
+    if (WebServer::update({nowMs, growNow, sensor.idleFor(nowMs, kFlashReadMs), !consoleTook}) &&
+        !rebootPending)
+    {
+        rebootPending = true;
+        rebootAskedMs = nowMs;
+    }
     const GuardResult outputs = control.update(nowMs);
     Relays::write(outputs);
     const uint64_t uptimeMs = static_cast<uint64_t>(esp_timer_get_time()) / 1000;

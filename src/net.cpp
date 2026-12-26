@@ -125,7 +125,10 @@ void startMdns()
     DeviceName::hostLabel(net.name(), label);
     WiFi.setHostname(label);  // the DHCP name, from the next restart
     MDNS.end();
-    if (!MDNS.begin(label)) SerialConsole::print("net: mDNS failed");
+    if (MDNS.begin(label))
+        MDNS.addService("http", "tcp", 80);
+    else
+        SerialConsole::print("net: mDNS failed");
 }
 
 void collectScan()

@@ -1,6 +1,10 @@
 """What is run on the board, and the guided relay polarity check."""
 
+import gzip
+import http.client
+
 from board import CaseSkipped, check
+from webclient import Client, Refused
 
 CASES = []  # (name, function, needs the mister)
 ERASES = set()  # names of the cases that wipe the recorded history
@@ -432,3 +436,80 @@ def polarity(board, ask, out):
         return answer
     out("The relay polarity and wiring are right.")
     return 0
+
+
+WEB_PORT = 80
+
+
+def web_address(board):
+    """The board's address on the network this computer shares with it."""
+    reply = board.command("wifi")
+    if not reply["ok"] or reply.get("state") != "connected":
+        raise CaseSkipped("the board is not on a network")
+    return reply["ip"]
+
+
+def web_get(address, path, headers=()):
+    connection = http.client.HTTPConnection(address, WEB_PORT, timeout=10)
+    connection.request("GET", path, headers=dict(headers))
+    response = connection.getresponse()
+    body = response.read()
+    connection.close()
+    return response, body
+
+
+@case
+def web_page(board):
+    address = web_address(board)
+    response, body = web_get(address, "/")
+    check(response.status == 200 and b"Sporacus" in gzip_or_plain(response, body), "no page")
+    tag = response.getheader("ETag")
+    if tag:
+        check(web_get(address, "/", [("If-None-Match", tag)])[0].status == 304, "not cached")
+    check(web_get(address, "/", [("Host", "example.com")])[0].status == 403,
+          "another site's name was accepted")
+    check(web_get(address, "/nothing")[0].status == 404, "a page that is not there")
+
+
+def gzip_or_plain(response, body):
+    return gzip.decompress(body) if response.getheader("Content-Encoding") == "gzip" else body
+
+
+@case
+def web_socket(board):
+    address = web_address(board)
+    try:
+        client = Client(address, WEB_PORT, origin="http://example.com")
+    except Refused:
+        pass
+    else:
+        client.close()
+        check(False, "another site's page was let in")
+    client = Client(address, WEB_PORT)
+    try:
+        check(client.next_state()["version"], "no state")
+        for command in ("settings", "rules", "wifi", "history", "events"):
+            answer = client.call(command)
+            check(answer["ok"], "%s: %s" % (command, answer.get("error")))
+        # Too long: an error or a closed socket, and the box carries on.
+        client.send_raw(b" " * 2000)
+        try:
+            check(not client.reply(None)["ok"], "an overlong message was taken")
+        except ConnectionError:
+            pass
+    finally:
+        client.close()
+    client = Client(address, WEB_PORT)
+    try:
+        check(client.call("rules")["ok"], "no answer after an overlong message")
+    finally:
+        client.close()
+
+
+@case
+def web_csv(board):
+    address = web_address(board)
+    response, body = web_get(address, "/csv/fine")
+    check(response.status == 200 and b"incomplete" not in body[-60:], "the long download failed")
+    response, body = web_get(address, "/csv/events")
+    check(response.status == 200 and body.startswith(b'"time_utc"'), "no CSV: %d" % response.status)

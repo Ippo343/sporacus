@@ -16,7 +16,6 @@ class CsvDownload
 {
    public:
     static constexpr int32_t kBusy = -1;
-    static constexpr int32_t kGone = -2;    // cut the connection: the file is not whole
     static constexpr uint32_t kSteps = 16;  // per read, of LogWalker::kSlotsPerStep slots each
 
     // `what`: "fine", "medium", "coarse", "events" or "report"; `report` is its number.
@@ -31,7 +30,6 @@ class CsvDownload
         mAt = 0;
         mHeading = false;
         mEnd = false;
-        mGone = false;
         mReport = 0;
         for (uint32_t i = 0; i < kLogs; ++i)
             if (std::strcmp(what, HistoryConsole::kLogNames[i]) == 0)
@@ -61,21 +59,34 @@ class CsvDownload
         else
             used = log(*history, out, size);
         mPort->release();
-        if (mGone) return kGone;
         if (used > 0) return static_cast<int32_t>(used);
         return mEnd ? 0 : kBusy;
     }
 
+    // Gives up on what is left.
+    uint32_t abandon(char* out, uint32_t size) { return mEnd ? 0 : incomplete(out, size); }
+
    private:
+    // The last line of a file that is not whole, which would else look it.
+    uint32_t incomplete(char* out, uint32_t size)
+    {
+        mEnd = true;
+        mAt = mLine.length();
+        constexpr char kNote[] = "\r\n\"incomplete: the rest could not be read\"\r\n";
+        const uint32_t length = sizeof(kNote) - 1 < size ? sizeof(kNote) - 1 : size;
+        std::memcpy(out, kNote, length);
+        return length;
+    }
+
     uint32_t report(char* out, uint32_t size)
     {
+        if (mEnd) return 0;
         GrowStore* const store = mPort->grows();
         if (store == nullptr || !store->mounted()) return 0;
         const uint32_t slot = store->reports().find(mReport);
         if (slot == kUnknown)  // deleted meanwhile
         {
-            mGone = true;
-            return 0;
+            return incomplete(out, size);  // deleted meanwhile
         }
         ReportCsv csv(store->reports(), slot);
         const uint32_t used = csv.read(mCursor, out, size);
@@ -206,5 +217,4 @@ class CsvDownload
     uint32_t mReport = 0;
     bool mHeading = false;
     bool mEnd = false;
-    bool mGone = false;
 };

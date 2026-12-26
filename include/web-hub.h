@@ -38,13 +38,14 @@ class WebClients
 
     // False: from another site, or there is no room.
     bool connect(uint32_t id, const char* host, const char* origin, const WebGuard::Us& us,
-                 uint32_t nowMs)
+                 uint32_t nowMs, bool overAp = false)
     {
         if (id == 0 || !WebGuard::originAllowed(origin, host, us)) return false;
         for (Client& client : mClients)
             if (client.id == 0)
             {
                 client.id = id;
+                client.overAp = overAp;
                 client.rate.reset(nowMs);
                 return true;
             }
@@ -64,6 +65,13 @@ class WebClients
         return length < WebApi::kMessageSize ? nullptr : "message too long";
     }
 
+    bool overAp(uint32_t id)
+    {
+        const Client* client = find(id);
+        return client != nullptr && client->overAp;
+    }
+    uint32_t id(uint32_t slot) const { return mClients[slot].id; }  // 0 for none
+
     uint32_t count() const
     {
         uint32_t n = 0;
@@ -75,6 +83,7 @@ class WebClients
     struct Client
     {
         uint32_t id = 0;
+        bool overAp = false;
         WebGuard::Rate rate;
     };
 

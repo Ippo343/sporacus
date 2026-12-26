@@ -9,6 +9,7 @@
 #include "event-recorder.h"
 #include "web-csv.h"
 #include "web-hub.h"
+#include "web-inbox.h"
 #include "web-state.h"
 
 namespace
@@ -173,6 +174,55 @@ TEST(only_our_own_pages_may_talk_to_the_box)
         TEST_ASSERT_FALSE_MESSAGE(WebGuard::originAllowed(origin, "192.168.1.50", us), origin);
     // A name that is not ours: DNS rebinding sends a matching pair.
     TEST_ASSERT_FALSE(WebGuard::originAllowed("http://evil.com", "evil.com", us));
+}
+
+TEST(a_phones_test_for_the_internet_is_sent_to_the_setup_page)
+{
+    const WebGuard::Us us{{0, 0x0104A8C0, 0}, "sporacus", false};
+    for (const char* host : {"connectivitycheck.gstatic.com", "captive.apple.com",
+                             "www.msftconnecttest.com", "evil.com"})
+    {
+        TEST_ASSERT_TRUE(WebGuard::route(host, us, true, true) == WebGuard::Route::Portal);
+        TEST_ASSERT_TRUE(WebGuard::route(host, us, true, false) == WebGuard::Route::Refuse);
+        TEST_ASSERT_TRUE(WebGuard::route(host, us, false, true) == WebGuard::Route::Refuse);
+    }
+    TEST_ASSERT_TRUE(WebGuard::route("192.168.4.1", us, true, true) == WebGuard::Route::Serve);
+    TEST_ASSERT_TRUE(WebGuard::route("sporacus.local", us, false, true) == WebGuard::Route::Serve);
+}
+
+TEST(messages_wait_in_slots_until_the_loop_takes_them)
+{
+    auto inbox = std::make_unique<WebInbox>();
+    const auto add = [&](uint32_t client, uint32_t index, uint32_t total, const char* piece)
+    {
+        return inbox->add(client, index, total, reinterpret_cast<const uint8_t*>(piece),
+                          static_cast<uint32_t>(std::strlen(piece)));
+    };
+    const auto taken = WebInbox::Result::Taken;
+    const auto busy = WebInbox::Result::Busy;
+    uint32_t client = 0;
+    TEST_ASSERT_TRUE(add(1, 0, 6, "abc") == taken);
+    TEST_ASSERT_TRUE(add(2, 0, 2, "xy") == taken);
+    TEST_ASSERT_TRUE(add(1, 3, 6, "def") == taken);
+    char* message = inbox->next(client);
+    TEST_ASSERT_EQUAL_STRING("xy", message);  // completed first
+    TEST_ASSERT_EQUAL_UINT32(2, client);
+    inbox->done();
+    TEST_ASSERT_EQUAL_STRING("", message);  // wiped
+    TEST_ASSERT_EQUAL_STRING("abcdef", inbox->next(client));
+    inbox->done();
+    TEST_ASSERT_NULL(inbox->next(client));
+
+    TEST_ASSERT_TRUE(add(1, 0, 1, "a") == taken);
+    TEST_ASSERT_TRUE(add(1, 0, 1, "b") == taken);
+    TEST_ASSERT_TRUE(add(1, 0, 1, "c") == busy);  // two at once are enough
+    for (uint32_t id = 2; id <= 5; ++id) TEST_ASSERT_TRUE(add(id, 0, 1, "d") == taken);
+    TEST_ASSERT_TRUE(add(6, 0, 1, "e") == busy);  // full
+    inbox->drop(1);
+    TEST_ASSERT_TRUE(add(6, 0, 4, "ef") == taken);
+    TEST_ASSERT_TRUE(add(6, 9, 4, "gh") == busy);  // past the end
+    TEST_ASSERT_TRUE(add(6, 0, WebApi::kMessageSize, "a") == busy);
+    TEST_ASSERT_TRUE(add(7, 2, 4, "gh") == taken);  // the rest of a refused one
 }
 
 TEST(four_clients_each_with_a_rate_and_a_size_limit)
@@ -551,6 +601,24 @@ TEST(a_network_name_that_is_not_text_stays_valid_json)
         TEST_ASSERT_EQUAL_UINT32(0, NetConsole::utf8Length(bad));
     for (const char* good : {"a", "\xC3\xA9", "\xE2\x82\xAC", "\xF0\x9F\x8D\x84"})
         TEST_ASSERT_EQUAL_UINT32(std::string(good).size(), NetConsole::utf8Length(good));
+}
+
+TEST(a_report_deleted_while_it_downloads_says_the_file_is_not_whole)
+{
+    auto web = std::make_unique<Web>();
+    TEST_ASSERT_TRUE(web->ok("{\"cmd\":\"grow_start\",\"name\":\"g\"}"));
+    web->board.idle();
+    TEST_ASSERT_TRUE(web->ok("{\"cmd\":\"grow_finish\",\"confirm\":true}"));
+    TEST_ASSERT_TRUE(web->board.run());
+    CsvDownload download;
+    TEST_ASSERT_TRUE(download.open(web->board, "report", 1));
+    char out[64];
+    TEST_ASSERT_TRUE(download.read(out, sizeof(out)) > 0);
+    TEST_ASSERT_TRUE(web->ok("{\"cmd\":\"report_delete\",\"n\":1,\"confirm\":true}"));
+    web->board.idle(3);
+    const int32_t n = download.read(out, sizeof(out));
+    TEST_ASSERT_TRUE(has(std::string(out, static_cast<uint32_t>(n)), "incomplete"));
+    TEST_ASSERT_EQUAL_INT32(0, download.read(out, sizeof(out)));
 }
 
 TEST(downloads_that_do_not_exist_are_refused)
