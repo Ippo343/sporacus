@@ -412,7 +412,14 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 
 Agreed 2026-12-26 for unattended work: the simulator's findings about default numbers are reported, not applied. Usage may be used up.
 
-When the software is complete (the user, 2026-12-26): up to five consolidation rounds over the whole program, one after the other. Each looks
+Order agreed with the user on 2026-12-26: long simulated runs, then the two items below, then the consolidation rounds last, so that they
+cover all the code.
+
+- A status message in the Telegram chat that updates itself.
+- A control page for the simulated box, like Andromeda's simulator has. In a second tab the user sets humidity and temperature by hand,
+  fails the sensor or empties the tank, and watches the app react. Simulator only, never in the firmware.
+
+When all that is merged: up to five consolidation rounds over the whole program, one after the other. Each looks
 for bugs, streamlines the code, improves performance and removes duplication, and ends in a reviewed PR. Stop early if a round finds nothing
 worth changing. This replaces the single bug hunt.
 
@@ -421,9 +428,6 @@ Agreed for those rounds (the user, 2026-12-26):
 - Restructure freely, as long as behaviour stays the same, all tests pass and an independent review agrees.
 - Better behaviour: use judgement and list it, except for misting and fans, which are only reported.
 - Stop cleanly when weekly usage reaches 60 %.
-- After the rounds: a control page for the simulated box, like Andromeda's simulator has. In a second tab the user sets humidity and
-  temperature by hand, fails the sensor or empties the tank, and watches the app react. Simulator only, never in the firmware.
-- If time is left after that: a status message in the Telegram chat that updates itself.
 
 The web app loads as Andromeda's does: one gzipped page with everything inlined, revalidated by `ETag`, so that a repeat load is one empty 304.
 
