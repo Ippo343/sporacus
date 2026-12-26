@@ -176,6 +176,36 @@ def mister_limits(board):
     mister_state(board, False, "boot-rest", "after a reboot during a run")
 
 
+@mister_case
+def climate_mists_when_dry(board):
+    board.reboot()  # default settings, and no wait left over from earlier misting
+    board.ok("inject reading 22 95")
+    board.ok("grow on")
+    state = board.ok("climate")
+    check(state["mister_reason"] == "fine" and not state["mister"],
+          "a humid box should get no pulse: %s" % state)
+    board.ok("inject reading 22 80")
+    state = board.ok("climate")
+    check(state["mister"] and state["mister_reason"] == "pulse" and state["band"] == "dry",
+          "a dry box should get a pulse: %s" % state)
+    check(board.ok("outputs")["mister"]["requested"], "the pulse never reached the outputs")
+    board.wait_until("outputs", lambda r: r["mister"]["on"], 40, "the mister after the boot rest")
+    state = board.wait_until("climate", lambda r: not r["mister"], 30, "the end of the pulse")
+    check(state["grow"] and state["last"] == "control" and 19 <= state["last_s"] <= 21,
+          "the pulse did not run its 20 s: %s" % state)
+    board.ok("inject reading 22 95")
+    state = board.ok("climate")
+    check(state["grow"] and state["band"] == "fine" and not state["mister"],
+          "too humid to mist: %s" % state)
+    # The spread burst is still to come: see it come and go, then nothing more.
+    board.wait_until("outputs", lambda r: r["fans"]["requested"], 10, "the spread burst")
+    board.wait_until("outputs", lambda r: not r["fans"]["requested"], 10, "the end of the burst")
+    board.sleep(5)
+    outputs = board.ok("outputs")
+    check(not (outputs["fans"]["requested"] or outputs["mister"]["requested"]),
+          "nothing should be requested: %s" % outputs)
+
+
 MALFORMED = (
     b"nonsense\n",
     b"fans on\r\n",
