@@ -60,12 +60,9 @@ class SavedRecord
         copy[0] = kMagic;
         copy[1] = kVersion;
         put32(copy + 2, mSeq + 1);
-        copy[6] = static_cast<uint8_t>(size);
-        copy[7] = static_cast<uint8_t>(size >> 8);
+        put16(copy + 6, size);
         std::memcpy(copy + kHeader, payload, size);
-        const uint16_t crc = crc16(copy, kHeader + size, 0xFFFF);
-        copy[kHeader + size] = static_cast<uint8_t>(crc);
-        copy[kHeader + size + 1] = static_cast<uint8_t>(crc >> 8);
+        put16(copy + kHeader + size, crc16(copy, kHeader + size, 0xFFFF));
 
         // The older one first: the newest stays whole until the other is.
         const uint8_t older = 1 - mNewest;
@@ -85,10 +82,8 @@ class SavedRecord
     static bool intact(const uint8_t* copy, uint32_t length)
     {
         if (length < kOverhead || copy[0] != kMagic || copy[1] != kVersion) return false;
-        const uint32_t size = static_cast<uint32_t>(copy[6] | (copy[7] << 8));
-        if (size != length - kOverhead) return false;
-        const uint16_t stored = static_cast<uint16_t>(copy[length - 2] | (copy[length - 1] << 8));
-        return crc16(copy, length - 2, 0xFFFF) == stored;
+        if (get16(copy + 6) != length - kOverhead) return false;
+        return crc16(copy, length - 2, 0xFFFF) == get16(copy + length - 2);
     }
 
     const char* const mKeys[2];

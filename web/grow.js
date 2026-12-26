@@ -346,7 +346,7 @@
                 used,
                 h('div', { class: 'grid2' }, UI.link('/csv/report?n=' + n, [icon('down'), 'Download CSV'], { class: 'btn', download: '' }),
                     UI.button('Delete report', () => UI.confirm('Delete this report?', 'The report of “' + head.name + '” is deleted for good.', 'Delete report', async () => {
-                        // Numbers are used again.
+                        // The box may have been wiped since: numbers then start again.
                         const now = await read(app.send('report', { n }));
                         if (now.name !== head.name || now.start !== head.start || now.end !== head.end) throw changedSince();
                         await app.send('report_delete', { n, confirm: true });

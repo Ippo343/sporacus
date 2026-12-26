@@ -154,9 +154,8 @@ class Persistence
     }
 
    private:
-    static constexpr uint32_t kSettingCount = sizeof(kSettings) / sizeof(*kSettings);
     static constexpr uint32_t kSettingBytes = 5;  // index in kSettings, value
-    static_assert(kSettingCount * kSettingBytes <= SavedRecord::kMaxPayload);
+    static_assert(kSettingsCount * kSettingBytes <= SavedRecord::kMaxPayload);
     static constexpr uint32_t kStateBytes = 41 + kGrowNameSize - 1;
 
     static constexpr uint8_t kGrow = 1;
@@ -173,7 +172,11 @@ class Persistence
                uint32_t& storedSize)
     {
         if (size == storedSize && std::memcmp(data, stored, size) == 0) return true;
-        if (!record.save(mStore, data, size)) return false;
+        if (!record.save(mStore, data, size))
+        {
+            storedSize = 0;  // one copy may hold it: whatever is wanted next is written
+            return false;
+        }
         std::memcpy(stored, data, size);
         storedSize = size;
         return true;
@@ -181,13 +184,13 @@ class Persistence
 
     static uint32_t encodeSettings(const Control& control, uint8_t* to)
     {
-        for (uint32_t i = 0; i < kSettingCount; ++i)
+        for (uint32_t i = 0; i < kSettingsCount; ++i)
         {
             to[i * kSettingBytes] = static_cast<uint8_t>(i);
             put32(to + i * kSettingBytes + 1,
                   static_cast<uint32_t>(control.settings.*kSettings[i].field));
         }
-        return kSettingCount * kSettingBytes;
+        return kSettingsCount * kSettingBytes;
     }
 
     // Settings not stored keep their defaults; unknown ones are dropped.
@@ -195,7 +198,7 @@ class Persistence
     {
         ClimateSettings settings;
         for (uint32_t at = 0; at + kSettingBytes <= size; at += kSettingBytes)
-            if (from[at] < kSettingCount)
+            if (from[at] < kSettingsCount)
                 settings.*kSettings[from[at]].field = static_cast<int32_t>(get32(from + at + 1));
         control.settings = Climate::sanitized(settings, control.sensorTopTenths);
     }

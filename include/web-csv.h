@@ -84,10 +84,7 @@ class CsvDownload
         GrowStore* const store = mPort->grows();
         if (store == nullptr || !store->mounted()) return 0;
         const uint32_t slot = store->reports().find(mReport);
-        if (slot == kUnknown)  // deleted meanwhile
-        {
-            return incomplete(out, size);  // deleted meanwhile
-        }
+        if (slot == kUnknown) return incomplete(out, size);  // deleted meanwhile
         ReportCsv csv(store->reports(), slot);
         const uint32_t used = csv.read(mCursor, out, size);
         mEnd = used == 0;

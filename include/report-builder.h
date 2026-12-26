@@ -132,7 +132,6 @@ class ReportBuilder
         uint32_t unixS = 0;
         bool restarted = false;  // there was a restart since
     };
-    static constexpr uint32_t kFaults = 7;
     static bool climate(uint32_t fault)
     {
         return fault == static_cast<uint32_t>(Fault::TooCold) ||
@@ -252,7 +251,7 @@ class ReportBuilder
             const LogWalker::Step step = mEvents.next(e);
             if (step == LogWalker::Step::End)
             {
-                for (uint32_t f = 0; f < kFaults; ++f)
+                for (uint32_t f = 0; f < kFaultCount; ++f)
                 {
                     if (!mOpen[f].on) continue;
                     if (mOpen[f].restarted)
@@ -290,7 +289,7 @@ class ReportBuilder
         {
             // Faults are raised again after a restart if still so, except a climate alert that
             // was told: whether such a one goes on only a later event can say.
-            for (uint32_t f = 0; f < kFaults; ++f)
+            for (uint32_t f = 0; f < kFaultCount; ++f)
             {
                 if (!mOpen[f].on) continue;
                 if (before)
@@ -302,7 +301,7 @@ class ReportBuilder
             }
             return;
         }
-        if (event.code >= kFaults) return;
+        if (event.code >= kFaultCount) return;
         Open& open = mOpen[event.code];
         // Raised again: the one from before the restart had ended at some unknown time.
         if (event.kind == EventKind::FaultRaised && open.on && open.restarted)
@@ -369,24 +368,14 @@ class ReportBuilder
         const uint32_t pickingCount = sorted(DiaryType::Picking, pickings);
         const uint32_t noteCount = sorted(DiaryType::Note, notes);
 
-        struct Flush
-        {
-            uint32_t grams;
-            uint32_t first;
-            bool any;
-        };
-        Flush flushes[kMaxFlush + 1] = {};
         ReportSummary s;
-        for (uint32_t i = 0; i < pickingCount; ++i)
-        {
-            const DiaryEntry& e = mDiary.at(pickings[i]);
-            Flush& f = flushes[e.flush <= kMaxFlush ? e.flush : kMaxFlush];
-            if (!f.any) ++s.flushes;
-            f.any = true;
-            f.grams += e.grams;
-            if (f.first == 0) f.first = e.unixS;
-            s.grams += e.grams;
-        }
+        mDiary.flushes(mFacts.startUnix,
+                       [&](const FlushSum& f)
+                       {
+                           ++s.flushes;
+                           s.grams += f.grams;
+                           return true;
+                       });
         const DiaryEntry* final = nullptr;
         for (uint32_t i = 0; i < mDiary.count(); ++i)
         {
@@ -439,31 +428,28 @@ class ReportBuilder
         {
             const DiaryEntry& e = mDiary.at(pickings[i]);
             put32(raw, e.unixS);
-            put16le(raw + 4, e.grams);
+            put16(raw + 4, e.grams);
             raw[6] = e.flush;
             raw[7] = 0;
             out.put(raw, 8);
         }
-        uint32_t previous = mFacts.startUnix;
-        for (uint32_t i = 0; i <= kMaxFlush; ++i)
-        {
-            const Flush& f = flushes[i];
-            if (!f.any) continue;
-            raw[0] = static_cast<uint8_t>(i);
-            raw[1] = 0;
-            const bool known = f.first != 0 && previous != 0 && f.first >= previous;
-            put16le(raw + 2, known ? (f.first - previous) / 86400 : 0xFFFF);
-            put32(raw + 4, f.grams);
-            out.put(raw, 8);
-            previous = f.first;
-        }
+        mDiary.flushes(mFacts.startUnix,
+                       [&](const FlushSum& f)
+                       {
+                           raw[0] = f.flush;
+                           raw[1] = 0;
+                           put16(raw + 2, f.days == FlushSum::kNoDays ? 0xFFFF : f.days);
+                           put32(raw + 4, f.grams);
+                           out.put(raw, 8);
+                           return true;
+                       });
         for (uint32_t i = 0; i < noteCount; ++i)
         {
             const DiaryEntry& e = mDiary.at(notes[i]);
             if (!mDiary.readText(e, text)) return Result::Failed;
             put32(raw, e.unixS);
-            put16le(raw + 4, e.length);
-            put16le(raw + 6, 0);
+            put16(raw + 4, e.length);
+            put16(raw + 6, 0);
             out.put(raw, 8);
             out.put(text, e.length);
         }
@@ -486,8 +472,8 @@ class ReportBuilder
             put32(raw, c.unixS);
             raw[4] = c.setting;
             raw[5] = c.source;
-            put16le(raw + 6, static_cast<uint16_t>(c.before));
-            put16le(raw + 8, static_cast<uint16_t>(c.after));
+            put16(raw + 6, static_cast<uint16_t>(c.before));
+            put16(raw + 8, static_cast<uint16_t>(c.after));
             out.put(raw, 10);
         }
         for (uint32_t i = 0; i < mFaulted; ++i)
@@ -497,10 +483,13 @@ class ReportBuilder
             put32(raw + 4, f.seconds);
             raw[8] = f.fault;
             raw[9] = f.ongoing ? 1 : 0;
-            put16le(raw + 10, 0);
+            put16(raw + 10, 0);
             out.put(raw, 12);
         }
-        if (out.length() != s.size() || !out.commit(mStore.newestSeq() + 1)) return Result::Failed;
+        // At least the grow's id, which only goes up: a deleted report's number stays unused.
+        const uint32_t next = mStore.newestSeq() + 1;
+        const uint32_t seq = next > mFacts.growId ? next : mFacts.growId;
+        if (out.length() != s.size() || !out.commit(seq)) return Result::Failed;
         // Read back from flash: only this lets anything be cleared.
         if (!mStore.scan(mSlot) || findReport(mStore, mFacts) != mSlot) return Result::Failed;
         return Result::Done;
@@ -525,5 +514,5 @@ class ReportBuilder
     FaultSpan mFaults[kMaxFaults];
     uint32_t mFaulted = 0;
     uint32_t mFaultsOmitted = 0;
-    Open mOpen[kFaults];
+    Open mOpen[kFaultCount];
 };

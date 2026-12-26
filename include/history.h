@@ -138,9 +138,16 @@ class History
         return mClearing == 0;
     }
     bool clearing() const { return mClearing != 0; }
+    // All that is left to clear waits for sectors that will not erase.
+    bool clearStuck() const
+    {
+        for (uint32_t i = 0; i < kLogs; ++i)
+            if ((mClearing & (1U << i)) != 0 && !mLogs[i].stuck()) return false;
+        return mClearing != 0;
+    }
 
-    // At most one erase a call, so the caller can time it. True if it tried one. The tiers take
-    // turns, so one that keeps failing does not keep the others from trying again.
+    // At most one try at an erase a call. True if a sector was erased: a failed try leaves the
+    // caller's window free, so that a bad sector holds nobody else up. The tiers take turns.
     bool prepare()
     {
         for (uint32_t i = 0; i < kLogs; ++i)
@@ -148,7 +155,7 @@ class History
             const uint32_t log = (mNextPrepare + i) % kLogs;
             if (!mLogs[log].prepare()) continue;
             mNextPrepare = (log + 1) % kLogs;
-            return true;
+            return !mLogs[log].stuck();
         }
         return false;
     }

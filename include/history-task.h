@@ -9,7 +9,8 @@
 // (CONFIG_ARDUINO_ISR_IRAM is off), so a capture meanwhile would fail; flash work therefore only
 // starts in the quiet time after a read, which window() announces. The loop and task watchdogs
 // allow 5 s, the tick that feeds the interrupt watchdog stays in IRAM, and the OutputGuard's 60 s
-// mister limit is at worst 0.4 s late, against its 120 s ceiling.
+// mister limit is at worst 0.4 s late, against its 120 s ceiling. A sector that will not erase
+// leaves its try's window to one more erase: a capture may then be lost.
 
 #include <cstdint>
 

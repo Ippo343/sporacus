@@ -111,7 +111,7 @@ class GrowStore
             mRemove = 0;
             erased = true;
         }
-        if (mResult != Result::None || mEditing || mClearDiary) return;
+        if (mResult != Result::None || mEditing || (mClearDiary && !mDiary.stuck())) return;
         if (mJob == Job::Report) report(erased);
         if (mJob == Job::Clear) clear(erased);
     }
@@ -167,7 +167,8 @@ class GrowStore
             if (!erased) mReports.erase(mReports.next(0));
             return;
         }
-        if (!mWorker.working()) mResult = Result::Done;
+        // A log that cannot be cleared keeps its old records; the grow still ends.
+        if (!mWorker.working() || mHistory.clearStuck()) mResult = Result::Done;
     }
 
     History& mHistory;

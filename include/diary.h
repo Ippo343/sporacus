@@ -65,6 +65,15 @@ struct DiaryOp
     uint32_t uptimeS = 0;
 };
 
+// The pickings of one flush.
+struct FlushSum
+{
+    static constexpr uint32_t kNoDays = UINT32_MAX;
+    uint8_t flush;
+    uint32_t grams;
+    uint32_t days;  // since the start or the flush before; kNoDays if a date is missing
+};
+
 // Whether `text` is UTF-8 without control characters.
 inline bool validText(const char* text)
 {
@@ -272,9 +281,10 @@ class Diary
         mClockBoot = mClockUnix = 0;
         return true;
     }
-    bool clearing() const { return mClearPending; }
-    // At most one erase. True if it tried one.
-    bool prepare() { return mLog.prepare(); }
+    // The clearing waits for a sector that will not erase.
+    bool stuck() const { return mClearPending && mLog.stuck(); }
+    // At most one try at an erase. True if a sector was erased.
+    bool prepare() { return mLog.prepare() && !mLog.stuck(); }
 
     // Live notes, pickings and the final note, oldest id first.
     uint32_t count() const { return mCount; }
@@ -298,6 +308,31 @@ class Diary
         std::memcpy(to, raw, e.length);
         to[e.length] = '\0';
         return true;
+    }
+
+    // use(FlushSum) for each flush picked from, in order, until it returns false. `startUnix`: when
+    // the grow began, 0 if unknown.
+    template <typename Use>
+    void flushes(uint32_t startUnix, Use&& use) const
+    {
+        uint32_t previous = startUnix;
+        for (uint32_t flush = 1; flush <= kMaxFlush; ++flush)
+        {
+            uint32_t grams = 0;
+            uint32_t first = 0;
+            for (uint32_t i = 0; i < mCount; ++i)
+            {
+                const DiaryEntry& e = mEntries[i];
+                if (e.type != DiaryType::Picking || e.flush != flush) continue;
+                grams += e.grams;
+                if (e.unixS != 0 && (first == 0 || e.unixS < first)) first = e.unixS;
+            }
+            if (grams == 0) continue;
+            const bool known = first != 0 && previous != 0 && first >= previous;
+            const uint32_t days = known ? (first - previous) / 86400 : FlushSum::kNoDays;
+            if (!use(FlushSum{static_cast<uint8_t>(flush), grams, days})) return;
+            previous = first;
+        }
     }
 
     // The flush a picking at `unixS` (0: unknown) would belong to: that of the latest picking,
@@ -339,22 +374,15 @@ class Diary
         uint8_t raw[(kHeaderSlots + (kNoteSize + kSlot - 1) / kSlot) * kSlot] = {};
         raw[0] = kMagic;
         raw[1] = static_cast<uint8_t>(e.type);
-        raw[2] = static_cast<uint8_t>(e.id);
-        raw[3] = static_cast<uint8_t>(e.id >> 8);
+        put16(raw + 2, e.id);
         put32(raw + 4, e.unixS);
         put32(raw + 8, e.boot);
         put32(raw + 12, e.uptimeS);
-        raw[16] = static_cast<uint8_t>(e.grams);
-        raw[17] = static_cast<uint8_t>(e.grams >> 8);
+        put16(raw + 16, e.grams);
         raw[18] = e.flush;
-        raw[20] = static_cast<uint8_t>(e.length);
-        raw[21] = static_cast<uint8_t>(e.length >> 8);
-        const uint16_t textCrc = crc16(bytes(text), e.length);
-        raw[22] = static_cast<uint8_t>(textCrc);
-        raw[23] = static_cast<uint8_t>(textCrc >> 8);
-        const uint16_t crc = crc16(raw, kHeaderSlots * kSlot - 2);
-        raw[30] = static_cast<uint8_t>(crc);
-        raw[31] = static_cast<uint8_t>(crc >> 8);
+        put16(raw + 20, e.length);
+        put16(raw + 22, crc16(bytes(text), e.length));
+        put16(raw + 30, crc16(raw, kHeaderSlots * kSlot - 2));
         std::memcpy(raw + kHeaderSlots * kSlot, text, e.length);
         const uint32_t slots = kHeaderSlots + textSlots(e.length);
         if (!mLog.append(raw, slots)) return false;
@@ -368,17 +396,16 @@ class Diary
         uint8_t raw[kHeaderSlots * kSlot];
         if (!mLog.readSlots(mLog.sectorOf(seq), slot, raw, kHeaderSlots) || raw[0] != kMagic)
             return false;
-        const uint16_t crc = static_cast<uint16_t>(raw[30] | raw[31] << 8);
-        if (crc16(raw, sizeof(raw) - 2) != crc) return false;
+        if (crc16(raw, sizeof(raw) - 2) != get16(raw + 30)) return false;
         e.type = static_cast<DiaryType>(raw[1]);
-        e.id = static_cast<uint16_t>(raw[2] | raw[3] << 8);
+        e.id = get16(raw + 2);
         e.unixS = get32(raw + 4);
         e.boot = get32(raw + 8);
         e.uptimeS = get32(raw + 12);
-        e.grams = static_cast<uint16_t>(raw[16] | raw[17] << 8);
+        e.grams = get16(raw + 16);
         e.flush = raw[18];
-        e.length = static_cast<uint16_t>(raw[20] | raw[21] << 8);
-        textCrc = static_cast<uint16_t>(raw[22] | raw[23] << 8);
+        e.length = get16(raw + 20);
+        textCrc = get16(raw + 22);
         e.seq = seq;
         e.slot = static_cast<uint16_t>(slot);
         return e.length < kNoteSize && slot + kHeaderSlots + textSlots(e.length) <= kSlotsPerSector;

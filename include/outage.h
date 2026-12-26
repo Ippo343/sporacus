@@ -8,6 +8,7 @@
 
 #include "control.h"
 #include "history.h"
+#include "store.h"
 
 struct PastTime
 {
@@ -42,6 +43,40 @@ inline PastTime pastTime(const History& history)
     }
     return past;
 }
+
+// Kept in a Store while the history has a hole that the fast clock left: it records nothing.
+class FastMark
+{
+   public:
+    explicit FastMark(Store& store) : mStore(store) {}
+
+    bool load()
+    {
+        uint8_t value = 0;
+        mSet = mStore.read(kKey, &value, 1) == 1 && value != 0;
+        return mSet;
+    }
+    // Before the fast clock's first step.
+    bool set() { return write(true); }
+    // Every loop off the fast clock: goes once this boot has a record, and a dated one.
+    void update(uint32_t unixS, uint32_t uptimeS)
+    {
+        if (mSet && unixS != 0 && uptimeS >= 2 * spec(Tier::Fine).periodS) write(false);
+    }
+
+   private:
+    static constexpr char kKey[] = "fast";
+
+    bool write(bool set)
+    {
+        mSet = set;
+        const uint8_t value = set ? 1 : 0;
+        return mStore.write(kKey, &value, 1);
+    }
+
+    Store& mStore;
+    bool mSet = false;
+};
 
 class OutageWatch
 {

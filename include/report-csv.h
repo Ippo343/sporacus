@@ -132,9 +132,14 @@ class ReportCsv
             }
             const uint32_t left = line.length() - cursor.offset;
             uint32_t n = left < size - used ? left : size - used;
-            // Not in the middle of a character.
-            while (n < left && n > 0 && (line.data()[cursor.offset + n] & 0xC0) == 0x80) --n;
-            if (n == 0) break;
+            // Not in the middle of a character, unless not one fits: 0 would be taken for the end.
+            uint32_t whole = n;
+            while (whole < left && whole > 0 && (line.data()[cursor.offset + whole] & 0xC0) == 0x80)
+                --whole;
+            if (whole != 0)
+                n = whole;
+            else if (used != 0)
+                break;
             std::memcpy(out + used, line.data() + cursor.offset, n);
             used += n;
             cursor.offset += n;
@@ -177,10 +182,10 @@ class ReportCsv
                         line.text("flush");
                         line.number("%u", raw[0]);
                         line.number("%" PRIu32, get32(raw + 4));
-                        if (get16le(raw + 2) == 0xFFFF)
+                        if (get16(raw + 2) == 0xFFFF)
                             line.empty();
                         else
-                            line.number("%u", get16le(raw + 2));
+                            line.number("%u", get16(raw + 2));
                     }))
             return true;
         if (section(1U + s.pickings,
@@ -190,7 +195,7 @@ class ReportCsv
                         if (!body(s.pickingsAt() + 8 * (n - 1), 8)) return;
                         line.text("picking");
                         line.date(get32(raw));
-                        line.number("%u", get16le(raw + 4));
+                        line.number("%u", get16(raw + 4));
                         line.number("%u", raw[6]);
                     }))
             return true;
@@ -199,16 +204,10 @@ class ReportCsv
                     {
                         if (n == 0) return heading(line, {"note", "date", "text"});
                         uint32_t at = s.notesAt();
-                        for (uint32_t k = 1; k < n; ++k)
-                        {
-                            if (!body(at, 8)) return;
-                            at += 8U + get16le(raw + 4);
-                        }
-                        if (!body(at, 8)) return;
-                        const uint32_t unixS = get32(raw);
-                        char text[kNoteSize] = {};
-                        const uint32_t length = get16le(raw + 4);
-                        if (length >= kNoteSize || !mStore.readBody(mSlot, at + 8, text, length))
+                        uint32_t unixS = 0;
+                        char text[kNoteSize];
+                        if (!mStore.skipNotes(mSlot, n - 1, at) ||
+                            !mStore.readNote(mSlot, at, unixS, text))
                             return;
                         line.text("note");
                         line.date(unixS);
@@ -254,8 +253,8 @@ class ReportCsv
                         line.text("change");
                         line.date(get32(raw));
                         line.text(kSettings[raw[4]].name);
-                        value(raw[4], static_cast<int16_t>(get16le(raw + 6)), line);
-                        value(raw[4], static_cast<int16_t>(get16le(raw + 8)), line);
+                        value(raw[4], static_cast<int16_t>(get16(raw + 6)), line);
+                        value(raw[4], static_cast<int16_t>(get16(raw + 8)), line);
                         line.text(sourceName(static_cast<SettingSource>(raw[5])));
                     }))
             return true;
@@ -317,8 +316,8 @@ class ReportCsv
         }
         else if (n == 3)
         {
-            char text[kNoteSize] = {};
-            if (s.finalLength < kNoteSize) mStore.readBody(mSlot, s.finalAt(), text, s.finalLength);
+            char text[kNoteSize];
+            mStore.readText(mSlot, s.finalAt(), s.finalLength, text);
             line.text("final note");
             line.text(text);
         }
@@ -360,7 +359,7 @@ class ReportCsv
         if (d.validS == 0)
             line.empty();
         else
-            line.number("%" PRIu32, static_cast<uint32_t>(uint64_t{d.aboveS} * 100 / d.validS));
+            line.number("%" PRIu32, d.abovePercent());
         line.tenths(static_cast<int32_t>((d.coveredS + 180) / 360));
     }
 

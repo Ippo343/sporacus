@@ -132,6 +132,24 @@ TEST(test_persistence_a_cut_during_any_write_gives_the_old_value_or_the_new)
     }
 }
 
+// Only the first copy of a new value was written, and then the old one is wanted again.
+TEST(test_persistence_a_value_taken_back_after_a_failed_save_is_saved)
+{
+    MemStore store;
+    Board board(store);
+    board.control.settings.target = 900;
+    board.control.settings.misterRest = 45;
+    TEST_ASSERT_TRUE(board.save());
+    board.control.settings.target = 850;
+    store.writesLeft = 1;
+    store.torn = MemStore::Torn::Old;
+    TEST_ASSERT_FALSE(board.save());
+    store.powerOn();
+    board.control.settings.target = 900;
+    TEST_ASSERT_TRUE(board.save());
+    TEST_ASSERT_EQUAL_INT32(900, Board(store).control.settings.target);
+}
+
 TEST(test_persistence_one_damaged_copy_loses_nothing)
 {
     MemStore before;
@@ -454,6 +472,21 @@ TEST(test_outage_counts_two_cuts_before_the_clock_is_back_once)
     // Once a boot has had the clock, the next one counts from there.
     runBoot(flash, boot, 100, kUnix + 3900, 50);
     TEST_ASSERT_EQUAL_UINT32(500, outageAt(flash, boot, kUnix + 4500 + 7, 7).seconds);
+}
+
+// Without a clock the hole stays undated, so a further restart must still know of it.
+TEST(test_outage_the_fast_clocks_mark_stays_until_the_clock_is_known)
+{
+    MemStore store;
+    TEST_ASSERT_TRUE(FastMark(store).set());
+    FastMark mark(store);
+    TEST_ASSERT_TRUE(mark.load());
+    mark.update(0, 3600);
+    TEST_ASSERT_TRUE(FastMark(store).load());
+    mark.update(kUnix, 5);  // no record yet
+    TEST_ASSERT_TRUE(FastMark(store).load());
+    mark.update(kUnix, 10);
+    TEST_ASSERT_FALSE(FastMark(store).load());
 }
 
 TEST(test_outage_of_a_box_that_never_had_a_clock_stays_unknown)

@@ -5,6 +5,7 @@
 #define TEST_SUITE_NAME "test_fast_clock"
 #include "../support/grow-rig.h"
 #include "../support/registry.h"
+#include "../support/sim-history.h"
 #include "console.h"
 #include "event-recorder.h"
 #include "outage.h"
@@ -32,6 +33,7 @@ struct Rig
 {
     Noted real;
     Control control{real, GrowRig::kRange};
+    SimGrows grows{control};
     uint32_t nowMs;
     Console::Action action = Console::Action::None;
 
@@ -43,9 +45,11 @@ struct Rig
     std::string run(const std::string& line)
     {
         char out[Console::kReplySize] = {};
-        const Console::DeviceInfo info{"v1", "power-on", 1234, "none"};
+        const Console::DeviceInfo info{"v1",    "power-on", 1234, "none",          nullptr,
+                                       nullptr, nullptr,    0,    &grows.lifecycle};
         action = Console::handle(line.c_str(), nowMs, control, info, out, sizeof(out));
         control.update(nowMs);
+        grows.loop(nowMs / 1000);
         return out;
     }
     bool ok(const std::string& line) { return run(line).rfind("{\"ok\":true", 0) == 0; }
