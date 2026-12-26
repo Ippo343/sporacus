@@ -282,7 +282,7 @@ Three tiers, each fed directly from the live readings. Sizes are coarse; exact r
 | Coarse | 10 min, with min / average / max | about 6 months | 448 KB | Charts of the whole grow |
 | Events | each pulse, vent, fault, change, reboot | 60 days at up to about 540 a day | 512 KB | Event list, chart markers |
 | Current grow's diary | - | until the grow is finished | 64 KB | Notes and harvests |
-| Harvest reports | one line per day, plus details | last 10 grows | 160 KB (16 KB each) | Past grows |
+| Harvest reports | one line per day, plus details | last 10 grows | 176 KB (16 KB each, one spare) | Past grows |
 
 - 5 s is about as fast as is useful: the DHT11 takes 6 s or more to respond to a change.
 - Coarse records keep the minimum and maximum so short spikes don't vanish in the average.
@@ -402,7 +402,7 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
    | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**done 2026-12-26**), then events and clearing (**done 2026-12-26**) |
    | 2 | Explanation texts (**done 2026-12-26**), then simulator (**done 2026-12-26**) | WiFi, access point, clock (**done 2026-12-26**) |
    | 3 | Saved settings, grow state, power-cut recovery (**done 2026-12-26**) | Faults and status light (**done 2026-12-26**); Telegram alerts (**done 2026-12-26**); Telegram commands (**done 2026-12-26**) |
-   | 4 | Grow lifecycle: diary, harvests, reports; learned misting | Web server and its data interface |
+   | 4 | Grow lifecycle: diary, harvests, reports (**done 2026-12-26**); learned misting (**running**) | Web server and its data interface |
    | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups |
 
    If one lane is ahead, it may start its next task early when nothing it needs is missing.
@@ -442,6 +442,10 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
 - **The connecting code** has 6 digits, lasts 10 min and allows 5 wrong tries.
 - **A Telegram command never runs twice.** If the power fails at the wrong moment it is lost instead, without an answer.
 - **Telegram commands keep a secure connection open** (about 50 KB of memory, estimated). `telegram commands off` on the console frees it; alerts still work.
+- **A new flush is suggested** when the last picking was more than 5 days ago; it can always be changed.
+- **Diary limits per grow:** 100 notes of up to 240 characters, 128 pickings.
+- **The oldest harvest report goes only once the new one is safely written.** This uses 16 KB of spare flash.
+- **If a harvest report can't be written, the grow goes on** and misting resumes, with an error shown.
 
 ### Simulator findings, for the user to decide
 
