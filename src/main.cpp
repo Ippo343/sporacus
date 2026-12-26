@@ -150,6 +150,14 @@ void printSensor(uint32_t nowMs)
         reading.humidityTenths / 10, reading.humidityTenths % 10, humidityRangeNote(reading.range));
 }
 
+// Restarts kRebootDelayMs after the first time it is asked.
+void askReboot(uint32_t nowMs)
+{
+    if (rebootPending) return;
+    rebootPending = true;
+    rebootAskedMs = nowMs;
+}
+
 // At most one command a loop, so that control.update() runs between any two of them. True if one
 // was taken.
 bool pollConsole(uint32_t nowMs)
@@ -183,11 +191,7 @@ bool pollConsole(uint32_t nowMs)
 
         if (action == Console::Action::Banner) printBanner();
         if (reply[0] != '\0') SerialConsole::writeLine(reply);
-        if (action == Console::Action::Reboot)
-        {
-            rebootPending = true;
-            rebootAskedMs = nowMs;
-        }
+        if (action == Console::Action::Reboot) askReboot(nowMs);
         return true;
     }
     return false;
@@ -219,12 +223,8 @@ void loop()
 
     const uint32_t nowMs = millis();
     const bool consoleTook = pollConsole(nowMs);
-    if (WebServer::update({nowMs, growNow, sensor.idleFor(nowMs, kFlashReadMs), !consoleTook}) &&
-        !rebootPending)
-    {
-        rebootPending = true;
-        rebootAskedMs = nowMs;
-    }
+    if (WebServer::update({nowMs, growNow, sensor.idleFor(nowMs, kFlashReadMs), !consoleTook}))
+        askReboot(nowMs);
     // Whatever is not saved yet, before the fast clock's first step.
     if (control.fast.on() && !control.fast.ran())
     {
@@ -246,11 +246,7 @@ void loop()
     if (quiet) Storage::save(control);
     Led::update(nowMs, control, Net::core().status().accessPoint, sensor.idleFor(millis(), 1));
     printSensor(nowMs);
-    if (control.fast.over() && !rebootPending)
-    {
-        rebootPending = true;
-        rebootAskedMs = nowMs;
-    }
+    if (control.fast.over()) askReboot(nowMs);
     if (rebootPending && nowMs - rebootAskedMs >= kRebootDelayMs)
     {
         Storage::save(control, true);
