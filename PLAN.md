@@ -400,8 +400,8 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
    | Round | Lane A: control | Lane B: platform |
    |---|---|---|
    | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**done 2026-12-26**), then events and clearing (**done 2026-12-26**) |
-   | 2 | Explanation texts (**done 2026-12-26**), then simulator (**done 2026-12-26**) | WiFi, access point, clock (**running**) |
-   | 3 | Saved settings, grow state, power-cut recovery | Faults, Telegram alerts, status light; then Telegram commands |
+   | 2 | Explanation texts (**done 2026-12-26**), then simulator (**done 2026-12-26**) | WiFi, access point, clock (**done 2026-12-26**) |
+   | 3 | Saved settings, grow state, power-cut recovery (**running**) | Faults, Telegram alerts, status light; then Telegram commands |
    | 4 | Grow lifecycle: diary, harvests, reports; learned misting | Web server and its data interface |
    | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups |
 
@@ -427,6 +427,11 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
   turned out to risk losing history after a brief failure.
 - **Explainer wording:** the "How Sporacus decides" page already describes alerts, WiFi and power-cut recovery, which are still being
   built. The alternative was to leave them out and add them later.
+
+- **Own access point stays up until the box is back on WiFi.** Andromeda switches it off after a while on lamps with a button to bring it
+  back, but this box has no button.
+- **Up to 5 saved WiFi networks**, the last one that worked tried first.
+- **Time zone comes from the first phone that opens the app.** Until then texts say "in 2 min" instead of a clock time.
 
 ### Simulator findings, for the user to decide
 
