@@ -12,6 +12,7 @@
 #include <memory>
 #include <new>
 #include <optional>
+#include <vector>
 
 #include "history-task.h"
 #include "http-conditional.h"
@@ -345,9 +346,10 @@ bool WebServer::update(const Pass& pass)
         static char out[WebState::kSize];
         state->build({*control, Net::core(), TelegramTask::core(), *grows, VERSION}, pass.nowMs,
                      pass.grow, out, sizeof(out));
-        const size_t length = std::strlen(out);
+        // One copy for all of them, not one each every second.
+        const auto message = std::make_shared<std::vector<uint8_t>>(out, out + std::strlen(out));
         for (const uint32_t id : ids)
-            if (id != 0 && id != owed && socket.availableForWrite(id)) socket.text(id, out, length);
+            if (id != 0 && id != owed && socket.availableForWrite(id)) socket.text(id, message);
     }
     return restart;
 }

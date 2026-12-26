@@ -3,6 +3,7 @@
 // The saved WiFi networks, the most recently joined first. NVS holds this struct as one blob, so a
 // change is kept whole or not at all. A password goes in here and to the radio, nowhere else.
 
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 
@@ -91,3 +92,7 @@ struct WifiNetworks
         return true;
     }
 };
+
+// NVS holds it byte for byte: another size or order would drop every saved network.
+static_assert(sizeof(WifiNetwork) == 98 && sizeof(WifiNetworks) == 492 &&
+              offsetof(WifiNetworks, list) == 2);

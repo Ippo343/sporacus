@@ -5,16 +5,20 @@ const Lib = (() => {
         'September', 'October', 'November', 'December'];
     const pad = n => String(n).padStart(2, '0');
 
+    // Building one is costly, and a list of events asks for hundreds.
+    const formats = {};
+    const format = zone => formats[zone] || (formats[zone] = new Intl.DateTimeFormat('en-GB', {
+        timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric',
+        day: 'numeric', hour: 'numeric', minute: 'numeric'
+    }));
+
     // Calendar fields of a unix time in the box's zone; the phone's own when none is set.
     function parts(t, zone) {
         const date = new Date(t * 1000);
         if (zone) {
             try {
                 const out = {};
-                for (const p of new Intl.DateTimeFormat('en-GB', {
-                    timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric',
-                    day: 'numeric', hour: 'numeric', minute: 'numeric'
-                }).formatToParts(date)) out[p.type] = +p.value;
+                for (const p of format(zone).formatToParts(date)) out[p.type] = +p.value;
                 return { y: out.year, m: out.month, d: out.day, H: out.hour % 24, M: out.minute };
             } catch (e) { /* a zone this browser does not know */ }
         }
@@ -45,6 +49,7 @@ const Lib = (() => {
         const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(text);
         if (!m) return 0;
         const noon = Date.UTC(+m[1], +m[2] - 1, +m[3], 12) / 1000;
+        if (new Date(noon * 1000).toISOString().slice(0, 10) !== text) return 0;  // 30 February
         const p = parts(noon, zone);
         // Less the zone's offset then.
         return 2 * noon - Date.UTC(p.y, p.m - 1, p.d, p.H, p.M) / 1000;
@@ -164,9 +169,14 @@ const Lib = (() => {
     // without a clock. An undated stretch is placed just after what came before it.
     function placePoints(points, bucket, clockKnown) {
         const out = [];
+        const place = (p, x, gap, undated) => {
+            const [, , , t, , hmin, h, hmax, fans, mist, flags] = p;
+            return { x, gap, undated, t: t === null ? null : t / 10, h: h === null ? null : h / 10,
+                hmin: hmin === null ? null : hmin / 10, hmax: hmax === null ? null : hmax / 10, fans, mist, flags };
+        };
         let lastX = null, lastUp = 0;
         for (const p of points) {
-            const [time, up, , t, , hmin, h, hmax, fans, mist, flags] = p;
+            const [time, up] = p, flags = p[10];
             let x = clockKnown ? time : up;
             const undated = clockKnown && !time;
             if (undated) x = lastX === null ? null : lastX + Math.max(bucket, up - lastUp);
@@ -174,8 +184,7 @@ const Lib = (() => {
             if (!clockKnown && lastX !== null && x < lastX) { out.length = 0; lastX = null; }
             if (x === null) continue;
             const gap = lastX === null || (flags & 9) !== 0 || x - lastX > bucket * 2.5;
-            out.push({ x, gap, undated, t: t === null ? null : t / 10, h: h === null ? null : h / 10,
-                hmin: hmin === null ? null : hmin / 10, hmax: hmax === null ? null : hmax / 10, fans, mist, flags });
+            out.push(place(p, x, gap, undated));
             lastX = x;
             lastUp = up;
         }
@@ -185,9 +194,7 @@ const Lib = (() => {
             let x = out[0].x;
             for (let i = lead - 1; i >= 0; --i) {
                 x -= bucket;
-                const [, , , t, , hmin, h, hmax, fans, mist, flags] = points[i];
-                out.unshift({ x, gap: false, undated: true, t: t === null ? null : t / 10, h: h === null ? null : h / 10,
-                    hmin: hmin === null ? null : hmin / 10, hmax: hmax === null ? null : hmax / 10, fans, mist, flags });
+                out.unshift(place(points[i], x, false, true));
             }
             out[0].gap = true;
         }

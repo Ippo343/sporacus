@@ -155,16 +155,11 @@ class WebState
         reply.add("},\"reports\":%" PRIu32 ",\"settings_rev\":%" PRIu32, mReports,
                   revision(control.settings));
 
-        reply.add(",\"net\":{\"state\":\"%s\",\"ap\":%s",
-                  net.connected    ? "connected"
-                  : net.connecting ? "connecting"
-                                   : "offline",
+        reply.add(",\"net\":{\"state\":\"%s\",\"ap\":%s", NetConsole::stateName(net),
                   boolean(net.accessPoint));
         text(reply, "network", net.network);
-        reply.add(",\"ip\":\"%u.%u.%u.%u\",\"rssi\":%d,\"clock\":\"%s\",\"saved\":%u",
-                  static_cast<unsigned>(net.ip & 255), static_cast<unsigned>(net.ip >> 8 & 255),
-                  static_cast<unsigned>(net.ip >> 16 & 255), static_cast<unsigned>(net.ip >> 24),
-                  net.rssi, NetConsole::sourceName(net.clock),
+        reply.add(",\"ip\":\"%s\",\"rssi\":%d,\"clock\":\"%s\",\"saved\":%u",
+                  TextCodec::Ip(net.ip).text, net.rssi, NetConsole::sourceName(net.clock),
                   static_cast<unsigned>(env.net.networks.count));
         text(reply, "name", env.net.name());
         char label[DeviceName::kSize];

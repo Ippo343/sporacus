@@ -10,6 +10,7 @@
 #include <cstring>
 
 #include "event-record.h"
+#include "text-codec.h"
 
 namespace TelegramWire
 {
@@ -195,23 +196,6 @@ inline bool integer(const char* p, const char* end, int64_t& value)
     return true;
 }
 
-inline bool hex4(const char* p, const char* end, uint32_t& value)
-{
-    if (end - p < 4) return false;
-    value = 0;
-    for (uint32_t i = 0; i < 4; ++i)
-    {
-        const char c = static_cast<char>(p[i] | 0x20);
-        if (p[i] >= '0' && p[i] <= '9')
-            value = value * 16 + static_cast<uint32_t>(p[i] - '0');
-        else if (c >= 'a' && c <= 'f')
-            value = value * 16 + static_cast<uint32_t>(c - 'a' + 10);
-        else
-            return false;
-    }
-    return true;
-}
-
 // The string at p as UTF-8, cut between characters to fit; control characters become spaces and
 // what is not a character '?'. False if it does not end; `cut` says that not all of it is there.
 inline bool string(const char* p, const char* end, char* out, uint32_t size, bool* cut = nullptr)
@@ -232,10 +216,10 @@ inline bool string(const char* p, const char* end, char* out, uint32_t size, boo
             if (c == 'u')
             {
                 uint32_t low = 0;
-                if (!hex4(p, end, c)) break;
+                if (end - p < 4 || !TextCodec::hex4(p, c)) break;
                 p += 4;
                 if (c >= 0xD800 && c < 0xDC00 && end - p >= 6 && p[0] == '\\' && p[1] == 'u' &&
-                    hex4(p + 2, end, low) && low >= 0xDC00 && low < 0xE000)
+                    TextCodec::hex4(p + 2, low) && low >= 0xDC00 && low < 0xE000)
                 {
                     c = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00);
                     p += 6;
@@ -261,21 +245,16 @@ inline bool string(const char* p, const char* end, char* out, uint32_t size, boo
                 c = '?';
         }
         if (c < 0x20) c = ' ';
-        const uint32_t bytes = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+        char encoded[4];
+        const uint32_t bytes = TextCodec::utf8Encode(c, encoded);
         full = full || length + bytes >= size;
         if (full)
         {
             if (cut != nullptr) *cut = true;
             continue;
         }
-        if (bytes == 1)
-            out[length++] = static_cast<char>(c);
-        else
-        {
-            out[length++] = static_cast<char>((0xF00U >> bytes) | (c >> (6 * (bytes - 1))));
-            for (uint32_t i = bytes - 1; i > 0; --i)
-                out[length++] = static_cast<char>(0x80 | ((c >> (6 * (i - 1))) & 0x3F));
-        }
+        std::memcpy(out + length, encoded, bytes);
+        length += bytes;
         out[length] = '\0';
     }
     if (cut != nullptr) *cut = true;

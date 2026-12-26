@@ -90,22 +90,16 @@
         const key = h('span');
         const el = UI.card(null, UI.heading('Humidity, last hour', UI.link('#history', 'History', { class: 'more' })), svg,
             h('div', { class: 'key' }, h('span', { class: 'dash' }), key));
-        let points = null, loading = false, last = 0;
+        let points = null, loading = false, last = 0, drawn = '';
         const known = () => app.state.time !== 0;
         const now = () => app.state.time || app.state.uptime_s;
         async function load() {
             if (loading) return;
             loading = true;
             try {
-                const reply = await app.send('history', { span: 3600, points: 120 }, 15000);
-                const rows = reply.points.slice();
-                let more = reply;
-                for (let i = 0; more.next && i < 4; ++i) {
-                    more = await app.send('history', { span: 3600, points: 120, tier: reply.tier, from: reply.from, to: reply.to, next: more.next }, 15000);
-                    rows.push(...more.points);
-                }
+                const reply = await app.history({ span: 3600, points: 120 }, 4);
                 const clock = known();
-                points = Lib.placePoints(rows, reply.bucket, clock).map(p => ({ x: p.x, h: p.h, gap: p.gap, clock }));
+                points = Lib.placePoints(reply.points, reply.bucket, clock).map(p => ({ x: p.x, h: p.h, gap: p.gap, clock }));
                 last = 0;
             } catch (e) { points = points || []; }
             loading = false;
@@ -131,8 +125,11 @@
                     const prev = points[points.length - 1];
                     points.push({ x: now(), h: state.sensor.humidity, gap: !prev || now() - prev.x > 90, clock: known() });
                     points = points.filter(p => p.x >= now() - 3600);
+                    drawn = '';
                 }
-                draw();
+                // Not rebuilt every second: it moves a pixel in twelve.
+                const next = [app.defs.target && app.defs.target.value, state.sensor.trusted_min, state.sensor.trusted_max, known()].join();
+                if (next !== drawn) { drawn = next; draw(); }
             }
         };
     }

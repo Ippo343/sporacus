@@ -71,8 +71,8 @@ struct World
 class Sim : public HistoryPort
 {
    public:
-    // The board after a power cut.
-    explicit Sim(World& world) : mWorld(world)
+    // The board after a power cut, or else after a restart it asked for.
+    Sim(World& world, bool powerLost) : mWorld(world)
     {
         mHistory.mount(0);
         mGrows.window(false);
@@ -82,9 +82,9 @@ class Sim : public HistoryPort
         if (!world.name.empty()) mNet.setName(world.name.c_str());
         if (!world.zone.empty()) mNet.setZone(world.zone.c_str());
         mPast = pastTime(mHistory);
-        mOutage.begin(true, mControl);
+        mOutage.begin(powerLost, mControl);
         Event started;
-        started.code = 1;  // ESP_RST_POWERON
+        started.code = powerLost ? 1 : 3;  // ESP_RST_POWERON, ESP_RST_SW
         mHistory.append(started);
         run(1000, 100);
     }
@@ -187,6 +187,8 @@ class Sim : public HistoryPort
         serve();
     }
 
+    bool restartAsked() const { return mRestart; }
+
     // What the board's loop does for the web after each pass.
     void serve()
     {
@@ -205,7 +207,11 @@ class Sim : public HistoryPort
             mQueue.pop_front();
             const WebApi::Action action = mApi.handle(client, &text[0], now);
             if (!mApi.busy()) reply(client);
-            if (action == WebApi::Action::Restart) std::puts("restart");
+            if (action == WebApi::Action::Restart)
+            {
+                mRestart = true;  // main() does it
+                return;
+            }
             mPush.changed();
             loop(10);  // the command takes effect
         }
@@ -498,7 +504,24 @@ class Sim : public HistoryPort
     uint32_t mRealMs = 0;
     uint32_t mSeed = 7;
     int64_t mUpdate = 0;
+    bool mRestart = false;
 };
+
+// With the power off for that long the box goes on, with nothing running it; 0: a restart.
+void restart(World& world, std::unique_ptr<Sim>& sim, uint32_t offSeconds)
+{
+    sim->cut();
+    sim.reset();
+    const bool powerLost = offSeconds > 0;
+    for (; offSeconds > 0; --offSeconds)
+    {
+        world.box.step(1, false, false);
+        world.element.step(1, world.box.air);
+        world.unixMs += 1000;
+    }
+    sim = std::make_unique<Sim>(world, powerLost);
+    std::puts("restart");
+}
 
 std::string unhex(const std::string& hex)
 {
@@ -551,20 +574,7 @@ int main(int argc, char** argv)
         else if (verb == "sim")
         {
             if (a == "power_cut")
-            {
-                // Off for that long: the box goes on, with nothing running it.
-                sim->cut();
-                sim.reset();
-                for (uint32_t s = static_cast<uint32_t>(std::strtoul(b.c_str(), nullptr, 10));
-                     s > 0; --s)
-                {
-                    world->box.step(1, false, false);
-                    world->element.step(1, world->box.air);
-                    world->unixMs += 1000;
-                }
-                sim = std::make_unique<Sim>(*world);
-                std::puts("restart");
-            }
+                restart(*world, sim, static_cast<uint32_t>(std::strtoul(b.c_str(), nullptr, 10)));
             else if (a != "state")
                 sim->set(a, b);
             sim->report();
@@ -573,6 +583,7 @@ int main(int argc, char** argv)
             std::puts(HttpConditional::ifNoneMatch(unhex(a).c_str(), b.c_str()) ? "ok" : "no");
         else if (verb == "csv")
             sim->csv(a.c_str(), static_cast<uint32_t>(std::strtoul(b.c_str(), nullptr, 10)));
+        if (sim->restartAsked()) restart(*world, sim, 0);
         std::puts(".");
         std::fflush(stdout);
     }

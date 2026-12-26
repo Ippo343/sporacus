@@ -228,10 +228,16 @@ inline bool parseSeconds(const char* text, uint32_t max, uint32_t& seconds)
 // Rounded up, so that something still running never reads 0.
 using Explain::detail::ceilSeconds;
 
-inline void addTenths(Reply& reply, const char* key, int32_t tenths)
+inline void addTenthsValue(Reply& reply, int32_t tenths)
 {
     const int32_t size = tenths < 0 ? -tenths : tenths;
-    reply.add(",\"%s\":%s%" PRId32 ".%" PRId32, key, tenths < 0 ? "-" : "", size / 10, size % 10);
+    reply.add("%s%" PRId32 ".%" PRId32, tenths < 0 ? "-" : "", size / 10, size % 10);
+}
+
+inline void addTenths(Reply& reply, const char* key, int32_t tenths)
+{
+    reply.add(",\"%s\":", key);
+    addTenthsValue(reply, tenths);
 }
 
 inline const char* status(Call& call)
@@ -532,11 +538,10 @@ inline const char* grow(Call& call)
             if (grows->error() != nullptr) call.reply.add(",\"error\":\"%s\"", grows->error());
         }
         if (!control.grow) return nullptr;
-        char name[6 * (kGrowNameSize - 1) + 1];
-        NetConsole::quote(info.name, name);
-        call.reply.add(",\"name\":\"%s\",\"grow_id\":%" PRIu32 ",\"day\":%" PRIu32
-                       ",\"day_exact\":%s",
-                       name, info.id, info.day, info.dayExact ? "true" : "false");
+        call.reply.add(",\"name\":");
+        TextCodec::quoted(call.reply, info.name);
+        call.reply.add(",\"grow_id\":%" PRIu32 ",\"day\":%" PRIu32 ",\"day_exact\":%s", info.id,
+                       info.day, info.dayExact ? "true" : "false");
         if (info.startUnix == 0)
             call.reply.add(",\"start\":null");
         else

@@ -611,9 +611,9 @@ TEST(a_network_name_that_is_not_text_stays_valid_json)
     TEST_ASSERT_TRUE(has(web->state(), "\"Caf\xC3\xA9\""));
     for (const char* bad :
          {"\x80", "\xC0\xAF", "\xE0\x80\x80", "\xED\xA0\x80", "\xF4\x90\x80\x80", "\xC3"})
-        TEST_ASSERT_EQUAL_UINT32(0, NetConsole::utf8Length(bad));
+        TEST_ASSERT_EQUAL_UINT32(0, TextCodec::utf8Length(bad));
     for (const char* good : {"a", "\xC3\xA9", "\xE2\x82\xAC", "\xF0\x9F\x8D\x84"})
-        TEST_ASSERT_EQUAL_UINT32(std::string(good).size(), NetConsole::utf8Length(good));
+        TEST_ASSERT_EQUAL_UINT32(std::string(good).size(), TextCodec::utf8Length(good));
 }
 
 TEST(a_report_deleted_while_it_downloads_says_the_file_is_not_whole)

@@ -14,7 +14,7 @@ namespace WebData
 {
 using Console::Reply;
 using Console::detail::addSetting;
-using Console::detail::addTenths;
+using Console::detail::addTenthsValue;
 using WebJson::boolean;
 using WebJson::quoted;
 using WebJson::text;
@@ -179,12 +179,6 @@ inline const char* reports(const GrowStore& store, Reply& reply)
     }
     reply.add("]");
     return nullptr;
-}
-
-inline void addTenthsValue(Reply& reply, int32_t value)
-{
-    const int32_t size = value < 0 ? -value : value;
-    reply.add("%s%" PRId32 ".%" PRId32, value < 0 ? "-" : "", size / 10, size % 10);
 }
 
 // A setting as the app shows it.

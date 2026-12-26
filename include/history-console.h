@@ -9,6 +9,7 @@
 
 #include "climate-settings.h"
 #include "history-port.h"
+#include "text-codec.h"
 
 namespace HistoryConsole
 {
@@ -30,17 +31,7 @@ inline const char* kindName(EventKind kind)
     return i < sizeof(kNames) / sizeof(*kNames) ? kNames[i] : kNames[0];
 }
 
-inline bool number(const char*& text, char end, uint32_t& value)
-{
-    uint64_t sum = 0;
-    const char* const start = text;
-    for (; *text >= '0' && *text <= '9' && sum <= UINT32_MAX; ++text)
-        sum = sum * 10 + static_cast<uint32_t>(*text - '0');
-    value = static_cast<uint32_t>(sum);
-    if (text == start || sum > UINT32_MAX || *text != end) return false;
-    if (end != '\0') ++text;
-    return true;
-}
+using TextCodec::number;
 
 // "seq:slot:boot:uptime", as a page's "next" gives it.
 inline bool parsePosition(const char* text, HistoryPosition& at)

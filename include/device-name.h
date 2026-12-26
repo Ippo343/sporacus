@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <cstring>
 
+#include "text-codec.h"
+
 namespace DeviceName
 {
 constexpr uint32_t kSize = 33;  // an SSID's 32 bytes and the NUL
@@ -12,19 +14,12 @@ constexpr uint32_t kSize = 33;  // an SSID's 32 bytes and the NUL
 // Well-formed UTF-8 without control characters.
 inline bool printable(const char* text)
 {
-    const auto* c = reinterpret_cast<const uint8_t*>(text);
-    while (*c != 0)
+    while (*text != '\0')
     {
-        const uint8_t lead = *c++;
-        if (lead < 0x20 || lead == 0x7F) return false;
-        if (lead < 0x80) continue;
-        const uint32_t more = lead >= 0xC2 && lead <= 0xDF   ? 1
-                              : lead >= 0xE0 && lead <= 0xEF ? 2
-                              : lead >= 0xF0 && lead <= 0xF4 ? 3
-                                                             : 0;
-        if (more == 0) return false;
-        for (uint32_t i = 0; i < more; ++i, ++c)
-            if ((*c & 0xC0) != 0x80) return false;
+        const uint8_t lead = static_cast<uint8_t>(*text);
+        const uint32_t length = TextCodec::utf8Length(text);
+        if (lead < 0x20 || lead == 0x7F || length == 0) return false;
+        text += length;
     }
     return true;
 }
