@@ -66,6 +66,18 @@ TEST(test_a_mister_request_goes_through_the_guard)
     TEST_ASSERT_FALSE(rig.control.requested().mister);
 }
 
+TEST(test_an_override_mist_asked_during_a_rest_still_runs_its_time)
+{
+    Rig rig;
+    rig.at(0);
+    rig.control.misterOverride.start(0, true, 10000);
+    uint32_t onMs = 0;
+    for (uint32_t ms = 0; ms <= 40000; ms += 100)
+        if (rig.at(ms).mister) onMs += 100;
+    TEST_ASSERT_EQUAL_UINT32(10000, onMs);
+    TEST_ASSERT_TRUE(rig.control.misterOverride.state(40000).mode == Override::Auto);
+}
+
 TEST(test_injection_replaces_the_sensor_and_expires)
 {
     Rig rig;
