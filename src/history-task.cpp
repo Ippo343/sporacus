@@ -219,7 +219,7 @@ void HistoryTask::begin(uint8_t resetReason)
 
 void HistoryTask::update(uint64_t uptimeMs, const Control& control)
 {
-    if (task == nullptr) return;
+    if (task == nullptr || control.fast.on()) return;
     recorder.update(uptimeMs, control.sensor.reading(), control.sensor.injected(),
                     control.outputs().fans, control.outputs().mister,
                     [](Tier tier, uint32_t startS, const Sample& sample)

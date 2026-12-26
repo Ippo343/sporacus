@@ -93,11 +93,12 @@ class WebState
         addTenths(reply, "trusted_max", control.trusted.maxTenths);
         reply.add("}");
 
-        output(reply, "fans", control.outputs().fans, control.outputs().fansReason,
-               Console::detail::fanReasonName(d.fanReason), control.fansOverride.state(nowMs));
-        output(reply, "mister", control.outputs().mister, control.outputs().misterReason,
+        const uint32_t timeMs = control.timeMs(nowMs);
+        output(reply, "fans", control.relays().fans, control.relays().fansReason,
+               Console::detail::fanReasonName(d.fanReason), control.fansOverride.state(timeMs));
+        output(reply, "mister", control.relays().mister, control.relays().misterReason,
                Console::detail::misterReasonName(d.misterReason),
-               control.misterOverride.state(nowMs));
+               control.misterOverride.state(timeMs));
 
         Explain::StatusBuffers buffers;
         Explain::Status status = buffers.status();

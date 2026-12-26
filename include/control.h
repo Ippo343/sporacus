@@ -9,6 +9,7 @@
 #include "climate-controller.h"
 #include "event-record.h"
 #include "fake-sensor.h"
+#include "fast-clock.h"
 #include "mist-learner.h"
 #include "output-guard.h"
 #include "sensor.h"
@@ -122,10 +123,18 @@ class InjectedSensor : public SensorSource
         mCountdown.start(nowMs, durationMs);
     }
     void clear() { mCountdown.stop(); }
+    // For the fast clock: what is injected stays, and update() no longer gets the real time, so the
+    // real sensor gets it by updateReal().
+    void pin(uint32_t nowMs)
+    {
+        mPinned = true;
+        mCountdown.start(nowMs, UINT32_MAX);
+    }
+    void updateReal(uint32_t nowMs) { mReal.update(nowMs); }
 
     void update(uint32_t nowMs) override
     {
-        mReal.update(nowMs);  // always, so its health stays current
+        if (!mPinned) mReal.update(nowMs);  // always, so its health stays current
         mCountdown.update(nowMs);
         mFake.update(nowMs);
     }
@@ -141,6 +150,7 @@ class InjectedSensor : public SensorSource
     SensorSource& mReal;
     FakeSensor mFake;
     Countdown mCountdown;
+    bool mPinned = false;
 };
 
 // A manual override, for a set time and then back to automatic.
@@ -194,6 +204,36 @@ class Control
     // Call every loop with millis(); what it returns is what the relays get.
     GuardResult update(uint32_t nowMs)
     {
+        if (!fast.on()) return mRelays = step(nowMs, mGuard);
+        // The logic runs on the fast clock against a guard of its own; the real one stays on real
+        // time and is asked for nothing.
+        sensor.updateReal(nowMs);
+        fast.run(nowMs,
+                 [this](uint32_t ms)
+                 {
+                     step(ms, mFastGuard);
+                     fast.count(mOutputs.mister, mOutputs.fans, mDecision.freshLeftMs > 0);
+                 });
+        return mRelays = mGuard.update(nowMs, {false, false});
+    }
+
+    // There is no way back but a restart.
+    void startFast(uint32_t nowMs, uint32_t factor)
+    {
+        sensor.pin(nowMs);
+        fast.start(nowMs, factor);
+    }
+    // The time the logic runs on: what its countdowns are started with.
+    uint32_t timeMs(uint32_t nowMs) const { return fast.on() ? fast.timeMs() : nowMs; }
+
+    // As of the last update().
+    const OutputRequest& requested() const { return mRequested; }
+    const GuardResult& outputs() const { return mOutputs; }  // simulated on the fast clock
+    const GuardResult& relays() const { return mRelays; }    // what the relays get
+
+   private:
+    GuardResult step(uint32_t nowMs, OutputGuard& guard)
+    {
         sensor.update(nowMs);
         fans.update(nowMs);
         mister.update(nowMs);
@@ -211,6 +251,7 @@ class Control
         in.sensorTopTenths = sensorTopTenths;
         in.growActive = grow;
         if (finishing) in.growActive = false;
+        if (fast.on()) in.growActive = true;  // for the logic only: `grow` stays as saved
         in.fans = fansOverride.state(nowMs);
         in.mister = misterOverride.state(nowMs);
         in.misterOn = mOutputs.mister;  // since the last update
@@ -220,21 +261,18 @@ class Control
         // Fake readings say nothing about the real tank, nor does what was counted on them.
         mTankFake =
             sensor.injected() || (mTankFake && (mDecision.streakPulses > 0 || tankSuspected()));
-        mGuard.setMisterLimits(limits.misterMaxRun * 1000U, limits.misterRest * 1000U);
+        guard.setMisterLimits(limits.misterMaxRun * 1000U, limits.misterRest * 1000U);
 
         mRequested =
             joinRequests({mDecision.fans, mDecision.mister}, {fans.running(), mister.running()});
-        mOutputs = mGuard.update(nowMs, mRequested);
+        mOutputs = guard.update(nowMs, mRequested);
         if (mDecision.mister) misterOverride.served(nowMs, mOutputs.mister);
         learn(nowMs, in, limits.settle * 1000U);
         updateAlerts(nowMs);
         return mOutputs;
     }
 
-    // As of the last update().
-    const OutputRequest& requested() const { return mRequested; }
-    const GuardResult& outputs() const { return mOutputs; }
-
+   public:
     // The one way anyone changes a setting. Returns why not, or nullptr.
     const char* change(const SettingDef& def, int32_t value)
     {
@@ -284,6 +322,7 @@ class Control
     uint32_t recentCrashes = 0;  // within the last hour
     Alerts alerts;
     Author author;
+    FastClock fast;
     MistLearner learner;  // saved and cleared by Persistence
 
    private:
@@ -333,6 +372,8 @@ class Control
     uint32_t mRefills = 0;
     bool mTankFake = false;
     OutputGuard mGuard;  // private: only the two mister settings reach it, inside its own bounds
+    OutputGuard mFastGuard;
+    GuardResult mRelays = {false, false, GuardReason::None, GuardReason::None};
     OutputRequest mRequested = {false, false};
     GuardResult mOutputs = {false, false, GuardReason::None, GuardReason::None};
 };

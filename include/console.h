@@ -139,7 +139,8 @@ struct Call
 {
     const char* const* args;  // after the verb
     uint32_t argCount;
-    uint32_t nowMs;
+    uint32_t nowMs;   // the control logic's
+    uint32_t realMs;  // the board's
     Control& control;
     const DeviceInfo& info;
     Reply& reply;
@@ -183,6 +184,7 @@ struct Verb
     const char* name;
     const char* usage;
     Handler run;
+    int8_t fastArgs = -1;  // on the fast clock: the most arguments it takes; -1: it is refused
 };
 
 inline bool is(const char* a, const char* b) { return std::strcmp(a, b) == 0; }
@@ -236,10 +238,15 @@ inline const char* status(Call& call)
 {
     if (call.argCount != 0) return "takes no arguments";
     call.reply.add(",\"version\":\"%s\",\"uptime_ms\":%" PRIu32 ",\"reset_reason\":\"%s\"",
-                   call.info.version, call.nowMs, call.info.resetReason);
-    call.reply.add(",\"free_heap\":%" PRIu32 ",\"sensor_source\":\"%s\",\"inject_left_s\":%" PRIu32,
-                   call.info.freeHeap, call.control.sensor.injected() ? "injected" : "real",
-                   wholeSeconds(call.control.sensor.leftMs(call.nowMs)));
+                   call.info.version, call.realMs, call.info.resetReason);
+    call.reply.add(",\"free_heap\":%" PRIu32 ",\"sensor_source\":\"%s\"", call.info.freeHeap,
+                   call.control.sensor.injected() ? "injected" : "real");
+    // On the fast clock it has no end.
+    if (call.control.fast.on())
+        call.reply.add(",\"inject_left_s\":null");
+    else
+        call.reply.add(",\"inject_left_s\":%" PRIu32,
+                       wholeSeconds(call.control.sensor.leftMs(call.nowMs)));
     const uint8_t damaged = call.control.faults & Condition::kDamaged;
     const Outage& outage = call.control.outage;
     call.reply.add(",\"crashes\":%" PRIu32
@@ -255,6 +262,7 @@ inline const char* status(Call& call)
                                                           : "known");
     if (outage.state == OutageState::Known)
         call.reply.add(",\"outage_s\":%" PRIu32, outage.seconds);
+    if (call.control.fast.on()) call.reply.add(",\"fast\":true");
     return nullptr;
 }
 
@@ -285,14 +293,20 @@ inline const char* outputs(Call& call)
     if (call.argCount != 0) return "takes no arguments";
     const OutputRequest& asked = call.control.requested();
     const GuardResult& got = call.control.outputs();
-    call.reply.add(",\"fans\":{\"requested\":%s,\"on\":%s,\"reason\":\"%s\",\"left_s\":%" PRIu32
-                   "}",
-                   asked.fans ? "true" : "false", got.fans ? "true" : "false",
-                   reasonName(got.fansReason), wholeSeconds(call.control.fans.leftMs(call.nowMs)));
-    call.reply.add(
-        ",\"mister\":{\"requested\":%s,\"on\":%s,\"reason\":\"%s\",\"left_s\":%" PRIu32 "}",
-        asked.mister ? "true" : "false", got.mister ? "true" : "false",
-        reasonName(got.misterReason), wholeSeconds(call.control.mister.leftMs(call.nowMs)));
+    const auto add = [&](const char* name, bool requested, bool on, GuardReason reason,
+                         uint32_t leftMs, bool relay)
+    {
+        call.reply.add(",\"%s\":{\"requested\":%s,\"on\":%s,\"reason\":\"%s\",\"left_s\":%" PRIu32,
+                       name, requested ? "true" : "false", on ? "true" : "false",
+                       reasonName(reason), wholeSeconds(leftMs));
+        // On the fast clock "on" is simulated.
+        if (call.control.fast.on()) call.reply.add(",\"relay\":%s", relay ? "true" : "false");
+        call.reply.add("}");
+    };
+    add("fans", asked.fans, got.fans, got.fansReason, call.control.fans.leftMs(call.nowMs),
+        call.control.relays().fans);
+    add("mister", asked.mister, got.mister, got.misterReason,
+        call.control.mister.leftMs(call.nowMs), call.control.relays().mister);
     return nullptr;
 }
 
@@ -441,6 +455,7 @@ inline Explain::Facts facts(const Control& control, const NetCore* net = nullptr
     f.learnedS = control.learner.usableS();
     f.sensor = control.trusted;
     f.outputs = control.outputs();
+    f.fast = control.fast.on();
     f.console = {control.fans.running(), control.mister.running()};
     const Alerts& alerts = control.alerts;
     f.tooCold = alerts.active(Fault::TooCold) && !alerts.fake(Fault::TooCold);
@@ -709,8 +724,10 @@ inline const char* set(Call& call)
 
 inline const char* inject(Call& call)
 {
+    const bool fast = call.control.fast.on();
     if (call.argCount == 1 && is(call.args[0], "off"))
     {
+        if (fast) return "the fast clock needs a fake reading: clock normal first";
         call.control.sensor.clear();
         return nullptr;
     }
@@ -720,11 +737,13 @@ inline const char* inject(Call& call)
     if ((!reading && !failure) || call.argCount < fixed || call.argCount > fixed + 1)
         return "expected: reading <C> <%RH> [seconds] | fail [seconds] | off";
     uint32_t seconds = kMaxInjectS;
+    if (call.argCount > fixed && fast) return "on the fast clock it lasts until replaced";
     if (call.argCount > fixed && !parseSeconds(call.args[fixed], kMaxInjectS, seconds))
         return "seconds must be 1 to 600";
+    const uint32_t durationMs = fast ? UINT32_MAX : seconds * 1000;
     if (failure)
     {
-        call.control.sensor.injectFailure(call.nowMs, seconds * 1000);
+        call.control.sensor.injectFailure(call.nowMs, durationMs);
         return nullptr;
     }
     int32_t temperature = 0;
@@ -733,7 +752,7 @@ inline const char* inject(Call& call)
         return "temperature must be -40 to 80";
     if (!parseTenths(call.args[2], humidity) || humidity < 0 || humidity > 1000)
         return "humidity must be 0 to 100";
-    call.control.sensor.injectReading(call.nowMs, seconds * 1000, static_cast<int16_t>(temperature),
+    call.control.sensor.injectReading(call.nowMs, durationMs, static_cast<int16_t>(temperature),
                                       static_cast<uint16_t>(humidity));
     return nullptr;
 }
@@ -744,7 +763,7 @@ inline const char* history(Call& call)
     if (call.argCount > 0 && !is(call.args[0], "status") && !is(call.args[0], "read") &&
         call.info.grows != nullptr && call.info.grows->finishing())
         return "the grow is being finished";
-    return HistoryConsole::run(call.args, call.argCount, call.nowMs / 1000, call.info.history,
+    return HistoryConsole::run(call.args, call.argCount, call.realMs / 1000, call.info.history,
                                call.reply);
 }
 
@@ -764,7 +783,7 @@ inline const char* light(Call& call)
 inline const char* telegram(Call& call)
 {
     if (call.info.telegram == nullptr) return "no telegram";
-    return TelegramConsole::telegram(call.args, call.argCount, call.nowMs, call.info.random,
+    return TelegramConsole::telegram(call.args, call.argCount, call.realMs, call.info.random,
                                      *call.info.telegram, call.reply);
 }
 
@@ -773,6 +792,53 @@ inline const char* network(Call& call)
 {
     if (call.info.net == nullptr) return "no network";
     return Run(call.args, call.argCount, *call.info.net, call.reply);
+}
+
+// God mode's fast clock. Leaving it is a restart.
+inline const char* clock(Call& call)
+{
+    Control& control = call.control;
+    const FastClock& fast = control.fast;
+    if (call.argCount == 0)
+    {
+        call.reply.add(",\"fast\":%s", fast.on() ? "true" : "false");
+        if (!fast.on()) return nullptr;
+        const FastClock::Totals& t = fast.totals();
+        call.reply.add(",\"factor\":%" PRIu32 ",\"reached\":%" PRIu32 ",\"control_s\":%" PRIu32
+                       ",\"left_s\":%" PRIu32,
+                       fast.factor(), fast.reached(), fast.elapsedMs() / 1000,
+                       wholeSeconds(fast.leftMs()));
+        call.reply.add(",\"mist_s\":%" PRIu32 ",\"pulses\":%" PRIu32 ",\"fan_s\":%" PRIu32
+                       ",\"fresh_runs\":%" PRIu32,
+                       t.mistMs / 1000, t.pulses, t.fanMs / 1000, t.freshRuns);
+        call.reply.add(",\"relays\":{\"fans\":%s,\"mister\":%s}",
+                       control.relays().fans ? "true" : "false",
+                       control.relays().mister ? "true" : "false");
+        return nullptr;
+    }
+    if (call.argCount == 1 && is(call.args[0], "normal"))
+    {
+        if (fast.on()) call.action = Action::Reboot;
+        return nullptr;
+    }
+    const bool forced = call.argCount == 3 && is(call.args[2], "yes");
+    if ((call.argCount != 2 && !forced) || !is(call.args[0], "fast"))
+        return "expected: [fast <2-600> [yes] | normal]";
+    static_assert(FastClock::kMinFactor == 2 && FastClock::kMaxFactor == 600,
+                  "update the usage and error texts");
+    uint32_t factor = 0;
+    if (!parseUint(call.args[1], factor) || factor < FastClock::kMinFactor ||
+        factor > FastClock::kMaxFactor)
+        return "factor must be 2 to 600";
+    if (fast.on()) return "the fast clock is already on: clock normal first";
+    if (!control.sensor.injected()) return "inject a fake reading first";
+    // Not even forced: the restart would lose a finishing that is not saved yet.
+    if (control.finishing || (call.info.grows != nullptr && call.info.grows->finishing()))
+        return "the grow is being finished";
+    if (control.grow && !forced)
+        return "a grow is on and would not be looked after: clock fast <factor> yes";
+    control.startFast(call.realMs, factor);
+    return nullptr;
 }
 
 inline const char* banner(Call& call)
@@ -795,37 +861,38 @@ static_assert(kMaxFansS == 600 && kMaxMisterS == 120 && kMaxInjectS == 600,
               "update the usage and error texts");
 
 constexpr Verb kVerbs[] = {
-    {"help", "help", help},
-    {"status", "status", status},
-    {"banner", "banner", banner},
-    {"sensor", "sensor", sensor},
-    {"outputs", "outputs", outputs},
-    {"fans", "fans on <1-600 s> | off", fans},
-    {"mister", "mister on <1-120 s> | off", mister},
-    {"alerts", "alerts [<fault> | test <fault> [s] | test off]", alerts},
-    {"light", "light [<state> [1-30 s] | auto]", light},
-    {"inject", "inject reading <C> <%RH> [1-600 s] | fail [1-600 s] | off", inject},
-    {"climate", "climate", climate},
-    {"explain", "explain", explain},
-    {"rules", "rules [1-7]", rules},
-    {"grow", "grow [start <name>|stop|on|off|finish]", grow},
+    {"help", "help", help, 0},
+    {"status", "status", status, 0},
+    {"banner", "banner", banner, 0},
+    {"sensor", "sensor", sensor, 0},
+    {"outputs", "outputs", outputs, 0},
+    {"fans", "fans on <1-600 s> | off", fans, 8},
+    {"mister", "mister on <1-120 s> | off", mister, 8},
+    {"alerts", "alerts [<fault> | test <fault> [s] | test off]", alerts, 0},
+    {"light", "light [<state> [1-30 s] | auto]", light, 0},
+    {"inject", "inject reading <C> <%RH> [1-600 s] | fail [1-600 s] | off", inject, 8},
+    {"climate", "climate", climate, 0},
+    {"explain", "explain", explain, 0},
+    {"rules", "rules [1-7]", rules, 1},
+    {"grow", "grow [start <name>|stop|on|off|finish]", grow, 0},
     {"note", "note add <text> | set <id> <text>", diaryVerb<note>},
     {"picking", "picking add <g> | set <id> <g>", diaryVerb<picking>},
     {"diary", "diary [after] | delete <id>", diaryVerb<diary>},
     {"flushes", "flushes", diaryVerb<flushes>},
     {"report", "report [list] | read <n> | delete <n> yes", diaryVerb<report>},
-    {"override", "override fans|mister on|off <s> | auto", overrideOutput},
-    {"refilled", "refilled", refilled},
-    {"settings", "settings [name]", settings},
+    {"override", "override fans|mister on|off <s> | auto", overrideOutput, 8},
+    {"refilled", "refilled", refilled, 0},
+    {"settings", "settings [name]", settings, 1},
     {"set", "set <name> <value> | set defaults yes", set},
-    {"history", "history [status] | read <log> [from] | fill <log> <n> | clear yes", history},
+    {"history", "history [status] | read <log> [from] | fill <log> <n> | clear yes", history, 0},
     {"wifi", "wifi [add <ssid> [pw] | remove <ssid> | scan [results] | portal | loss <s>|off]",
-     network<NetConsole::wifi<Reply>>},
-    {"name", "name [new]", network<NetConsole::name<Reply>>},
-    {"time", "time [set <unix>]", network<NetConsole::time<Reply>>},
-    {"timezone", "timezone [zone]", network<NetConsole::timezone<Reply>>},
+     network<NetConsole::wifi<Reply>>, 0},
+    {"name", "name [new]", network<NetConsole::name<Reply>>, 0},
+    {"time", "time [set <unix>]", network<NetConsole::time<Reply>>, 0},
+    {"timezone", "timezone [zone]", network<NetConsole::timezone<Reply>>, 0},
     {"telegram", "telegram [token <t> | code | test | commands on|off | off]", telegram},
-    {"reboot", "reboot", reboot},
+    {"clock", "clock [fast <2-600> [yes] | normal]", clock, 8},
+    {"reboot", "reboot", reboot, 0},
 };
 
 inline const char* help(Call& call)
@@ -904,9 +971,18 @@ inline Action handle(const char* line, uint32_t nowMs, Control& control, const D
     if (verb != nullptr)
     {
         begin(true);
-        detail::Call call{words + first + 1, count - first - 1, nowMs, control, info, reply,
+        detail::Call call{words + first + 1,
+                          count - first - 1,
+                          control.timeMs(nowMs),
+                          nowMs,
+                          control,
+                          info,
+                          reply,
                           Action::None};
-        error = verb->run(call);
+        // On the fast clock only what reads, or acts on the simulation: nothing that is saved.
+        const bool refused =
+            control.fast.on() && static_cast<int32_t>(call.argCount) > verb->fastArgs;
+        error = refused ? "not on the fast clock: clock normal first" : verb->run(call);
         if (error == nullptr)
         {
             reply.add("}");

@@ -98,6 +98,7 @@ class GrowLifecycle
     // Every loop, after Persistence::update().
     void update()
     {
+        if (mControl.fast.on()) return;
         Persistence::Reserved& saved = mPersistence.reserved;
         withStore(
             [&](GrowStore& store) -> const char*

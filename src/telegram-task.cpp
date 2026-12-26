@@ -138,7 +138,8 @@ void TelegramTask::begin()
 
 void TelegramTask::update(uint32_t nowMs, Control& control, bool quiet)
 {
-    if (task == nullptr) return;
+    // Not on the fast clock: nothing is sent, and no command changes anything.
+    if (task == nullptr || control.fast.on()) return;
     static TelegramWire::Result result;
     static TelegramWire::Job job;
     if (xQueueReceive(results, &result, 0) == pdTRUE) telegram.done(result, nowMs, control.alerts);

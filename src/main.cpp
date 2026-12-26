@@ -225,6 +225,13 @@ void loop()
         rebootPending = true;
         rebootAskedMs = nowMs;
     }
+    // Whatever is not saved yet, before the fast clock's first step.
+    if (control.fast.on() && !control.fast.ran())
+    {
+        Storage::save(control, true);
+        Storage::markFast();
+        TelegramTask::flush();
+    }
     const GuardResult outputs = control.update(nowMs);
     Relays::write(outputs);
     const uint64_t uptimeMs = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
@@ -239,6 +246,11 @@ void loop()
     if (quiet) Storage::save(control);
     Led::update(nowMs, control, Net::core().status().accessPoint, sensor.idleFor(millis(), 1));
     printSensor(nowMs);
+    if (control.fast.over() && !rebootPending)
+    {
+        rebootPending = true;
+        rebootAskedMs = nowMs;
+    }
     if (rebootPending && nowMs - rebootAskedMs >= kRebootDelayMs)
     {
         Storage::save(control, true);

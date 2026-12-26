@@ -88,6 +88,12 @@ def undone(board):
     return shown
 
 
+def leave_fast_clock(board):
+    """The fast clock refuses some of the offs; leaving it restarts the board."""
+    if board.ok("status").get("fast"):
+        board.reboot("clock normal")
+
+
 def switch_everything_off(board, out):
     """Sends every off and reads the state back, then once more for what is still set.
     False if anything may still be."""
@@ -96,6 +102,10 @@ def switch_everything_off(board, out):
         for attempt in range(2):
             if attempt:
                 board.sleep(1)  # a port that just dropped needs a moment to come back
+            try:
+                leave_fast_clock(board)
+            except (OSError, CaseFailed):
+                board.close()
             for text in left:
                 try:
                     board.ok(text)
@@ -251,6 +261,7 @@ def main(argv, ports=list_ports, opener=open_serial, out=print, ask=input, uploa
         if climate["grow"] and not args.force:
             raise HarnessError(GROWING)
         ours = True
+        leave_fast_clock(board)  # no case may start on it
         # A leftover grow or override would hold the outputs through the first check.
         if climate["grow"] or overridden(climate):
             out("ending the active grow (--force)" if climate["grow"]

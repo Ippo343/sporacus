@@ -16,6 +16,7 @@ class EventRecorder
     template <typename Emit>
     void update(uint64_t uptimeMs, const Control& control, Emit&& emit)
     {
+        if (control.fast.on()) return;
         const uint32_t nowMs = static_cast<uint32_t>(uptimeMs);
         const ClimateDecision& d = control.decision();
         const GuardResult& out = control.outputs();

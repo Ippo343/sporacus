@@ -288,6 +288,28 @@ class Cases(unittest.TestCase):
             board.ok(command)
         return fake
 
+    def test_cleanup_and_a_run_leave_the_fast_clock(self):
+        fake = self.firmware()
+        board = fake.board()
+        for leave in (lambda: run.switch_everything_off(board, self.fail),
+                      lambda: run.main(["banner"], ports=lambda: [BOARD_PORT],
+                                       opener=lambda port: fake, out=lambda line: None,
+                                       clock=fake.clock, sleep=fake.sleep)):
+            board.ok("inject reading 22 80")
+            board.ok("clock fast 600")
+            self.assertTrue(board.ok("status")["fast"])
+            leave()
+            self.assertFalse(board.ok("clock")["fast"])
+
+    def test_the_fast_clock_ends_by_itself(self):
+        fake = self.firmware()
+        board = fake.board()
+        board.ok("inject reading 22 80")
+        board.ok("clock fast 2")
+        fake.sleep(30 * 60 + 1)
+        fake.pending = b""
+        self.assertFalse(board.ok("clock")["fast"])
+
     def test_cleanup_ends_a_grow_and_the_overrides(self):
         fake = self.busy_board()
         lines = []

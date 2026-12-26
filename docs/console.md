@@ -19,6 +19,7 @@ blank line gets no reply. Lines over 159 characters and non-ASCII bytes are reje
 | `inject reading <C> <%RH> [1-600 s]` | a fake reading (default 600 s) |
 | `inject fail [1-600 s]` | a failed sensor |
 | `inject off` | back to the real sensor |
+| `clock`, `clock fast <2-600> [yes]`, `clock normal` | the fast clock, below |
 | `reboot` | restarts the board |
 
 The climate controller's commands (`climate`, `explain`, `rules`, `grow`, `override`, `refilled`, `settings`,
@@ -33,8 +34,29 @@ The network and clock commands (`wifi`, `name`, `time`, `timezone`) are in [`con
 Requests go through `OutputGuard` and expire on their own. `off` withdraws the console's request; it does not forbid
 the output to anyone else.
 
+## Fast clock
+
+`clock fast 60` runs the control logic's time 60 times faster, to check a day of misting and fans in minutes. It needs
+a fake reading or failure (`inject`), which then lasts until replaced. With a grow on it needs `yes`, as nothing looks
+after the box meanwhile; while a grow is being finished it is refused. Without a grow the logic acts as with one.
+
+- **Both relays stay off.** The logic runs against an output guard of its own; the real one is asked for nothing.
+- **Nothing of the box is saved, logged or sent**, and Telegram pauses. The network and the clock go on as ever, and
+  may record what really happens (the clock being set, the order of saved networks).
+- The console takes `inject`, `fans`, `mister`, `override`, `refilled`, `reboot`, `clock` and the plain reads
+  (`status`, `sensor`, `outputs`, `climate`, `explain`, `rules`, `grow`, `settings`, `alerts`, `light`, `history`,
+  `wifi`, `name`, `time`, `timezone`, `help`, `banner`); the web app can only read and restart.
+- `clock normal`, any restart or power cut, or 30 real minutes end it. Each is a restart, so the box goes on from what
+  was saved. A power cut meanwhile is reported as one of unknown length, as the history has a gap; for that one mark is
+  saved on entering.
+
+`clock` shows the factor asked for and `reached`, the control time passed, the real time left, the simulated totals
+(`mist_s`, `pulses`, `fan_s`, `fresh_runs`) and the relays. `climate`, `explain` and `outputs` show the decisions as they
+are made; in `outputs` `on` is simulated and `relay` is the real one.
+
 **Adding a verb:** a handler and a row in `kVerbs` (`include/console.h`), tests in `test_console.cpp`, a row here and,
-if it needs the board, a case in `tools/hardware-tests/cases.py`.
+if it needs the board, a case in `tools/hardware-tests/cases.py`. On the fast clock it is refused unless its row says
+otherwise.
 
 ## Board tests
 
