@@ -192,7 +192,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         host = self.headers.get("Host", "")
         origin = self.headers.get("Origin", "-")
         length = self.headers.get("Content-Length", "")
-        self.close_connection = True  # a refused body is left unread
+        self.close_connection = True
+        # Read before refusing: closing on an unread body can lose the answer on Windows.
+        body = self.rfile.read(int(length)) if length.isdigit() and int(length) <= 512 else None
         if (not self.our_host(host) or " " in origin or not origin.isascii()
                 or self.server.sim.command("origin %s %s" % (host, origin or "-")) != ["ok"]):
             self.reply(403, b"refused")
@@ -200,11 +202,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.reply(404, b"not found")
         elif self.headers.get("Content-Type") != "application/json":
             self.reply(415, b"JSON only")
-        elif not length.isdigit() or int(length) > 512:
+        elif body is None:
             self.reply(413, b"too long")
         else:
             try:
-                changes = json.loads(self.rfile.read(int(length)))
+                changes = json.loads(body)
                 if not all(allowed(key, value) for key, value in changes.items()):
                     raise ValueError
             except (ValueError, TypeError, AttributeError, RecursionError):
