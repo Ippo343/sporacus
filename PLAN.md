@@ -369,8 +369,8 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 
    | Round | Lane A: control | Lane B: platform |
    |---|---|---|
-   | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**running**), then events and clearing |
-   | 2 | Explanation texts, then simulator (**paused, work saved**) | WiFi, access point, clock |
+   | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**done 2026-12-26**), then events and clearing |
+   | 2 | Explanation texts (**running**), then simulator | WiFi, access point, clock |
    | 3 | Saved settings, grow state, power-cut recovery | Faults, Telegram alerts, status light |
    | 4 | Grow lifecycle: diary, harvests, reports; learned misting | Web server and its data interface |
    | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups |
