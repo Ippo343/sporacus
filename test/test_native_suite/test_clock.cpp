@@ -119,7 +119,9 @@ TEST(test_names_and_their_local_names)
         DeviceName::check("K\xc3\xbc"
                           "che \"1\" \\ 2"));
     TEST_ASSERT_NULL(DeviceName::check(std::string(32, 'a').c_str()));
-    for (const char* bad : {"", " a", "a ", "a\nb", "a\x7f", "\xc3", "\x80", "\xff"})
+    // Among them an overlong character, a surrogate and one past the last.
+    for (const char* bad : {"", " a", "a ", "a\nb", "a\x7f", "\xc3", "\x80", "\xff", "\xe0\x80\x80",
+                            "\xed\xa0\x80", "\xf4\x90\x80\x80"})
         TEST_ASSERT_NOT_NULL_MESSAGE(DeviceName::check(bad), bad);
     TEST_ASSERT_NOT_NULL(DeviceName::check(std::string(33, 'a').c_str()));
 }
