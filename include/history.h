@@ -85,11 +85,17 @@ class History
         return true;
     }
 
-    // At most one erase a call, so the caller can time it. True if it tried one.
+    // At most one erase a call, so the caller can time it. True if it tried one. The tiers take
+    // turns, so one that keeps failing does not keep the others from trying again.
     bool prepare()
     {
-        for (RingLog& log : mLogs)
-            if (log.prepare()) return true;
+        for (uint32_t i = 0; i < kTiers; ++i)
+        {
+            const uint32_t tier = (mNextPrepare + i) % kTiers;
+            if (!mLogs[tier].prepare()) continue;
+            mNextPrepare = (tier + 1) % kTiers;
+            return true;
+        }
         return false;
     }
 
@@ -133,6 +139,7 @@ class History
     Writer mWriters[kTiers];
     uint32_t mBoot = 0;
     uint32_t mOffset = 0;
+    uint32_t mNextPrepare = 0;  // the tier prepare() looks at first
 };
 
 struct HistoryEntry

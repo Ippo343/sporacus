@@ -61,6 +61,12 @@ class FakeFlash : public Flash
     {
         if (dead || address % kSectorSize != 0 || address + kSectorSize > bytes.size())
             return false;
+        ++erases;
+        if (address == flakySector)
+        {
+            flakySector = UINT32_MAX;
+            return false;
+        }
         if (address == badSector)
         {
             ++badErases;
@@ -123,6 +129,8 @@ class FakeFlash : public Flash
     bool cutInErase = false;
     uint32_t badSector = UINT32_MAX;  // its erase fails, with the power on
     uint32_t badErases = 0;
+    uint32_t flakySector = UINT32_MAX;  // its next erase fails, only that one
+    uint32_t erases = 0;                // attempts
     Torn torn = Torn::Head;
     uint32_t tornBytes = 100;
     uint32_t programmed = 0;

@@ -297,6 +297,29 @@ TEST(test_a_bad_sector_in_one_tier_does_not_stop_the_others)
     }
 }
 
+TEST(test_a_stuck_tier_does_not_keep_another_from_recovering)
+{
+    for (const Tier stuck : kAll)
+        for (const Tier flaky : kAll)
+        {
+            if (stuck == flaky) continue;
+            Rig rig;
+            // Not blank, so both need an erase.
+            for (const Tier tier : {stuck, flaky}) rig.flash.bytes[spec(tier).area.offset] = 0;
+            rig.flash.badSector = spec(stuck).area.offset;
+            rig.flash.flakySector = spec(flaky).area.offset;
+            for (uint32_t n = 0; n < 2 * kTiers; ++n)
+            {
+                const uint32_t erases = rig.flash.erases;
+                rig.history.prepare();
+                TEST_ASSERT_TRUE(rig.flash.erases <= erases + 1);
+                add(rig.history, flaky, n);
+            }
+            TEST_ASSERT_TRUE(add(rig.history, flaky, 2 * kTiers));
+            TEST_ASSERT_FALSE(add(rig.history, stuck, 0));
+        }
+}
+
 TEST(test_a_clock_set_late_dates_the_boot_and_only_that_boot)
 {
     Rig rig;
