@@ -13,7 +13,27 @@ Alerts go to one Telegram chat, which can be a group. The box only asks Telegram
    `/connect@yourbot <code>` also works). The bot answers that it is connected.
 6. `telegram test` sends a test message.
 
-## Commands
+## Commands in the chat
+
+Everyone in the connected chat may use these, with the same rights; nobody else is answered. In a group, write
+`/status@yourbot` if another bot there answers the same words. Commands work while the box has WiFi and the time.
+
+| Send | You get |
+|---|---|
+| `/status` | humidity, temperature, what the box is doing and why, what comes next, problems, the grow and the last fresh air |
+| `/settings` | every setting with its value and meaning, in a few messages |
+| `/set target 88` | changes one setting and shows the old and the new value |
+| `/help` or `/start` | this list |
+
+- Values can be written as `90` or `90%`, `25.5` or `25,5`, `10 min`, `30s`, `2 h`, `on`/`off`. Anything that could
+  mean two things is refused, with the allowed range. The limits are those of the console's `set`.
+- The history notes each change as made from Telegram, with the sender's first name (up to 20 bytes, without quotes,
+  separators or a leading `=+-@`). Anonymous admins are "an admin".
+- Edited, forwarded and captioned messages, channel posts and other bots' messages do nothing.
+- A command older than 2 minutes (the box was off or offline) is not carried out; the box says so once.
+- Nothing else can be done from the chat: no misting or fans, refill, WiFi, token or starting and finishing a grow.
+
+## Console commands
 
 | Command | Does |
 |---|---|
@@ -21,6 +41,7 @@ Alerts go to one Telegram chat, which can be a group. The box only asks Telegram
 | `telegram token <token>` | saves a token; a different bot forgets the chat |
 | `telegram code` | a new code (5 wrong tries end it); the chat that sends it replaces the one there was |
 | `telegram test` | sends a test message |
+| `telegram commands on\|off` | whether the chat may command (on unless switched off); kept |
 | `telegram off` | forgets token and chat |
 
 | State | Meaning |
@@ -40,7 +61,14 @@ Alerts go to one Telegram chat, which can be a group. The box only asks Telegram
 - Without a chat or WiFi messages don't pile up: each fault is said later in at most one message, also one that
   has ended meanwhile. A newly connected chat hears of everything that is still on.
 - `alerts test` sends real messages, marked TEST, to a connected chat; so does the board test harness.
-- Telegram is polled only while a code is on. Messages from anyone else are ignored without an answer.
+- With a chat connected and commands on, the box keeps a connection open and waits on it for up to 10 s at a time, so
+  a command is answered within a second or two and an alert waits at most 10 s behind that. This holds about 50 KB of
+  memory and a request every 10 s. With commands off Telegram is polled only while a code is on, and the connection
+  closes 30 s after the last message.
+- A command is acknowledged to Telegram before it is carried out, so no restart or lost reply runs it twice. If the
+  power fails in between, nothing happens and no answer comes: send it again.
+- One command is handled at a time, at most 12 replies a minute; the rest wait at Telegram and are dropped there
+  once too old. Alerts go before replies.
 - A group that becomes a supergroup is followed to its new id.
 - `telegram off` overwrites the saved token; NVS may keep the old bytes until it reuses the page. The flash is not
   encrypted: whoever has the board can read the token. Revoke it in @BotFather if the board is lost.

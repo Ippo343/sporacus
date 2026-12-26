@@ -8,6 +8,7 @@
 #include "net.h"
 #include "serial-console.h"
 #include "storage.h"
+#include "telegram-commands.h"
 #include "telegram-console.h"
 
 namespace
@@ -144,7 +145,10 @@ void TelegramTask::update(uint32_t nowMs, Control& control, bool quiet)
 
     const ClimateSettings limits = Climate::sanitized(control.settings, control.sensorTopTenths);
     const AlertText::Facts facts{control.alerts, limits, Net::core().localSeconds()};
-    if (telegram.next(nowMs, Net::core().status().connected, Net::core().unixNow(), facts, job))
+    const auto answer = [&](const Telegram::Command& c, uint32_t part, Explain::Text& out)
+    { return TelegramCommands::answer(c, control, Net::core().localSeconds(), part, out); };
+    if (telegram.next(nowMs, Net::core().status().connected, Net::core().unixNow(), facts, job,
+                      answer))
         xQueueSend(jobs, &job, 0);  // empty: next() gives out one at a time
 
     static Telegram::State shown = Telegram::State::Off;

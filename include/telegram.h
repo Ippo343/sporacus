@@ -2,14 +2,19 @@
 
 // The one Telegram chat: its token, connecting it, and what to ask of the Bot API next. Pure, and
 // for loop() only: next() hands out one job at a time, done() takes what came of it, and in between
-// another task may do the blocking part (TelegramWire::exchange). Polling runs only while a chat is
-// being connected.
+// another task may do the blocking part (TelegramWire::exchange). Polling runs while a chat is
+// being connected and, unless commands are off, while one is connected.
+//
+// A command is acknowledged to Telegram before it is carried out, so that no restart or lost reply
+// runs it twice; power lost in between loses it. One at a time: the next is not asked for until the
+// reply has gone, so what piles up waits at Telegram.
 //
 // An alert is marked as sent only once Telegram has confirmed it, so one whose reply is lost is
 // sent again: twice rather than never.
 
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 
 #include "alert-text.h"
 #include "control.h"
@@ -26,6 +31,22 @@ class Telegram
     static constexpr uint32_t kRetryMs = 5000;
     static constexpr uint32_t kMaxRetryMs = 300000;
     static constexpr uint32_t kRefusedMs = 600000;
+    static constexpr uint32_t kLateS = 120;       // a command older than this is not carried out
+    static constexpr uint32_t kReplyMs = 120000;  // nor is its reply sent any later
+    static constexpr uint32_t kPaceMs = 1000;     // between polls, however soon one returns
+    static constexpr uint32_t kRepliesPerMinute = 12;  // Telegram allows 20 with the alerts
+    static constexpr uint32_t kLateToldMs = 600000;
+
+    // What somebody in the connected chat sent with a slash in front.
+    struct Command
+    {
+        char line[TelegramWire::kLineSize];  // without the slash and "@thisbot"
+        char who[kWhoSize];
+        int64_t date;
+        bool named;  // to this bot by name, or in private
+        bool cut;    // longer than what is kept
+        bool late;
+    };
 
     enum class State : uint8_t
     {
@@ -60,10 +81,24 @@ class Telegram
         return nullptr;
     }
 
+    // Whether the connected chat may command the box.
+    void setCommands(bool on)
+    {
+        if (mConfig.commands == on) return;
+        mConfig.commands = on;
+        mDirty = true;
+        mStage = Stage::Idle;
+        mMenuSent = false;
+        mPollWait.stop();
+    }
+    bool commands() const { return mConfig.commands; }
+
     // Forgets the token and the chat.
     void off()
     {
+        const bool commands = mConfig.commands;
         mConfig = Config();
+        mConfig.commands = commands;
         fresh();
     }
 
@@ -76,6 +111,7 @@ class Telegram
         mAttemptsLeft = kAttempts;
         mCodeTime.start(nowMs, kCodeMs);
         mWait.stop();
+        mPollWait.stop();
         return nullptr;
     }
     // nullptr if none is on.
@@ -98,17 +134,24 @@ class Telegram
     }
 
     // The next thing to do over the network, if any. unixS is 0 while unknown.
+    // `answer(command, part, text)` carries a command out at part 0 and writes the reply's
+    // messages, one a part; false once there is nothing more to say.
+    template <typename Answer>
     bool next(uint32_t nowMs, bool online, uint32_t unixS, const AlertText::Facts& facts,
-              TelegramWire::Job& job)
+              TelegramWire::Job& job, Answer&& answer)
     {
         if ((online && !mOnline) || (unixS != 0 && mUnixS == 0))
         {
             mWait.stop();  // what failed without them says nothing now
-            mFails = 0;
+            mPollWait.stop();
+            mFails = mPollFails = 0;
         }
         mOnline = online;
         mUnixS = unixS;
-        for (Countdown* c : {&mWait, &mLimit, &mGap, &mRefusedTime, &mCodeTime}) c->update(nowMs);
+        for (Countdown* c : {&mWait, &mLimit, &mGap, &mRefusedTime, &mCodeTime, &mPollWait, &mPace,
+                             &mReplyTime, &mLateTold, &mWindow})
+            c->update(nowMs);
+        if (mStage == Stage::Answering) compose(nowMs, answer);
         if (mBusy || !configured() || mRejected || !online || unixS == 0 || mWait.running() ||
             mLimit.running())
             return false;
@@ -123,10 +166,38 @@ class Telegram
             job.kind = TelegramWire::Job::Kind::GetMe;
         else if (message(facts, job))
             job.kind = TelegramWire::Job::Kind::Send;
+        else if (mStage == Stage::Acking)
+        {
+            if (mPollWait.running()) return false;
+            job.kind = TelegramWire::Job::Kind::Poll;
+        }
+        else if (mStage == Stage::Answering)
+        {
+            if (mConfig.chat == 0 || mGap.running() || mRefusedTime.running()) return false;
+            job.kind = TelegramWire::Job::Kind::Send;
+            mSending = Sending::Reply;
+            std::memcpy(job.text, mReply, sizeof(job.text));
+        }
         else if (code(nowMs) != nullptr || mConfirm)
         {
+            if (mPollWait.running()) return false;
             job.kind = TelegramWire::Job::Kind::Poll;
             job.waitS = code(nowMs) != nullptr ? kPollS : 0;
+        }
+        else if (mConfig.commands && mConfig.chat != 0)
+        {
+            AlertMessage waiting;
+            if (!mMenuSent) job.kind = TelegramWire::Job::Kind::Menu;
+            // Not a long poll just before something is to be sent, nor past the reply budget.
+            else if (mPollWait.running() || mPace.running() ||
+                     (mWindow.running() && mReplies >= kRepliesPerMinute) ||
+                     (mGap.running() && (mGreet || mTest || facts.alerts.next(waiting))))
+                return false;
+            else
+            {
+                job.kind = TelegramWire::Job::Kind::Poll;
+                job.waitS = kPollS;
+            }
         }
         else
         {
@@ -149,10 +220,15 @@ class Telegram
         if (r.net != Net::Replied)
         {
             mProblem = r.net == Net::BadDate ? State::CertificateDate : State::Unreachable;
-            backOff(nowMs);
+            // A long poll that fails holds back only the polls: alerts can still go.
+            if (mKind == Kind::Poll)
+                mPollWait.start(nowMs, backOffMs(mPollFails));
+            else
+                backOff(nowMs);
             return;
         }
         mStatus = r.status;
+        if (mKind == Kind::Menu && r.status != 429) mMenuSent = true;  // once, whatever it says
         if (r.status == 401 || r.status == 404)
         {
             mRejected = true;
@@ -170,12 +246,23 @@ class Telegram
             {
                 moveTo(r.migrateTo);
             }
+            else if (mKind == Kind::Send && mSending == Sending::Reply && r.status == 400)
+            {
+                mStage = Stage::Idle;  // Telegram will not take this text
+            }
             else if (mKind == Kind::Send && (r.status == 400 || r.status == 403))
             {
                 mRefused = true;
                 mRefusedTime.start(nowMs, kRefusedMs);
+                if (mSending == Sending::Reply) mStage = Stage::Idle;
             }
-            else
+            else if (mKind == Kind::Poll)
+            {
+                // Holds back only the polls: alerts can still go.
+                mProblem = State::Unreachable;
+                mPollWait.start(nowMs, backOffMs(mPollFails));
+            }
+            else if (mKind != Kind::Menu)
             {
                 mProblem = State::Unreachable;
                 backOff(nowMs);
@@ -183,7 +270,7 @@ class Telegram
             return;
         }
         mProblem = State::Off;
-        mFails = 0;
+        if (mKind != Kind::Poll) mFails = 0;  // polls succeeding say nothing about sending
         if (mKind == Kind::GetMe)
         {
             std::strcpy(mConfig.bot, r.bot);
@@ -196,15 +283,36 @@ class Telegram
             if (mSending == Sending::Greeting) mGreet = false;
             if (mSending == Sending::Test) mTest = false;
             if (mSending == Sending::Alert) alerts.sent(mAlert);
+            if (mSending == Sending::Reply)
+            {
+                if (!mWindow.running())
+                {
+                    mWindow.start(nowMs, 60000);
+                    mReplies = 0;
+                }
+                ++mReplies;
+                mReady = false;
+                ++mPart;
+            }
         }
-        else
+        else if (mKind == Kind::Poll)
         {
             mConfirm = false;
-            if (r.hasUpdate)
+            mPollFails = 0;
+            if (mStage == Stage::Acking)  // what it brought is asked for again later
+                mStage = Stage::Answering;
+            else if (r.hasUpdate)
             {
                 mOffset = r.update.id + 1;
-                if (received(r.update, nowMs)) alerts.forget();
+                if (received(r.update, nowMs))
+                {
+                    alerts.forget();
+                    mStage = Stage::Idle;
+                    mMenuSent = false;
+                }
             }
+            else
+                mPace.start(nowMs, kPaceMs);
         }
     }
 
@@ -237,6 +345,7 @@ class Telegram
             static_cast<int64_t>(get32(data) | (static_cast<uint64_t>(get32(data + 4)) << 32));
         std::memcpy(mConfig.token, data + 8, sizeof(mConfig.token) - 1);
         std::memcpy(mConfig.bot, data + 8 + sizeof(mConfig.token), sizeof(mConfig.bot) - 1);
+        mConfig.commands = size <= kBytes || data[kBytes] != 0;
         return true;
     }
     bool dirty() const { return mDirty; }
@@ -244,12 +353,13 @@ class Telegram
     bool save(Store& store)
     {
         if (!mDirty) return true;
-        uint8_t data[kBytes];
+        uint8_t data[kBytes + 1];
+        data[kBytes] = mConfig.commands ? 1 : 0;
         put32(data, static_cast<uint32_t>(mConfig.chat));
         put32(data + 4, static_cast<uint32_t>(static_cast<uint64_t>(mConfig.chat) >> 32));
         std::memcpy(data + 8, mConfig.token, sizeof(mConfig.token));
         std::memcpy(data + 8 + sizeof(mConfig.token), mConfig.bot, sizeof(mConfig.bot));
-        if (!mRecord.save(store, data, kBytes)) return false;
+        if (!mRecord.save(store, data, sizeof(data))) return false;
         mDirty = false;
         return true;
     }
@@ -260,6 +370,7 @@ class Telegram
         char token[TelegramWire::kTokenSize] = {};
         char bot[TelegramWire::kBotSize] = {};
         int64_t chat = 0;
+        bool commands = true;
     };
     static constexpr uint32_t kBytes = 8 + TelegramWire::kTokenSize + TelegramWire::kBotSize;
 
@@ -268,6 +379,13 @@ class Telegram
         Greeting,
         Test,
         Alert,
+        Reply,
+    };
+    enum class Stage : uint8_t
+    {
+        Idle,
+        Acking,     // the command is held until Telegram knows it has arrived
+        Answering,  // carried out, or about to be
     };
 
     static bool tokenChar(char c)
@@ -287,7 +405,12 @@ class Telegram
         mFails = 0;
         mStatus = 0;
         mProblem = State::Off;
-        for (Countdown* c : {&mWait, &mLimit, &mRefusedTime, &mCodeTime}) c->stop();
+        mStage = Stage::Idle;
+        mMenuSent = false;
+        mPollFails = mReplies = 0;
+        for (Countdown* c :
+             {&mWait, &mLimit, &mRefusedTime, &mCodeTime, &mPollWait, &mPace, &mLateTold, &mWindow})
+            c->stop();
     }
 
     void moveTo(int64_t chat)
@@ -297,11 +420,37 @@ class Telegram
         mDirty = true;
     }
 
-    void backOff(uint32_t nowMs)
+    static uint32_t backOffMs(uint32_t& fails)
     {
-        const uint32_t ms = kRetryMs << (mFails < 6 ? mFails : 6);
-        if (mFails < 6) ++mFails;
-        mWait.start(nowMs, ms < kMaxRetryMs ? ms : kMaxRetryMs);
+        const uint32_t ms = kRetryMs << (fails < 6 ? fails : 6);
+        if (fails < 6) ++fails;
+        return ms < kMaxRetryMs ? ms : kMaxRetryMs;
+    }
+    void backOff(uint32_t nowMs) { mWait.start(nowMs, backOffMs(mFails)); }
+
+    // The next message of the reply, if it is not there yet.
+    template <typename Answer>
+    void compose(uint32_t nowMs, Answer& answer)
+    {
+        if (mReady)
+        {
+            if (mReplyTime.running()) return;
+            mStage = Stage::Idle;  // too old to be of use
+            mFails = 0;            // nor is its back-off
+            return;
+        }
+        if (mUnixS == 0) return;
+        if (mPart == 0) mCommand.late = static_cast<int64_t>(mUnixS) - mCommand.date > kLateS;
+        Explain::Text out(mReply);
+        // One notice for a whole backlog.
+        if ((mCommand.late && mLateTold.running()) || !answer(mCommand, mPart, out))
+        {
+            mStage = Stage::Idle;
+            return;
+        }
+        if (mCommand.late) mLateTold.start(nowMs, kLateToldMs);
+        mReady = true;
+        mReplyTime.start(nowMs, kReplyMs);
     }
 
     bool message(const AlertText::Facts& facts, TelegramWire::Job& job)
@@ -328,7 +477,7 @@ class Telegram
         return true;
     }
 
-    // Everyone but a holder of the code is ignored without an answer. Commands will go here.
+    // Everyone but a holder of the code and the connected chat is ignored without an answer.
     // True if another chat was connected.
     bool received(const TelegramWire::Update& u, uint32_t nowMs)
     {
@@ -338,9 +487,12 @@ class Telegram
             moveTo(u.migrateTo);
             return false;
         }
-        if (code(nowMs) == nullptr) return false;
-        const char* word = connectArgument(u.text);
-        if (word == nullptr) return false;
+        const char* word = code(nowMs) != nullptr ? connectArgument(u.text) : nullptr;
+        if (word == nullptr)
+        {
+            hold(u);
+            return false;
+        }
         // Older than the code: an earlier attempt still waiting at Telegram.
         const int64_t age = static_cast<int64_t>(mUnixS) - u.date;
         if (age > (kCodeMs - mCodeTime.leftMs(nowMs)) / 1000 + 60) return false;
@@ -358,17 +510,56 @@ class Telegram
         return other;
     }
 
+    // Keeps a command of a member's own writing, to be carried out once acknowledged.
+    void hold(const TelegramWire::Update& u)
+    {
+        if (!mConfig.commands || u.chat != mConfig.chat || u.forwarded) return;
+        // An anonymous admin writes as the group, through a bot of Telegram's.
+        const bool anonymous = u.senderChat == u.chat;
+        if (!anonymous && (u.senderChat != 0 || u.fromBot)) return;
+        const char* text = u.text;
+        if (*text++ != '/') return;
+        Command c{};
+        uint32_t length = 0;
+        for (; (*text | 0x20) >= 'a' && (*text | 0x20) <= 'z' && length + 1 < sizeof(c.line);
+             ++text)
+            c.line[length++] = *text;
+        if (length == 0) return;
+        c.named = u.chat > 0;
+        if (*text == '@')
+        {
+            ++text;
+            if (!skipBot(text)) return;
+            c.named = true;
+        }
+        if (*text != ' ' && *text != '\0') return;
+        if (std::strcmp(c.line, "connect") == 0) return;
+        snprintf(c.line + length, sizeof(c.line) - length, "%s", text);
+        TelegramWire::cleanName(anonymous ? "an admin" : u.who, c.who, sizeof(c.who));
+        c.date = u.date;
+        c.cut = u.textCut || length + std::strlen(text) >= sizeof(c.line);
+        mCommand = c;
+        mStage = Stage::Acking;
+        mPart = 0;
+        mReady = false;
+        mRefused = false;  // it is evidently back in the chat
+        mRefusedTime.stop();
+    }
+
+    // Past this bot's name, if that is what is there.
+    bool skipBot(const char*& text) const
+    {
+        for (const char* name = mConfig.bot; *name != '\0'; ++name, ++text)
+            if ((*name | 0x20) != (*text | 0x20)) return false;
+        return *text == ' ' || *text == '\0';
+    }
+
     // What follows "/connect " or "/connect@<this bot> ", else nullptr.
     const char* connectArgument(const char* text) const
     {
         if (std::strncmp(text, "/connect", 8) != 0) return nullptr;
         text += 8;
-        if (*text == '@')
-        {
-            ++text;
-            for (const char* name = mConfig.bot; *name != '\0'; ++name, ++text)
-                if ((*name | 0x20) != (*text | 0x20)) return nullptr;
-        }
+        if (*text == '@' && !skipBot(++text)) return nullptr;
         if (*text != ' ') return nullptr;
         while (*text == ' ') ++text;
         return text;
@@ -383,6 +574,15 @@ class Telegram
     Countdown mRefusedTime;
     Countdown mCodeTime;
     int64_t mOffset = 0;
+    Countdown mPollWait;  // after a poll Telegram refused
+    Countdown mPace;
+    Countdown mReplyTime;
+    Countdown mLateTold;
+    Countdown mWindow;  // of the reply budget
+    Command mCommand{};
+    uint32_t mPart = 0;
+    uint32_t mReplies = 0;
+    uint32_t mPollFails = 0;
     uint32_t mEpoch = 0;
     uint32_t mFails = 0;
     uint32_t mUnixS = 0;
@@ -400,4 +600,8 @@ class Telegram
     bool mGreet = false;
     bool mTest = false;
     bool mConfirm = false;  // the update that connected is still to be acknowledged
+    bool mReady = false;    // mReply holds a message still to be sent
+    bool mMenuSent = false;
+    Stage mStage = Stage::Idle;
+    char mReply[TelegramWire::kTextSize] = {};
 };
