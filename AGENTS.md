@@ -42,7 +42,8 @@ Otherwise search: headers `include/<topic>.h`, implementations `src/<topic>.cpp`
   splits the task smaller before retrying.
 - **The coordinator merges** after review and a green sweep, under the user's standing authorization of 2026-12-26,
   until revoked (then the user approves every merge). Unmerged work can be stacked on.
-- **Anything with a look** (web UI, status light): the user's visual sign-off comes before the PR.
+- **Anything with a look** (web UI, status light): the user's visual sign-off comes before the PR. Exception: the web app may be
+  merged once the coordinator has compared it with the approved mockups; leave screenshots for the user.
 
 ## Workflow
 

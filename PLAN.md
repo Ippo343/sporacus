@@ -48,7 +48,7 @@ The UI always shows the current reason, see "Explaining itself".
   | 75 to 85 % (5 to 15 below) | Dry | 20 s | 3 min |
   | under 75 % (more than 15 below) | Emergency | 60 s | 3 min |
 
-- **Humidity comes far before fresh air.** **(details proposed)**
+- **Humidity comes far before fresh air.**
   - Fresh air only runs at 85 % or more. Below that it is put off until humidity has recovered.
   - A pulse that is due goes first, including its 3 min wait and the new measurement. At 85 % or more that is one pulse
     at most, then fresh air gets its turn. Otherwise a box hovering just under the target would never get any.
@@ -59,9 +59,9 @@ The UI always shows the current reason, see "Explaining itself".
   does not block misting, otherwise a hot day would dry the box out. **(proposed)**
 - Maximum run time (60 s, never above 120 s) and minimum rest (30 s, never below 10 s) apply always, including during a manual override. The mister also
   rests first after every restart, so a reboot loop can't keep it on. These limits are a backstop against bugs and
-  soaking, chosen by judgement, not taken from the mister's specifications. **(values proposed)**
+  soaking, chosen by judgement, not taken from the mister's specifications.
 - **Sensor failure:** raises a fault and repeats what worked: the same amount of misting as in the last 24 hours with a
-  working sensor, in evenly spread 10 s pulses. Details **(proposed)**:
+  working sensor, in evenly spread 10 s pulses. Details:
   - It is the same average duty cycle, not a replay: total mist seconds divided by usable hours, frozen when the sensor
     fails. Example: 15 min of mist in 24 h is 37.5 s an hour, so one 10 s pulse every 16 min.
   - Hours with a manual override, a suspected empty tank or no grow don't count.
@@ -82,7 +82,6 @@ The UI always shows the current reason, see "Explaining itself".
 - **Outside the range:** the app shows "above 90 %, out of sensor range" instead of a precise figure, and charts shade
   that zone. Too humid also means no misting is needed, so control still works.
 - It is a **warning in the app, not a Telegram alert**: right after misting it is normal and even desirable.
-  **(proposed)**
 - **Stuck sensor: not detected automatically for now.** Hours above 90 % used to look suspicious, but with a 90 % target
   that is what a healthy box does. Reconsider with real data. **(proposed)**
 - The target can be set up to 90 % with the DHT11, the last value it can confirm. The sensor can tell that 90 % has been
@@ -92,10 +91,9 @@ The UI always shows the current reason, see "Explaining itself".
 
 - 5 pulses in a row, or 2 minutes of misting in total, with no rise in humidity: raise "tank probably empty", stop
   misting, send an alert. The 2-minute rule matters in an emergency, when 5 pulses would mean 5 minutes of running dry.
-  **(2 minutes proposed)**
-- Only pulses below 85 % count. Close to the target the DHT11 may simply not show a rise. **(proposed)**
+- Only pulses below 85 % count. Close to the target the DHT11 may simply not show a rise.
 - One test pulse per hour checks whether it has recovered, so a false alarm can't dry the box out. An "I refilled it"
-  button resumes at once. **(proposed)**
+  button resumes at once.
 - Known gaps: it's a guess near 90 % humidity with the DHT11, and impossible while the sensor is dead.
 
 ### Without a grow in progress
@@ -113,7 +111,7 @@ Fans and mister stay off until a grow is started. Live readings and manual overr
 
 ### After a power cut
 
-The box picks up the grow by itself, with nobody there and without WiFi. **(details proposed)**
+The box picks up the grow by itself, with nobody there and without WiFi.
 
 - **Saved the moment it changes:** the active grow and its start date, settings, and "tank probably empty". The learned
   misting is saved every hour. A half-written value falls back to the last good one, never to "no grow".
@@ -157,7 +155,19 @@ So nobody has to remember the rules, and friends can look them up instead of ask
 ### Alerts
 
 - Banner in the web app, status light, and Telegram message when a fault starts and when it clears.
-- Faults: sensor failed, tank probably empty, too hot, too cold, humidity too low for too long. **(list proposed)**
+- Agreed 2026-12-26, all limits adjustable:
+
+  | Fault | Default limit |
+  |---|---|
+  | Sensor failed | No good reading for the 3 min settle time |
+  | Tank probably empty | See above |
+  | Too cold | Below 25 °C (25 itself is fine) |
+  | Too hot | Above 30 °C (30 itself is fine). Emergency cooling still starts at 35 °C |
+  | Too dry | Below 75 % for 30 min |
+
+- Telegram: one message at the start, a **reminder every hour** while it lasts, one when it clears, with sound at any hour.
+  One chat, which can be a group.
+- Only during a grow. Without one, the app still shows a failed sensor.
 - No "too humid" alert, for the same reason there is no humidity venting.
 - Known gap: with no power or no WiFi the box can't send anything. Messages queue until WiFi returns.
 
@@ -175,7 +185,8 @@ So nobody has to remember the rules, and friends can look them up instead of ask
 | No grow | White, a short blip every 5 s |
 | All good | Green, slow breathing (4 s) |
 
-Misting and fans follow the real outputs, so an override shows too.
+Misting and fans follow the real outputs, so an override shows too. Dim by default, with a brightness setting that can turn it
+off; faults light up even then.
 
 ### History
 
@@ -186,8 +197,9 @@ Misting and fans follow the real outputs, so an override shows too.
 
 One grow at a time. There is no way to run several side by side.
 
-- **Start:** give it a name. **During:** add dated notes and harvests; both are marked on the charts.
-- **Harvests are logged per flush**, with date and grams, and can be corrected or deleted.
+- **Start:** give it a name; it starts now, the date can't be set in the past. **During:** add dated notes and harvests; both are marked on the charts.
+- **Harvests are logged per flush.** A flush can have several pickings, each with a date and grams, which can be corrected or
+  deleted. The app adds them up and suggests the current flush.
 - **Finish:** the app offers the CSV download and asks for confirmation. The report is written and verified first; only
   then are the readings, events and diary cleared, so a power cut can't lose both. WiFi and settings stay.
 - Full charts cover the whole grow in progress; see the tiers in section 3.
@@ -197,7 +209,7 @@ One grow at a time. There is no way to run several side by side.
 The last **10** finished grows, in detail (2 or 3 grows a year are expected). Each report holds:
 
 - name, start and end dates, final note, and the dated diary notes
-- every flush: date, grams, days since the start or the previous flush, plus the total
+- every flush: its pickings (date, grams), its sum, days since the start or the previous flush, plus the total
 - one line per day: lowest, average and highest temperature and humidity, misting time, fan time, share of time at or
   above the minimum humidity
 - settings used, including changes made during the grow
@@ -210,7 +222,8 @@ Reports can be deleted one by one.
 ### Setup
 
 Access point with captive page, WiFi setup, device name, `.local` address, time from the internet or the phone.
-The full web app also works over the access point.
+The full web app also works over the access point. The access point has no password and is up only when needed (no WiFi set up, or
+connection lost), following andromeda's logic.
 
 ## 3. Architecture (proposed)
 
@@ -335,7 +348,8 @@ Flashing new firmware over USB leaves the history intact as long as this layout 
 - If a task fails its 3 rounds, the coordinator splits it smaller before retrying.
 - `/prep-pr`'s interaction checklist is about lamps (render modes, brightness, OTA). Ours covers overrides, output
   limits, vent and mist overlap, sensor failure, clock changes, WiFi/AP changes, history writes and settings.
-- Its rule that anything visual needs your sign-off before the PR stays.
+- Its rule that anything visual needs your sign-off before the PR stays. Exception (2026-12-26): the web app may be merged once the
+  coordinator has compared every page with the approved mockups; screenshots are left for you to review afterwards.
 
 ## 6. GUI mockups first
 
@@ -353,7 +367,7 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 ## 7. Open points
 
 1. ~~Project name~~: Sporacus ("No, I'm Sporacus!"), successor to "Henry Il Selvaggio".
-2. Starting values for alert limits (too hot, too cold).
+2. ~~Starting values for alert limits~~: agreed, see Alerts.
 3. Relay signal: unknown whether high or low means on. One setting in the code; first bench test with fans and mister
    unplugged. Also, at power-up: some level shifters pull their inputs high, which could switch a relay on for a moment while the
    board boots. Check on the bench.
@@ -370,7 +384,7 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
    | Round | Lane A: control | Lane B: platform |
    |---|---|---|
    | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**done 2026-12-26**), then events and clearing |
-   | 2 | Explanation texts (**running**), then simulator | WiFi, access point, clock |
+   | 2 | Explanation texts (**done 2026-12-26**), then simulator (**running**) | WiFi, access point, clock |
    | 3 | Saved settings, grow state, power-cut recovery | Faults, Telegram alerts, status light |
    | 4 | Grow lifecycle: diary, harvests, reports; learned misting | Web server and its data interface |
    | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups |
@@ -379,6 +393,10 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 4. First bench test, with fans and mister unplugged: relay signal, sensor, on-board tests, everything above. Decided
    2026-12-26: write all the software first, debug on hardware afterwards. Until then every PR says what is untested.
 5. Run on the real box without mushrooms for a few days and tune.
+
+Agreed 2026-12-26 for unattended work: the simulator's findings about default numbers are reported, not applied. When the
+software is complete, one bug hunt (a careful review of the whole firmware plus long simulated runs), then stop. Usage may
+be used up.
 
 The status light's look is agreed (see section 2). Colours and brightness on the real LED are checked on the bench.
 
@@ -391,3 +409,5 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
   alternative is moving much of the firmware into RAM.
 - **A flash sector that won't erase stops only its own tier (closed 2026-12-26: too unlikely to spend more effort on; power cuts still matter)**, which keeps its older records. The alternative, skipping the sector,
   turned out to risk losing history after a brief failure.
+- **Explainer wording:** the "How Sporacus decides" page already describes alerts, WiFi and power-cut recovery, which are still being
+  built. The alternative was to leave them out and add them later.
