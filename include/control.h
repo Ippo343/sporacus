@@ -26,6 +26,18 @@ struct GrowInfo
     bool dayExact = false;  // false: this day or a later one
 };
 
+// What the status light shows, topmost first.
+enum class Light : uint8_t
+{
+    Fault,
+    Attention,
+    AccessPoint,
+    Misting,
+    Fans,
+    NoGrow,
+    Good,
+};
+
 // Faults the climate controller knows nothing about.
 namespace Condition
 {
@@ -162,6 +174,7 @@ class Control
         mister.update(nowMs);
         fansOverride.update(nowMs);
         misterOverride.update(nowMs);
+        lightPreview.update(nowMs);
 
         ClimateInput in;
         in.nowMs = nowMs;
@@ -217,6 +230,8 @@ class Control
     Countdown mister;
     OverrideTimer fansOverride;
     OverrideTimer misterOverride;
+    Countdown lightPreview;
+    Light previewLight = Light::Good;
     ClimateSettings settings;
     bool grow = false;
     GrowInfo growInfo;   // of the grow that is on; kept by Persistence

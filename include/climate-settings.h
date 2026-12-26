@@ -37,6 +37,7 @@ struct ClimateSettings
     int32_t hotLimit;
     int32_t dryLimit;
     int32_t dryTime;
+    int32_t light;  // the status light's brightness in percent
 
     ClimateSettings();  // the defaults
 };
@@ -48,6 +49,7 @@ enum class SettingUnit : uint8_t
     Seconds,
     Count,
     Switch,  // 0 or 1
+    Percent,
 };
 
 struct SettingDef
@@ -97,6 +99,7 @@ inline constexpr SettingDef kSettings[] = {
     {"hot_limit", SettingUnit::Temperature, &ClimateSettings::hotLimit, 300, 150, 450, 1},
     {"dry_limit", SettingUnit::Humidity, &ClimateSettings::dryLimit, 750, 300, 900, 1},
     {"dry_time", SettingUnit::Seconds, &ClimateSettings::dryTime, 1800, 300, 14400, 60},
+    {"light", SettingUnit::Percent, &ClimateSettings::light, 30, 0, 100, 1},
 };
 
 static_assert(sizeof(ClimateSettings) == sizeof(kSettings) / sizeof(*kSettings) * sizeof(int32_t),

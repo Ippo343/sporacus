@@ -549,9 +549,9 @@ inline const char* refilled(Call& call)
 
 inline const char* unitName(SettingUnit unit)
 {
-    constexpr const char* kNames[] = {"%RH", "C", "s", "count", "0/1"};
+    constexpr const char* kNames[] = {"%RH", "C", "s", "count", "0/1", "%"};
     static_assert(sizeof(kNames) / sizeof(*kNames) ==
-                  static_cast<uint32_t>(SettingUnit::Switch) + 1);
+                  static_cast<uint32_t>(SettingUnit::Percent) + 1);
     return kNames[static_cast<uint8_t>(unit)];
 }
 
