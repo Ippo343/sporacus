@@ -53,6 +53,9 @@ TEST(test_zones_without_daylight_saving)
     TEST_ASSERT_EQUAL_INT32(20700, offsetAt("Asia/Kathmandu", kNoon));
     TEST_ASSERT_EQUAL_INT32(-36000, offsetAt("Pacific/Honolulu", kNoon));
     TEST_ASSERT_EQUAL_INT32(12600, offsetAt("Asia/Tehran", kNoon));
+    // Both gave up changing clocks in 2026 (tzdata 2026f).
+    TEST_ASSERT_EQUAL_INT32(-25200, offsetAt("America/Vancouver", kNoon));
+    TEST_ASSERT_EQUAL_INT32(0, offsetAt("Africa/Casablanca", kNoon));
     TEST_ASSERT_NULL(TzTable::find("Europe/Nowhere"));
     TEST_ASSERT_EQUAL_INT32(13 * 3600, LocalTime::secondsOfDay("CET-1", kNoon));
     TEST_ASSERT_EQUAL_INT32(23 * 3600, LocalTime::secondsOfDay("<-13>13", kNoon));
