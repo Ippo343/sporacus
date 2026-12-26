@@ -22,8 +22,8 @@ enum class EventKind : uint8_t
     Refilled,
     GrowStarted,
     GrowFinished,
-    Note,     // to come
-    Harvest,  // to come
+    Note,
+    Harvest,  // code: the flush; value: grams
     Outage,   // code: kOutageMinutes or 0 for seconds; value: how long the power was off
 };
 

@@ -26,6 +26,12 @@ class Persistence
     {
         uint32_t learnedFallbackS = 0;
         uint8_t finishStage = 0;
+        // When finishing began: the end of the grow.
+        uint32_t endBoot = 0;
+        uint32_t endUptimeS = 0;
+        uint32_t endUnix = 0;  // 0: was unknown
+        // A grow has started or been abandoned and the diary is not emptied yet.
+        uint8_t staleDiary = 0;
     };
 
     explicit Persistence(Store& store) : mStore(store) {}
@@ -65,6 +71,15 @@ class Persistence
         if (state == SavedRecord::Load::Empty && control.faults == 0)
             mStateSize = encodeState(control, mStateData);
         control.resume(mTank);
+        control.finishing = control.grow && reserved.finishStage != 0;
+    }
+
+    // Whether the grow's state as it is now is in the store.
+    bool stored(const Control& control) const
+    {
+        uint8_t data[SavedRecord::kMaxPayload];
+        const uint32_t size = encodeState(control, data);
+        return size == mStateSize && std::memcmp(data, mStateData, size) == 0;
     }
 
     // Every loop, after Control::update().
@@ -87,7 +102,9 @@ class Persistence
             grow.startApprox = mApprox;
             mStartedHere = true;
         }
-        else if (grow.startUnix == 0 && now.unixS != 0)
+        // A grow begun before the history was read.
+        if (grow.startBoot == 0 && mStartedHere) grow.startBoot = now.boot;
+        if (grow.startUnix == 0 && now.unixS != 0)
         {
             // Started in an earlier boot without a clock: at the latest when this one began.
             const uint32_t since = mStartedHere ? now.uptimeS - grow.startUptimeS : now.uptimeS;
@@ -128,7 +145,7 @@ class Persistence
     static constexpr uint32_t kSettingCount = sizeof(kSettings) / sizeof(*kSettings);
     static constexpr uint32_t kSettingBytes = 5;  // index in kSettings, value
     static_assert(kSettingCount * kSettingBytes <= SavedRecord::kMaxPayload);
-    static constexpr uint32_t kStateBytes = 24 + kGrowNameSize - 1;
+    static constexpr uint32_t kStateBytes = 37 + kGrowNameSize - 1;
 
     static constexpr uint8_t kGrow = 1;
     static constexpr uint8_t kTank = 2;
@@ -166,7 +183,8 @@ class Persistence
     }
 
     // Flags, damage, last grow id, start (unix, boot, uptime), name, learned misting, finish
-    // stage, alerts told. Only append: a shorter record reads as zeros beyond its end.
+    // stage, alerts told, end (boot, uptime, unix), stale diary. Only append: a shorter record
+    // reads as zeros beyond its end.
     uint32_t encodeState(const Control& control, uint8_t* to) const
     {
         const GrowInfo& grow = control.growInfo;
@@ -182,6 +200,10 @@ class Persistence
         put32(to + 18 + kGrowNameSize - 1, reserved.learnedFallbackS);
         to[22 + kGrowNameSize - 1] = reserved.finishStage;
         to[23 + kGrowNameSize - 1] = control.alerts.told();
+        put32(to + 24 + kGrowNameSize - 1, reserved.endBoot);
+        put32(to + 28 + kGrowNameSize - 1, reserved.endUptimeS);
+        put32(to + 32 + kGrowNameSize - 1, reserved.endUnix);
+        to[36 + kGrowNameSize - 1] = reserved.staleDiary;
         return kStateBytes;
     }
 
@@ -195,6 +217,10 @@ class Persistence
         mLastId = get32(all + 2);
         reserved.learnedFallbackS = get32(all + 18 + kGrowNameSize - 1);
         reserved.finishStage = all[22 + kGrowNameSize - 1];
+        reserved.endBoot = get32(all + 24 + kGrowNameSize - 1);
+        reserved.endUptimeS = get32(all + 28 + kGrowNameSize - 1);
+        reserved.endUnix = get32(all + 32 + kGrowNameSize - 1);
+        reserved.staleDiary = all[36 + kGrowNameSize - 1];
         if (!control.grow) return;
         control.alerts.restore(all[23 + kGrowNameSize - 1]);
         GrowInfo& grow = control.growInfo;

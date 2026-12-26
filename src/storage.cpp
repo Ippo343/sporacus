@@ -70,6 +70,8 @@ bool powerLost()
 
 Store& Storage::store() { return nvs; }
 
+Persistence& Storage::lasting() { return persistence; }
+
 bool Storage::warmReset() { return crashed() || esp_reset_reason() == ESP_RST_SW; }
 
 void Storage::begin(Control& control)

@@ -65,14 +65,14 @@ TEST(test_persistence_settings_and_the_grow_come_back)
         Board board(store);
         board.control.settings.target = 870;
         board.control.settings.misterRest = 45;
-        startGrow(board, "oyster");
+        startGrow(board, "test grow");
         TEST_ASSERT_TRUE(board.save());
     }
     Board board(store);
     TEST_ASSERT_EQUAL_INT32(870, board.control.settings.target);
     TEST_ASSERT_EQUAL_INT32(45, board.control.settings.misterRest);
     TEST_ASSERT_TRUE(board.control.grow);
-    TEST_ASSERT_EQUAL_STRING("oyster", board.control.growInfo.name);
+    TEST_ASSERT_EQUAL_STRING("test grow", board.control.growInfo.name);
     TEST_ASSERT_EQUAL_UINT32(1, board.control.growInfo.id);
     TEST_ASSERT_EQUAL_UINT32(kUnix, board.control.growInfo.startUnix);
     TEST_ASSERT_EQUAL_UINT32(2, board.control.growInfo.startBoot);
@@ -467,7 +467,7 @@ TEST(test_persistence_a_told_alert_is_not_announced_again_after_a_restart)
     AlertMessage m;
     {
         Board board(store);
-        startGrow(board, "oyster");
+        startGrow(board, "test grow");
         board.real.fail();
         for (uint32_t s = 11; s < 400; ++s) board.step(s);
         TEST_ASSERT_TRUE(board.control.alerts.next(m));

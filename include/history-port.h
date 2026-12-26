@@ -7,6 +7,8 @@
 
 #include "history.h"
 
+class GrowStore;
+
 class HistoryPort
 {
    public:
@@ -14,6 +16,8 @@ class HistoryPort
     // Never waits: nullptr while there is no history or it is being written. release() soon after.
     virtual History* acquire() = 0;
     virtual void release() = 0;
+    // The diary and reports, between a successful acquire() and release().
+    virtual GrowStore* grows() { return nullptr; }
     // Queued, not done; false if they could not be.
     virtual bool clear() = 0;
     virtual bool fill(uint32_t log, uint32_t count, uint32_t uptimeS) = 0;
@@ -46,15 +50,16 @@ class HistoryWorker
     }
     bool working() const { return mLeft != 0 || mHistory.clearing(); }
 
-    // At most one erase for the blank sectors, and a few records.
-    void window()
+    // At most one erase for the blank sectors, and a few records. True if it erased.
+    bool window()
     {
-        mHistory.prepare();
+        const bool erased = mHistory.prepare();
         if (mHistory.clearing()) mHistory.clearStep();
         // Not into a log that is still to be cleared.
         for (uint32_t i = 0; i < kFillPerWindow && mLeft != 0 && !mHistory.clearing();
              ++i, --mLeft, ++mNext)
             add();
+        return erased;
     }
 
    private:

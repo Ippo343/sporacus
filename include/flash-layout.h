@@ -24,7 +24,8 @@ constexpr Area kMedium{kFine.end(), 192 * 1024};
 constexpr Area kCoarse{kMedium.end(), 448 * 1024};
 constexpr Area kEvents{kCoarse.end(), 512 * 1024};
 constexpr Area kDiary{kEvents.end(), 64 * 1024};
-constexpr Area kReports{kDiary.end(), 160 * 1024};
+// 10 reports of 16 KB and one spare, so the oldest goes only once the new one is written.
+constexpr Area kReports{kDiary.end(), 176 * 1024};
 
 constexpr bool wholeSectors(const Area& area)
 {

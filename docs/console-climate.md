@@ -9,7 +9,7 @@ a grow is started.
 | `explain` | the same in plain words: `say`, `why`, `next`, and a short line for `fans` and `mister` |
 | `rules`, `rules <1-7>` | how Sporacus decides: the section titles, or one section's rows and sentences |
 | `grow` | whether a grow is on; if so its `name`, `grow_id`, `day`, `day_exact` (false: this day or later) and `start` (unix time, `null` while unknown) |
-| `grow start <name>`, `grow stop` | starts a grow (name of 1 to 32 characters; refused while one is on) or ends it |
+| `grow start <name>`, `grow stop` | starts a grow (name of 1 to 32 characters; refused while one is on) or abandons it ([`console-grow.md`](console-grow.md)) |
 | `grow on`, `grow off` | the same without a name; `on` does nothing while one is on |
 | `override fans\|mister on <s>` | holds the output on for that long |
 | `override fans\|mister off <s>` | holds the automatic request off for that long |

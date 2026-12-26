@@ -13,6 +13,7 @@
 #include "alert-console.h"
 #include "control.h"
 #include "explain.h"
+#include "grow-console.h"
 #include "history-console.h"
 #include "line-reader.h"
 #include "net-console.h"
@@ -40,6 +41,8 @@ struct DeviceInfo
     NetCore* net = nullptr;
     Telegram* telegram = nullptr;
     uint32_t random = 0;  // for a connecting code
+    GrowLifecycle* grows = nullptr;
+    GrowLifecycle::Now now = {};  // of the grow: the history's boot and uptime
 };
 
 // What the caller has to do, after sending the reply.
@@ -484,14 +487,22 @@ inline const char* rules(Call& call)
     return nullptr;
 }
 
-// The grow as it stands; `start` and `stop` change it. `on` starts one without a name.
+// The grow as it stands; `start`, `stop` and `finish` change it. `on` starts one without a name.
 inline const char* grow(Call& call)
 {
     Control& control = call.control;
+    GrowLifecycle* const grows = call.info.grows;
     if (call.argCount == 0)
     {
         const GrowInfo& info = control.growInfo;
         call.reply.add(",\"grow\":%s", control.grow ? "true" : "false");
+        if (grows != nullptr)
+        {
+            call.reply.add(",\"finishing\":%s", grows->finishing() ? "true" : "false");
+            if (grows->finishing())
+                call.reply.add(",\"stage\":%u,\"step\":\"%s\"", grows->stage(), grows->step());
+            if (grows->error() != nullptr) call.reply.add(",\"error\":\"%s\"", grows->error());
+        }
         if (!control.grow) return nullptr;
         char name[6 * (kGrowNameSize - 1) + 1];
         NetConsole::quote(info.name, name);
@@ -504,21 +515,76 @@ inline const char* grow(Call& call)
             call.reply.add(",\"start\":%" PRIu32, info.startUnix);
         return nullptr;
     }
+    const char* const usage =
+        "expected: [start <name> | stop [yes] | on | off [yes] | finish [replace] [note]]";
     const bool start = call.argCount == 2 && is(call.args[0], "start");
     const bool on = call.argCount == 1 && is(call.args[0], "on");
-    const bool off = call.argCount == 1 && (is(call.args[0], "off") || is(call.args[0], "stop"));
-    if (!start && !on && !off) return "expected: [start <name> | stop | on | off]";
-    if (start)
+    const bool off = (call.argCount == 1 || (call.argCount == 2 && is(call.args[1], "yes"))) &&
+                     (is(call.args[0], "off") || is(call.args[0], "stop"));
+    const bool finish = call.argCount <= 3 && is(call.args[0], "finish");
+    if (!start && !on && !off && !finish) return usage;
+    if (start && (std::strlen(call.args[1]) == 0 || std::strlen(call.args[1]) >= kGrowNameSize))
+        return "name must be 1 to 32 characters";
+    if (finish)
     {
-        const size_t length = std::strlen(call.args[1]);
-        if (length == 0 || length >= kGrowNameSize) return "name must be 1 to 32 characters";
-        if (control.grow) return "a grow is already on";
+        const bool replace = call.argCount > 1 && is(call.args[1], "replace");
+        const uint32_t at = replace ? 2 : 1;
+        if (call.argCount > at + 1) return usage;
+        if (grows == nullptr) return "no history";
+        return grows->finish(call.argCount > at ? call.args[at] : "", replace, call.info.now);
     }
+    if (grows != nullptr)
+    {
+        if (start) return grows->start(call.args[1]);
+        if (off) return grows->stop(call.argCount == 2);
+        if (grows->finishing()) return "the grow is being finished";
+        if (!control.grow) return grows->start("");
+        control.faults &= static_cast<uint8_t>(~Condition::kGrowDamaged);
+        return nullptr;
+    }
+    // Without a history there is no diary to keep.
+    if (start && control.grow) return "a grow is already on";
     control.faults &= static_cast<uint8_t>(~Condition::kGrowDamaged);  // somebody has said
     if (off || !control.grow) control.growInfo = GrowInfo();
     if (start) std::memcpy(control.growInfo.name, call.args[1], std::strlen(call.args[1]));
     control.grow = !off;
     return nullptr;
+}
+
+template <auto Run>
+inline const char* diaryVerb(Call& call)
+{
+    if (call.info.grows == nullptr) return "no history";
+    return Run(call);
+}
+
+inline const char* note(Call& call)
+{
+    return GrowConsole::note(call.args, call.argCount, *call.info.grows, call.info.now,
+                             call.control.grow);
+}
+
+inline const char* picking(Call& call)
+{
+    return GrowConsole::picking(call.args, call.argCount, *call.info.grows, call.info.now,
+                                call.control.grow);
+}
+
+inline const char* diary(Call& call)
+{
+    return GrowConsole::diary(call.args, call.argCount, *call.info.grows, call.info.now,
+                              call.control.grow, call.reply);
+}
+
+inline const char* flushes(Call& call)
+{
+    return GrowConsole::flushes(call.argCount, *call.info.grows, call.info.now,
+                                call.control.growInfo.startUnix, call.reply);
+}
+
+inline const char* report(Call& call)
+{
+    return GrowConsole::report(call.args, call.argCount, *call.info.grows, call.reply);
 }
 
 inline const char* overrideOutput(Call& call)
@@ -661,6 +727,10 @@ inline const char* inject(Call& call)
 
 inline const char* history(Call& call)
 {
+    // The report is made from it.
+    if (call.argCount > 0 && !is(call.args[0], "status") && !is(call.args[0], "read") &&
+        call.info.grows != nullptr && call.info.grows->finishing())
+        return "the grow is being finished";
     return HistoryConsole::run(call.args, call.argCount, call.nowMs / 1000, call.info.history,
                                call.reply);
 }
@@ -725,7 +795,12 @@ constexpr Verb kVerbs[] = {
     {"climate", "climate", climate},
     {"explain", "explain", explain},
     {"rules", "rules [1-7]", rules},
-    {"grow", "grow [start <name>|stop|on|off]", grow},
+    {"grow", "grow [start <name>|stop|on|off|finish]", grow},
+    {"note", "note add <text> | set <id> <text>", diaryVerb<note>},
+    {"picking", "picking add <g> | set <id> <g>", diaryVerb<picking>},
+    {"diary", "diary [after] | delete <id>", diaryVerb<diary>},
+    {"flushes", "flushes", diaryVerb<flushes>},
+    {"report", "report [list] | read <n> | delete <n> yes", diaryVerb<report>},
     {"override", "override fans|mister on|off <s> | auto", overrideOutput},
     {"refilled", "refilled", refilled},
     {"settings", "settings [name]", settings},
@@ -765,7 +840,7 @@ inline void reject(const char* reason, char* out, uint32_t outSize)
 inline Action handle(const char* line, uint32_t nowMs, Control& control, const DeviceInfo& info,
                      char* out, uint32_t outSize)
 {
-    constexpr uint32_t kMaxWords = 6;  // id, verb and four arguments
+    constexpr uint32_t kMaxWords = 8;  // id, verb and six arguments
     char text[LineReader::kCapacity];
     out[0] = '\0';
     if (std::strlen(line) >= sizeof(text))

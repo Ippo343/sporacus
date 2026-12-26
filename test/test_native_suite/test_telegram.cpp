@@ -687,7 +687,7 @@ struct Chat : Rig
         commanding = true;
         connect();
         control.grow = true;
-        std::strcpy(control.growInfo.name, "oysters");
+        std::strcpy(control.growInfo.name, "test grow");
         control.growInfo.day = 5;
         control.growInfo.dayExact = true;
         box(10);
@@ -763,7 +763,7 @@ TEST(test_telegram_commands_answer_status_help_and_unknown)
 {
     Chat c;
     const std::string status = c.ask("/status");
-    for (const char* part : {"Humidity 89%", "temperature 27", "Grow oysters, day 5",
+    for (const char* part : {"Humidity 89%", "temperature 27", "Grow test grow, day 5",
                              "Last full fresh air: ", "No problems."})
         TEST_ASSERT_TRUE_MESSAGE(has(status, part), status.c_str());
     const std::string help = c.ask("/help");
@@ -1084,7 +1084,7 @@ TEST(test_telegram_commands_survive_removal_and_a_new_group_id)
     c.server.scripted = failure(403);
     c.tg.test();
     c.box(2);
-    TEST_ASSERT_TRUE(has(c.ask("/status"), "Grow oysters"));  // added again: answered at once
+    TEST_ASSERT_TRUE(has(c.ask("/status"), "Grow test grow"));  // added again: answered at once
     assertState(State::Connected, c);
     c.server.post(kGroup, "\"message\":{" + chatJson(kGroup) + ",\"date\":" +
                               std::to_string(c.unix()) + ",\"migrate_to_chat_id\":-100777}");
@@ -1129,7 +1129,7 @@ TEST(test_telegram_commands_survive_garbage)
     c.box(400);
     TEST_ASSERT_TRUE(Climate::conflict(c.control.settings, 900) == nullptr);
     for (const std::string& s : c.server.sent) TEST_ASSERT_FALSE(has(s, kSecretPart));
-    TEST_ASSERT_TRUE(has(c.ask("/status", 60), "Grow oysters"));
+    TEST_ASSERT_TRUE(has(c.ask("/status", 60), "Grow test grow"));
 }
 
 TEST(test_telegram_commands_an_evening_of_friends_and_an_alert)

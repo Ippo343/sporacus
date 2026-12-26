@@ -12,6 +12,7 @@
 #include "control.h"
 #include "dht11.h"
 #include "flash-layout.h"
+#include "grow-lifecycle.h"
 #include "history-task.h"
 #include "led.h"
 #include "line-reader.h"
@@ -31,6 +32,8 @@ constexpr uint32_t kRebootDelayMs = 200;  // lets the reply leave
 Dht11 sensor(Board::kDhtDataPin);
 Control control(sensor, Dht11Decoder::kTrustedRange);
 LineReader reader;
+GrowLifecycle grows(control, Storage::lasting(), HistoryTask::port());
+GrowLifecycle::Now growNow;
 bool rebootPending = false;
 uint32_t rebootAskedMs = 0;
 
@@ -163,7 +166,9 @@ void pollConsole(uint32_t nowMs)
                                            &HistoryTask::port(),
                                            &Net::core(),
                                            TelegramTask::core(),
-                                           esp_random()};
+                                           esp_random(),
+                                           &grows,
+                                           growNow};
             action = Console::handle(reader.line(), nowMs, control, info, reply, sizeof(reply));
         }
         else
@@ -212,6 +217,8 @@ void loop()
     Relays::write(outputs);
     const uint64_t uptimeMs = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
     Storage::update(control, uptimeMs);
+    growNow = {static_cast<uint32_t>(uptimeMs / 1000), Net::core().unixNow(), HistoryTask::boot()};
+    grows.update();
     HistoryTask::update(uptimeMs, control);
     const bool quiet = sensor.idleFor(millis(), HistoryTask::kWindowMs);
     HistoryTask::window(quiet);
