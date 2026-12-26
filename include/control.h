@@ -193,6 +193,7 @@ class Control
         in.settings = settings;
         in.sensorTopTenths = sensorTopTenths;
         in.growActive = grow;
+        if (finishing) in.growActive = false;
         in.fans = fansOverride.state(nowMs);
         in.mister = misterOverride.state(nowMs);
         in.misterOn = mOutputs.mister;  // since the last update
@@ -258,8 +259,9 @@ class Control
     Light previewLight = Light::Good;
     ClimateSettings settings;
     bool grow = false;
-    GrowInfo growInfo;   // of the grow that is on; kept by Persistence
-    uint8_t faults = 0;  // bits of Condition
+    bool finishing = false;  // the grow is being finished: nothing runs on its own
+    GrowInfo growInfo;       // of the grow that is on; kept by Persistence
+    uint8_t faults = 0;      // bits of Condition
     Outage outage;
     uint32_t recentCrashes = 0;  // within the last hour
     Alerts alerts;
