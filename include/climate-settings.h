@@ -10,8 +10,8 @@ struct ClimateSettings
 {
     // % RH and degrees C in tenths, times in seconds.
     int32_t target;
-    int32_t dryOffset;  // below the target: up to here a top-up
-    int32_t emergencyOffset;
+    int32_t dryBelow;  // from here up to the target a top-up
+    int32_t veryDryBelow;
     int32_t topUpPulse;
     int32_t dryPulse;
     int32_t emergencyPulse;
@@ -23,7 +23,7 @@ struct ClimateSettings
     int32_t freshMaxGap;  // without a complete run
     int32_t cooling;      // 0 or 1
     int32_t coolingTemp;
-    int32_t coolingHysteresis;
+    int32_t coolingStop;
     int32_t tankPulses;
     int32_t tankMisting;
     int32_t tankRise;
@@ -67,8 +67,8 @@ struct SettingDef
 // flash and the saved settings name a setting by its index.
 inline constexpr SettingDef kSettings[] = {
     {"target", SettingUnit::Humidity, &ClimateSettings::target, 900, 500, 1000, 1},
-    {"dry_offset", SettingUnit::Humidity, &ClimateSettings::dryOffset, 50, 10, 300, 1},
-    {"emergency_offset", SettingUnit::Humidity, &ClimateSettings::emergencyOffset, 150, 20, 400, 1},
+    {"dry_below", SettingUnit::Humidity, &ClimateSettings::dryBelow, 850, 200, 999, 1},
+    {"very_dry_below", SettingUnit::Humidity, &ClimateSettings::veryDryBelow, 750, 100, 998, 1},
     {"topup_pulse", SettingUnit::Seconds, &ClimateSettings::topUpPulse, 10, 1, 120, 1},
     {"dry_pulse", SettingUnit::Seconds, &ClimateSettings::dryPulse, 20, 1, 120, 1},
     {"emergency_pulse", SettingUnit::Seconds, &ClimateSettings::emergencyPulse, 60, 1, 120, 1},
@@ -81,11 +81,10 @@ inline constexpr SettingDef kSettings[] = {
     {"fresh_max_gap", SettingUnit::Seconds, &ClimateSettings::freshMaxGap, 7200, 1800, 14400, 60},
     {"cooling", SettingUnit::Switch, &ClimateSettings::cooling, 1, 0, 1, 1},
     {"cooling_temp", SettingUnit::Temperature, &ClimateSettings::coolingTemp, 350, 250, 450, 1},
-    {"cooling_hysteresis", SettingUnit::Temperature, &ClimateSettings::coolingHysteresis, 10, 1,
-     100, 1},
+    {"cooling_stop", SettingUnit::Temperature, &ClimateSettings::coolingStop, 340, 150, 449, 1},
     {"tank_pulses", SettingUnit::Count, &ClimateSettings::tankPulses, 5, 2, 20, 1},
     {"tank_misting", SettingUnit::Seconds, &ClimateSettings::tankMisting, 120, 20, 600, 1},
-    {"tank_rise", SettingUnit::Humidity, &ClimateSettings::tankRise, 10, 1, 100, 1},
+    {"tank_rise", SettingUnit::Humidity, &ClimateSettings::tankRise, 50, 1, 100, 1},
     {"test_interval", SettingUnit::Seconds, &ClimateSettings::testInterval, 3600, 600, 14400, 60},
     {"fallback_pulse", SettingUnit::Seconds, &ClimateSettings::fallbackPulse, 10, 1, 120, 1},
     // PLAN.md: never more than a pulse every 5 min, never less than one an hour.
@@ -99,42 +98,42 @@ inline constexpr SettingDef kSettings[] = {
     {"hot_limit", SettingUnit::Temperature, &ClimateSettings::hotLimit, 300, 150, 450, 1},
     {"dry_limit", SettingUnit::Humidity, &ClimateSettings::dryLimit, 750, 300, 900, 1},
     {"dry_time", SettingUnit::Seconds, &ClimateSettings::dryTime, 1800, 300, 14400, 60},
-    {"light", SettingUnit::Percent, &ClimateSettings::light, 30, 0, 100, 1},
+    {"light", SettingUnit::Percent, &ClimateSettings::light, 30, 0, 100, 10},
 };
 
 constexpr uint32_t kSettingsCount = sizeof(kSettings) / sizeof(*kSettings);
 
 // What each means, in one line, by the same index.
 inline constexpr const char* kSettingMeanings[] = {
-    "target humidity",
-    "slightly dry: up to this far below target",
-    "very dry: more than this far below target",
-    "mist when slightly dry",
-    "mist when dry",
-    "mist when very dry",
+    "target",
+    "dry below",
+    "very dry below",
+    "mist time below target",
+    "mist time when dry",
+    "mist time when very dry",
     "wait before measuring again",
-    "pause between a mist and its fan burst",
-    "fan burst after mist (0 turns it off)",
-    "fresh air, run fans for",
-    "fresh air every",
-    "fresh air, never wait longer than",
-    "emergency cooling with the fans",
-    "cooling, start fans above",
-    "cooling, stop once this much cooler",
-    "mists without effect before the tank counts as empty",
+    "pause before the fan burst",
+    "fan burst after a mist (0: off)",
+    "run for",
+    "run every",
+    "never wait longer than",
+    "use the fans",
+    "start fans above",
+    "stop fans at",
+    "mists without effect until it counts as empty",
     "or this much misting without effect",
-    "humidity rise that shows the mister works",
-    "empty tank, try again every",
-    "sensor failed, length of each mist",
-    "sensor failure timer",
+    "rise that shows the mister works",
+    "when empty, try again every",
+    "length of each mist",
+    "time between mists",
     "longest manual override",
     "longest mist run",
     "shortest pause between mist runs",
-    "alert when colder than",
-    "alert when hotter than",
-    "alert when drier than",
-    "alert when too dry for this long",
-    "status light brightness",
+    "colder than",
+    "hotter than",
+    "drier than",
+    "dry this long before the alert",
+    "brightness",
 };
 static_assert(sizeof(kSettingMeanings) / sizeof(*kSettingMeanings) ==
                   sizeof(kSettings) / sizeof(*kSettings),
@@ -165,7 +164,9 @@ inline int32_t clampTo(int32_t value, int32_t low, int32_t high)
 inline const char* conflict(const ClimateSettings& s, uint16_t sensorTop)
 {
     if (s.target > sensorTop) return "target is above what the sensor can confirm";
-    if (s.dryOffset >= s.emergencyOffset) return "dry_offset must be below emergency_offset";
+    if (s.dryBelow >= s.target) return "dry_below must be below target";
+    if (s.veryDryBelow >= s.dryBelow) return "very_dry_below must be below dry_below";
+    if (s.coolingStop >= s.coolingTemp) return "cooling_stop must be below cooling_temp";
     if (s.freshMaxGap < s.freshInterval) return "fresh_max_gap must be at least fresh_interval";
     if (s.fallbackPulse * kFallbackShare > s.fallbackInterval)
         return "fallback_pulse may be at most 1/30 of fallback_interval";
@@ -183,7 +184,9 @@ inline ClimateSettings sanitized(ClimateSettings s, uint16_t sensorTop)
         s.*def.field = (value + def.step / 2) / def.step * def.step;
     }
     if (s.target > sensorTop) s.target = sensorTop;
-    if (s.emergencyOffset <= s.dryOffset) s.emergencyOffset = s.dryOffset + 1;
+    if (s.dryBelow >= s.target) s.dryBelow = s.target - 1;
+    if (s.veryDryBelow >= s.dryBelow) s.veryDryBelow = s.dryBelow - 1;
+    if (s.coolingStop >= s.coolingTemp) s.coolingStop = s.coolingTemp - 1;
     if (s.freshMaxGap < s.freshInterval) s.freshMaxGap = s.freshInterval;
     if (s.hotLimit <= s.coldLimit) s.hotLimit = s.coldLimit + 1;
     if (s.fallbackPulse * kFallbackShare > s.fallbackInterval)

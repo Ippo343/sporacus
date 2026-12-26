@@ -15,6 +15,6 @@ The rules are in `include/alerts.h` (when a fault raises and clears, what is que
 Faults: `sensor`, `tank`, `cold`, `hot`, `dry`, `crashes`, `storage`. Light states: `fault`, `attention`, `ap`,
 `misting`, `fans`, `no-grow`, `good`.
 
-Settings: `cold_limit`, `hot_limit`, `dry_limit`, `dry_time` and `light` (percent; 0 leaves only red and amber, dimly).
+Settings: `cold_limit`, `hot_limit`, `dry_limit`, `dry_time` and `light` (percent, in steps of 10; 0 leaves only red and amber, dimly).
 
 `inject` raises faults of its own, `"fake":true`, which show but queue nothing.

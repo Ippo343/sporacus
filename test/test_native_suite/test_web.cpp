@@ -659,3 +659,13 @@ TEST(test_web_on_the_fast_clock_reads_but_changes_nothing)
     TEST_ASSERT_TRUE(web.ok(R"({"cmd":"restart","confirm":true})"));
     TEST_ASSERT_TRUE(web.restart);
 }
+
+TEST(a_banner_that_is_only_clearing_is_marked)
+{
+    auto web = std::make_unique<Web>();
+    web->board.control.alerts.restore(1U << static_cast<uint8_t>(Fault::SensorFailed));
+    web->step(2);
+    const std::string state = web->state();
+    TEST_ASSERT_TRUE(has(state, "\"title\":\"Sensor had failed\""));
+    TEST_ASSERT_TRUE(has(state, "\"clearing\":true"));
+}

@@ -97,7 +97,7 @@ void show(const AlertText::Facts& facts, Fault fault, Reply& reply)
         char text[AlertText::kBannerSize];
         Explain::Text out(text);
         AlertText::banner(facts, fault, out);
-        reply.add(",\"title\":\"%s\",\"text\":\"%s\"", AlertText::title(fault), text);
+        reply.add(",\"title\":\"%s\",\"text\":\"%s\"", AlertText::title(facts.alerts, fault), text);
     }
     AlertMessage m;
     for (uint32_t i = 1; i < Alerts::kOwedSlots; ++i)

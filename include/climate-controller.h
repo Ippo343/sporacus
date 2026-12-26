@@ -192,7 +192,10 @@ class ClimateController
         const uint16_t below = ok && in.reading.humidityTenths < s.target
                                    ? static_cast<uint16_t>(s.target - in.reading.humidityTenths)
                                    : 0;
-        if (ok) d.band = bandOf(below, s);
+        // The bands as distances below the target.
+        const int32_t dryOffset = s.target - s.dryBelow;
+        const int32_t veryDryOffset = s.target - s.veryDryBelow;
+        if (ok) d.band = bandOf(below, dryOffset, veryDryOffset);
         // The ceiling binds hand-set values too, the floor only what was learned.
         const uint32_t mostMs = s.fallbackPulse * 1000U * Climate::kFallbackShare;
         const uint32_t leastMs = s.fallbackPulse * 1000U * Climate::kFallbackLeastShare;
@@ -268,8 +271,7 @@ class ClimateController
         }
 
         // Kept through a dropout.
-        if (!s.cooling || gone || waiting ||
-            (ok && in.reading.temperatureTenths <= s.coolingTemp - s.coolingHysteresis))
+        if (!s.cooling || gone || waiting || (ok && in.reading.temperatureTenths <= s.coolingStop))
             mCooling = false;
         else if (ok && in.reading.temperatureTenths > s.coolingTemp)
             mCooling = true;
@@ -281,7 +283,7 @@ class ClimateController
         const bool readingFresh = sinceMist >= settleMs && in.readingAgeMs <= sinceMist - settleMs;
 
         if (ok && (mStreakPulses > 0 || mSuspected || mPulse != PulseKind::None) &&
-            (below <= s.dryOffset || in.reading.humidityTenths >= mBaselineTenths + s.tankRise))
+            (below <= dryOffset || in.reading.humidityTenths >= mBaselineTenths + s.tankRise))
             clearTank();
         if (ok && !mSuspected && mPulse == PulseKind::None && readingFresh &&
             (mStreakPulses >= s.tankPulses || mStreakMs >= s.tankMisting * 1000U))
@@ -299,7 +301,7 @@ class ClimateController
         {
             if (!fansFree || mRunMs >= runMs)
                 mFreshRunning = false;
-            else if (below > s.emergencyOffset && !overdue)
+            else if (below > veryDryOffset && !overdue)
             {
                 mFreshRunning = false;
                 mSinceFreshMs = 0;
@@ -320,7 +322,7 @@ class ClimateController
         {
             const bool forced = overdue && mSincePulseMs >= settleMs;
             const bool timed = gone && due && !overdue;
-            const bool normal = ok && due && airFresh && !foreign && below <= s.dryOffset &&
+            const bool normal = ok && due && airFresh && !foreign && below <= dryOffset &&
                                 (mPulseSinceDue || !pulseDue);
             if (forced || timed || normal)
             {
@@ -331,17 +333,17 @@ class ClimateController
         }
 
         const bool freshFirst =
-            fansFree && (overdue || (due && mPulseSinceDue && ok && below <= s.dryOffset));
+            fansFree && (overdue || (due && mPulseSinceDue && ok && below <= dryOffset));
         if (mPulse == PulseKind::None && !mFreshRunning && in.mister.mode == Override::Auto &&
             !freshFirst && mSincePulseMs >= settleMs)
         {
             if (pulseDue && readingFresh)
             {
-                const int32_t seconds = below > s.emergencyOffset ? s.emergencyPulse
-                                        : below > s.dryOffset     ? s.dryPulse
-                                                                  : s.topUpPulse;
+                const int32_t seconds = below > veryDryOffset ? s.emergencyPulse
+                                        : below > dryOffset   ? s.dryPulse
+                                                              : s.topUpPulse;
                 startPulse(mSuspected ? PulseKind::Test : PulseKind::Control, seconds);
-                mCounts = !mSuspected && below > s.dryOffset;
+                mCounts = !mSuspected && below > dryOffset;
                 if (mSuspected || (mCounts && mStreakPulses == 0))
                     mBaselineTenths = in.reading.humidityTenths;
                 if (due) mPulseSinceDue = true;
@@ -408,7 +410,7 @@ class ClimateController
                 d.freshHold = FreshHold::Dropout;
             else if (mSincePulseMs < settleMs)
                 d.freshHold = FreshHold::Settling;
-            else if (below > s.dryOffset)
+            else if (below > dryOffset)
                 d.freshHold = FreshHold::Humidity;
             else if (mSinceRecoveryMs < settleMs)
                 d.freshHold = FreshHold::Settling;
@@ -470,11 +472,11 @@ class ClimateController
         timer = delta > UINT32_MAX - timer ? UINT32_MAX : timer + delta;
     }
 
-    static Band bandOf(uint16_t below, const ClimateSettings& s)
+    static Band bandOf(uint16_t below, int32_t dryOffset, int32_t veryDryOffset)
     {
         if (below == 0) return Band::Fine;
-        if (below <= s.dryOffset) return Band::TopUp;
-        return below <= s.emergencyOffset ? Band::Dry : Band::Emergency;
+        if (below <= dryOffset) return Band::TopUp;
+        return below <= veryDryOffset ? Band::Dry : Band::Emergency;
     }
 
     static void applyOverrides(const ClimateInput& in, ClimateDecision& d)

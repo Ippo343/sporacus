@@ -1,7 +1,7 @@
 # Sporacus: plan
 
-Status 2026-12-26: all the software is written and merged, and nothing has run on real hardware yet. Left: the bench test and the dry run
-(section 8, steps 4 and 5) and the questions to the user in section 9. Items marked **(proposed)** have not been agreed yet; everything else has.
+Status 2026-12-26: the software is complete, and nothing has run on real hardware yet. Hardware tests start in a couple of days: the bench test
+and the dry run (section 8, steps 4 and 5). Also left: the questions to the user in section 9. Items marked **(proposed)** have not been agreed yet; everything else has.
 
 ## 1. Scope
 
@@ -28,8 +28,7 @@ One relay, several reasons to run. In priority order:
 
 1. **Safety limits**
 2. **Manual override**: on or off for a chosen time, then back to automatic.
-3. **Emergency cooling**: a last resort, because it dries the box out. Vent above 35 °C (configurable), stop once it is
-   1 °C below. The heating mat's own controller handles normal temperature.
+3. **Emergency cooling**: a last resort, because it dries the box out. Vent above 35 °C, stop at 34 °C (both configurable). The heating mat's own controller handles normal temperature.
 4. **Mist spread**: a burst of a few seconds, a set delay after each mist pulse. 0 disables it.
 5. **Fresh air**: starting at 1 min every 30 min, run length adjustable in 10 s steps from 10 s to 5 min, but **humidity comes first** (see Mister). With
    a failed sensor it simply follows the timer. Needs no clock.
@@ -42,12 +41,14 @@ The UI always shows the current reason, see "Explaining itself".
 - **The drier the box, the longer the pulse.** The wait is always 3 min: the DHT11 needs 6 to 30 s in moving air to
   show two thirds of a change, and longer in still air.
 
+  The two lower band limits are absolute humidity settings (85 % and 75 %), kept below the target.
+
   | Reading, with a 90 % target | Band | Mist | Then wait |
   |---|---|---|---|
   | 90 % or more | Fine | - | - |
-  | 85 to 90 % (up to 5 below) | Top-up | 10 s | 3 min |
-  | 75 to 85 % (5 to 15 below) | Dry | 20 s | 3 min |
-  | under 75 % (more than 15 below) | Emergency | 60 s | 3 min |
+  | 85 to 90 % | Top-up | 10 s | 3 min |
+  | 75 to 85 % | Dry | 20 s | 3 min |
+  | under 75 % | Emergency | 60 s | 3 min |
 
 - **Humidity comes far before fresh air.**
   - Fresh air only runs at 85 % or more. Below that it is put off until humidity has recovered.
@@ -168,6 +169,8 @@ So nobody has to remember the rules, and friends can look them up instead of ask
 
 - Telegram: one message at the start, a **reminder every hour** while it lasts, one when it clears, with sound at any hour.
   One chat, which can be a group.
+- A fault whose condition is over stays on until its clearing time is up. Meanwhile the banner says what was ("Was too hot") and, where it can
+  be told, how long is left, and looks calmer. The hourly reminder is held back.
 - Only during a grow. Without one, the app still shows a failed sensor.
 - **Commands from Telegram**, wanted by the user 2026-12-26. Built after the alerts, as a task of its own:
   - `/status` answers with the live status text and readings.
@@ -444,7 +447,9 @@ Agreed for those rounds (the user, 2026-12-26):
 
 The web app loads as Andromeda's does: one gzipped page with everything inlined, revalidated by `ETag`, so that a repeat load is one empty 304.
 
-The user tried the web app on the simulated box on 2026-12-26 and approved its look ("nearly perfect already"). Small feedback will follow from use.
+The user tried the web app on the simulated box on 2026-12-26 and approved its look ("nearly perfect already"). The feedback from that (absolute
+humidity and cooling thresholds, clearer settings, one chart, outlines and event colours, banners that say when a fault is only clearing) is
+**done 2026-12-26**, and the user approved the new look.
 
 The status light's look is agreed (see section 2). Colours and brightness on the real LED are checked on the bench.
 
@@ -469,7 +474,9 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
 - **After a restart with a suspected empty tank**, the hourly test pulse runs at once.
 - **Alerts wait a little before starting and ending:** temperature must be out of range for 5 min to raise one and back for 10 min to clear it, so a
   reading that wobbles around a limit doesn't send a stream of messages.
-- **Status light brightness:** 30 % by default. Switched off, faults still show at 10 %.
+- **A fault that is only clearing** says so in the banner and gets no reminder. The empty tank gives no time, since it depends on the humidity
+  staying up.
+- **Status LED brightness:** 30 % by default, in steps of 10 %. Switched off, faults still show at 10 %.
 - **A Telegram message may arrive twice, but is not dropped** when the connection breaks halfway through sending.
 - **The connecting code** has 6 digits, lasts 10 min and allows 5 wrong tries.
 - **A Telegram command never runs twice.** If the power fails at the wrong moment it is lost instead, without an answer.
@@ -508,6 +515,8 @@ From simulated weeks with guessed box and sensor constants. Nothing was changed.
   average humidity fell from 83 % to 81 or 68 %. At 1 % there were none. An empty tank is found equally fast (20 to 30 min) at any value. The price of 1 %: noise
   keeps clearing the suspicion, so the mister runs dry for about 6,500 s in the 24 h after the tank empties, against about 1,550 s at 3 %. **For the user:**
   once the real mister's strength is known, 3 % is probably better if it is a strong one.
+  **The user set 5 % on 2026-12-26**, to be checked on the bench with the real mister. In the
+  simulator 5 % gives the weak mister in a dry room the same false "tank empty" as 2 or 3 %.
 - **In a room already at 85 % an empty tank is never noticed**, since pulses at 85 % or more don't count. **For the user:** reported only.
 - **A long `rest` setting can delay forced fresh air** by up to that rest. **For the user:** reported only.
 - **Fresh air can start while the mister is switched on by hand.** Kept as it is: whoever switches it on is looking at the box.

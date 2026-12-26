@@ -105,6 +105,57 @@ const Lib = (() => {
         return Math.round(Math.min(def.max, Math.max(def.min, next)) * 10) / 10;
     }
 
+    const GROUPS = { tank: 'Water tank', sensor: 'Without a sensor', alerts: 'Alert when', light: 'Status LED' };
+    const groupName = g => GROUPS[g] || capital(g.replace(/-/g, ' '));
+    // A setting's name where its heading is missing: the event log and the reports.
+    const settingName = def => def.group ? groupName(def.group) + ', ' + def.meaning : capital(def.meaning);
+
+    // A threshold and what it sets off stay together, under labels that read as one.
+    const PAIRS = [
+        ['Slightly dry', 'target', 'Below target', 'topup_pulse', 'mist for'],
+        ['Dry', 'dry_below', 'Below', 'dry_pulse', 'mist for'],
+        ['Very dry', 'very_dry_below', 'Below', 'emergency_pulse', 'mist for'],
+        ['Too dry', 'dry_limit', 'Drier than', 'dry_time', 'for at least']
+    ];
+    // One heading's settings as blocks of {title, boxed, rows: [{def, label}]}.
+    function settingBlocks(defs) {
+        const left = new Map(defs.map(d => [d.name, d]));
+        const out = [];
+        for (const [title, a, aLabel, b, bLabel] of PAIRS) {
+            if (!left.has(a) || !left.has(b)) continue;
+            out.push({ title, boxed: true, rows: [{ def: left.get(a), label: aLabel }, { def: left.get(b), label: bLabel }] });
+            left.delete(a);
+            left.delete(b);
+        }
+        if (left.size) out.push({
+            title: out.length && defs[0].group === 'humidity' ? 'After each mist' : '', boxed: false,
+            rows: [...left.values()].map(def => ({ def, label: capital(def.meaning) }))
+        });
+        return out;
+    }
+
+    // A reading card's outline: 'bad' outside the alert limits, 'warn' near them, '' says nothing.
+    function humidityTone(sensor, defs, grow) {
+        if (!grow || sensor.state !== 'ok' || !defs.dry_limit || !defs.dry_below) return '';
+        if (sensor.range === 'above') return 'ok';
+        const h = sensor.humidity;
+        return sensor.range === 'below' || h < defs.dry_limit.value ? 'bad' : h < defs.dry_below.value ? 'warn' : 'ok';
+    }
+    function temperatureTone(sensor, defs, grow) {
+        if (!grow || sensor.state !== 'ok' || !defs.cold_limit || !defs.hot_limit) return '';
+        const t = sensor.temperature_c, cold = defs.cold_limit.value, hot = defs.hot_limit.value;
+        return t < cold || t > hot ? 'bad' : t <= cold + 1 || t >= hot - 1 ? 'warn' : 'ok';
+    }
+    // The same in words: colour is never the only sign. The limits themselves are fine.
+    function temperatureWords(sensor, defs, grow) {
+        const t = sensor.temperature_c;
+        const cold = defs.cold_limit && defs.cold_limit.value, hot = defs.hot_limit && defs.hot_limit.value;
+        if (t > hot) return 'Too hot';
+        if (t < cold) return 'Too cold';
+        if (temperatureTone(sensor, defs, grow) === 'warn') return hot - t <= t - cold ? 'Nearly too hot' : 'Nearly too cold';
+        return grow ? 'Normal' : '';
+    }
+
     const FAULTS = {
         sensor: 'Sensor failed', tank: 'Water tank probably empty', cold: 'Too cold', hot: 'Too hot',
         dry: 'Too dry', crashes: 'Repeated crashes', storage: 'Saved data damaged'
@@ -130,6 +181,21 @@ const Lib = (() => {
     // The fan burst follows every mist and would drown the list; the CSV has it.
     const listed = e => !(e.kind === 'fan-run' && e.reason === 'spread');
 
+    // How an event is marked: its icon (ui.js) and a tone, '' for routine ones.
+    const MILD = ['cold', 'hot', 'dry'];
+    const ICON_OF = {
+        pulse: 'mist', 'fan-run': 'fan', override: 'hand', 'override-end': 'hand', fault: 'warn', 'fault-end': 'check',
+        setting: 'settings', harvest: 'grow', outage: 'bolt', boot: 'power', clock: 'clock', refilled: 'status',
+        'grow-start': 'grow', 'grow-finish': 'grow', note: 'note'
+    };
+    const BY_PERSON = ['override', 'override-end', 'setting', 'harvest', 'refilled', 'grow-start', 'grow-finish', 'note'];
+    function eventLook(e) {
+        const tone = e.kind === 'fault' ? (MILD.includes(e.fault) ? 'warn' : 'bad')
+            : e.kind === 'outage' ? 'warn' : e.kind === 'fault-end' ? 'ok'
+                : BY_PERSON.includes(e.kind) || e.reason === 'console' ? 'user' : '';
+        return { icon: ICON_OF[e.kind] || 'status', tone };
+    }
+
     // `defs`: the settings table by name, once it is there.
     function eventText(e, defs = {}) {
         const out = e.output === 'mister' ? 'Mister' : 'Fans';
@@ -148,7 +214,7 @@ const Lib = (() => {
             case 'fault': text = faultName(e.fault); break;
             case 'fault-end': text = faultName(e.fault) + ': cleared'; break;
             case 'setting':
-                text = capital(defs[e.name] ? defs[e.name].meaning : e.name.replace(/_/g, ' ')) + ': changed from ' +
+                text = (defs[e.name] ? settingName(defs[e.name]) : capital(e.name.replace(/_/g, ' '))) + ': changed from ' +
                     settingText(e.name, e.before) + ' to ' + settingText(e.name, e.after) +
                     (e.by === 'telegram' ? ' by ' + (e.who || 'Telegram') : e.by === 'console' ? ' over USB' : '');
                 break;
@@ -342,7 +408,8 @@ const Lib = (() => {
     return {
         MONTHS, parts, clock, day, longDay, dateTime, dateSpan, when, inputDate, dateFromInput,
         duration, ago, hours, grams, number, capital, flushName, signal, bytes, oneLine, setting, stepped,
-        faultName, FAULTS, chartAges, listed, eventText, placePoints, scale, path, humidityAxis, temperatureAxis,
+        faultName, FAULTS, groupName, settingName, settingBlocks,
+        humidityTone, temperatureTone, temperatureWords, chartAges, listed, eventLook, eventText, placePoints, scale, path, humidityAxis, temperatureAxis,
         nearest, backoff, pages, Client
     };
 })();

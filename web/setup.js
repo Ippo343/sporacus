@@ -4,7 +4,6 @@
     const { h, fill, text, icon } = UI;
     const app = App;
     const RESET_TEXT = 'Factory reset puts the settings back to their defaults. Your grow, diary, past reports, WiFi networks and Telegram stay.';
-    const nice = name => Lib.capital(name.replace(/[-_]/g, ' '));
     const kv = (key, value) => h('div', { class: 'kv' }, h('div', { class: 'muted' }, key), h('div', { class: 'strong end' }, value));
     const nav = (href, name, iconName) => UI.link(href, [icon(iconName), h('span', { class: 'grow1' }, name), icon('go', 18)], { class: 'btn navrow' });
 
@@ -69,15 +68,16 @@
                 error.textContent = '';
                 try { await app.send('alert_test', fields()); if (close) done(); } catch (e) { error.textContent = e.message; }
             };
-            return h('div', { class: 'stack' }, UI.muted('Raises a pretend fault for 1 minute: banner, light and Telegram.'), select.node, error,
+            return h('div', { class: 'stack' }, UI.muted('Raises a pretend fault for 1 minute: banner, status LED and Telegram.'), select.node, error,
                 UI.action('Start the test', run(() => ({ fault: select.input.value, seconds: 60 }), true), { class: 'green' }),
                 UI.action('Stop a running test', run(() => ({ off: true }), true)), UI.button('Close', done));
         });
     }
 
     // One row of the settings table.
-    function settingRow(def) {
-        const label = Lib.capital(def.meaning);
+    function settingRow(def, shown) {
+        // Spoken and in the dialog, where nothing around says which it is.
+        const label = Lib.settingName(def);
         const sub = h('div', { class: 'small' }), error = UI.errorLine();
         let current = def, pending = null, timer;
         const value = () => pending === null ? current.value : pending;
@@ -130,7 +130,7 @@
         draw();
         return {
             name: def.name,
-            el: h('div', { class: 'row setting' }, h('div', { class: 'grow1' }, h('div', null, label), sub, error), control),
+            el: h('div', { class: 'row setting' }, h('div', { class: 'grow1' }, h('div', null, shown), sub, error), control),
             set(next) { current = next; if (pending === null) draw(); }
         };
     }
@@ -145,14 +145,18 @@
             const next = list.map(d => d.name).join();
             if (next === signature) { list.forEach((d, i) => rows[i].set(d)); return; }
             signature = next;
-            rows = list.map(settingRow);
+            const byName = {};
             const groups = [...new Set(list.map(d => d.group))];
             fill(box, groups.map((group, i) => {
-                const inside = h('div', null, rows.filter((r, j) => list[j].group === group).map(r => r.el));
+                const inside = h('div', { class: 'stack' }, Lib.settingBlocks(list.filter(d => d.group === group)).map(block =>
+                    h('div', { class: block.boxed ? 'pair' : null }, block.title ? h('h3', null, block.title) : null,
+                        block.rows.map(r => (byName[r.def.name] = settingRow(r.def, r.label)).el))));
+                const name = Lib.groupName(group);
                 // The first three are the everyday ones; the rest start folded.
-                return i < 3 ? UI.card(null, UI.heading(nice(group)), inside)
-                    : h('details', { class: 'card' }, h('summary', null, nice(group)), inside);
+                return i < 3 ? UI.card(null, UI.heading(name), inside)
+                    : h('details', { class: 'card' }, h('summary', null, name), inside);
             }));
+            rows = list.map(d => byName[d.name]);
         }
         if (app.connected) app.loadSettings();
         return {

@@ -54,9 +54,9 @@ test('steps stay within the limits and on the grid', () => {
 test('events in words', () => {
     assert.equal(Lib.eventText({ kind: 'pulse', reason: 'pulse', seconds: 10 }), 'Mist pulse, 10 sec');
     assert.equal(Lib.eventText({ kind: 'fault-end', fault: 'tank', fake: true }), 'Water tank probably empty: cleared (test)');
-    const defs = { target: { unit: '%RH', meaning: 'target humidity' } };
+    const defs = { target: { unit: '%RH', group: 'humidity', meaning: 'target' } };
     assert.equal(Lib.eventText({ kind: 'setting', name: 'target', before: 85, after: 90, by: 'telegram', who: 'A' }, defs),
-        'Target humidity: changed from 85% to 90% by A');
+        'Humidity, target: changed from 85% to 90% by A');
     assert.equal(Lib.eventText({ kind: 'outage', seconds: 0 }), 'Power was out, length unknown');
 });
 
@@ -79,6 +79,51 @@ test('chart ages all come from the box now', () => {
 test('a clock set since the chart loaded leaves no ages', () => {
     const say = Lib.chartAges({ start: 100, end: 3700, clock: false, dated: false }, 1798269833, true, '');
     assert.deepEqual([say.from, say.to, say.latest, say.point({ x: 200 })], ['', '', 'Latest', 'Time unknown']);
+});
+
+test('settings: a threshold stays with what it sets off', () => {
+    const def = (name, group = 'humidity') => ({ name, group, meaning: name });
+    const names = list => Lib.settingBlocks(list).map(b => [b.title, b.rows.map(r => r.def.name)]);
+    assert.deepEqual(names(['target', 'dry_below', 'very_dry_below', 'topup_pulse', 'dry_pulse', 'emergency_pulse', 'settle'].map(n => def(n))), [
+        ['Slightly dry', ['target', 'topup_pulse']], ['Dry', ['dry_below', 'dry_pulse']],
+        ['Very dry', ['very_dry_below', 'emergency_pulse']], ['After each mist', ['settle']]]);
+    assert.deepEqual(names(['cold_limit', 'dry_limit', 'dry_time'].map(n => def(n, 'alerts'))),
+        [['Too dry', ['dry_limit', 'dry_time']], ['', ['cold_limit']]]);
+    assert.equal(Lib.settingName(def('mist time', 'sensor')), 'Without a sensor, mist time');
+    assert.equal(Lib.groupName('fresh-air'), 'Fresh air');
+    assert.equal(Lib.groupName('light'), 'Status LED');
+    assert.equal(Lib.stepped({ unit: '%', step: 10, min: 0, max: 100 }, 30, 1), 40);
+});
+
+test('reading outlines: red outside the alert limits, yellow near them', () => {
+    const value = v => ({ value: v });
+    const defs = { dry_limit: value(75), dry_below: value(85), cold_limit: value(25), hot_limit: value(30) };
+    const at = (humidity, temperature_c, range = 'within') => ({ state: 'ok', humidity, temperature_c, range });
+    assert.deepEqual([74.9, 75, 84.9, 85].map(h => Lib.humidityTone(at(h, 27), defs, true)), ['bad', 'warn', 'warn', 'ok']);
+    assert.equal(Lib.humidityTone(at(90, 27, 'above'), defs, true), 'ok');
+    assert.equal(Lib.humidityTone(at(19, 27, 'below'), defs, true), 'bad');
+    assert.deepEqual([24.9, 25, 26, 26.1, 28.9, 29, 30, 30.1].map(t => Lib.temperatureTone(at(90, t), defs, true)),
+        ['bad', 'warn', 'warn', 'ok', 'ok', 'warn', 'warn', 'bad']);
+    assert.deepEqual([24, 25, 27, 30, 31].map(t => Lib.temperatureWords(at(90, t), defs, true)),
+        ['Too cold', 'Nearly too cold', 'Normal', 'Nearly too hot', 'Too hot']);
+    for (const tone of [Lib.humidityTone, Lib.temperatureTone]) {
+        assert.equal(tone(at(50, 40), defs, false), '');
+        assert.equal(tone({ state: 'failed' }, defs, true), '');
+    }
+});
+
+test('events: faults and what a person did stand out, routine ones do not', () => {
+    const tone = e => Lib.eventLook(e).tone;
+    assert.deepEqual(['tank', 'sensor', 'crashes', 'storage', 'cold', 'hot', 'dry'].map(fault => tone({ kind: 'fault', fault })),
+        ['bad', 'bad', 'bad', 'bad', 'warn', 'warn', 'warn']);
+    assert.equal(tone({ kind: 'fault-end', fault: 'tank' }), 'ok');
+    assert.equal(tone({ kind: 'outage' }), 'warn');
+    for (const kind of ['override', 'override-end', 'setting', 'harvest', 'refilled', 'grow-start', 'grow-finish', 'note'])
+        assert.equal(tone({ kind }), 'user', kind);
+    assert.equal(tone({ kind: 'pulse', reason: 'console' }), 'user');
+    for (const e of [{ kind: 'pulse', reason: 'pulse' }, { kind: 'fan-run', reason: 'fresh-air' }, { kind: 'boot' }, { kind: 'clock' }])
+        assert.equal(tone(e), '', e.kind);
+    assert.equal(Lib.eventLook({ kind: 'pulse' }).icon, 'mist');
 });
 
 test('the fan burst after mist is not listed', () => {

@@ -154,7 +154,18 @@ class Persistence
     }
 
    private:
-    static constexpr uint32_t kSettingBytes = 5;  // index in kSettings, value
+    static constexpr uint32_t kSettingBytes = 5;  // id, value
+
+    // The index in kSettings. Three rows once held distances: their thresholds are saved under
+    // other ids, and a value under the old one is converted.
+    static uint8_t storedId(uint32_t index)
+    {
+        const int32_t ClimateSettings::*field = kSettings[index].field;
+        const bool moved = field == &ClimateSettings::dryBelow ||
+                           field == &ClimateSettings::veryDryBelow ||
+                           field == &ClimateSettings::coolingStop;
+        return static_cast<uint8_t>(moved ? index | 0x80U : index);
+    }
     static_assert(kSettingsCount * kSettingBytes <= SavedRecord::kMaxPayload);
     static constexpr uint32_t kStateBytes = 41 + kGrowNameSize - 1;
 
@@ -186,7 +197,7 @@ class Persistence
     {
         for (uint32_t i = 0; i < kSettingsCount; ++i)
         {
-            to[i * kSettingBytes] = static_cast<uint8_t>(i);
+            to[i * kSettingBytes] = storedId(i);
             put32(to + i * kSettingBytes + 1,
                   static_cast<uint32_t>(control.settings.*kSettings[i].field));
         }
@@ -197,9 +208,28 @@ class Persistence
     static void decodeSettings(const uint8_t* from, uint32_t size, Control& control)
     {
         ClimateSettings settings;
+        // The distances: below the target, twice, and below cooling_temp.
+        int32_t dry = 0;
+        int32_t veryDry = 0;
+        int32_t hysteresis = 0;
         for (uint32_t at = 0; at + kSettingBytes <= size; at += kSettingBytes)
-            if (from[at] < kSettingsCount)
-                settings.*kSettings[from[at]].field = static_cast<int32_t>(get32(from + at + 1));
+        {
+            const uint32_t index = from[at] & 0x7FU;
+            if (index >= kSettingsCount) continue;
+            int32_t ClimateSettings::*field = kSettings[index].field;
+            const int32_t value = static_cast<int32_t>(get32(from + at + 1));
+            if (from[at] == storedId(index))
+                settings.*field = value;
+            else if (field == &ClimateSettings::dryBelow)
+                dry = value;
+            else if (field == &ClimateSettings::veryDryBelow)
+                veryDry = value;
+            else if (field == &ClimateSettings::coolingStop)
+                hysteresis = value;
+        }
+        if (dry > 0) settings.dryBelow = settings.target - dry;
+        if (veryDry > 0) settings.veryDryBelow = settings.target - veryDry;
+        if (hysteresis > 0) settings.coolingStop = settings.coolingTemp - hysteresis;
         control.settings = Climate::sanitized(settings, control.sensorTopTenths);
     }
 

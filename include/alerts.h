@@ -172,6 +172,30 @@ class Alerts
         return !slot.restored;
     }
 
+    // The condition of an active fault is over and only the clearing time still runs. `leftS` is
+    // what remains of it, or 0 if that cannot be told.
+    bool clearing(Fault fault, uint32_t& leftS) const
+    {
+        const uint8_t i = static_cast<uint8_t>(fault);
+        const bool real = mReal[i].active;
+        const Slot& slot = real ? mReal[i] : mFake[i];
+        leftS = 0;
+        if (!slot.active || !slot.good || (!real && testing(fault))) return false;
+        // A real one waits while its readings are injected, and the tank's time hangs on whether
+        // the humidity stays up.
+        const bool waits = real && (fault == Fault::SensorFailed ? mSensorFake
+                                    : fault <= Fault::TooDry     ? mInjected
+                                                                 : false);
+        if (fault != Fault::TankEmpty && !waits)
+            leftS = (clearMs(fault) - slot.goodMs + 999) / 1000;
+        return true;
+    }
+    // The last good reading is of now.
+    bool current(bool injected = false) const
+    {
+        return mSensor == SensorPhase::Ok && mInjected == injected;
+    }
+
     // A fault that is only a test, with messages marked as such. False: it is on for real, or
     // another test's messages are still on.
     bool startTest(Fault fault, uint32_t durationMs)
@@ -239,7 +263,9 @@ class Alerts
             // A reading that is not there, or not real, says nothing about "still".
             const bool blind = fault >= Fault::TooCold && fault <= Fault::TooDry &&
                                (mSensor != SensorPhase::Ok || mInjected) && !test;
-            return !slot.told || (slot.remind && !blind);
+            uint32_t leftS;
+            // One that is only clearing is soon fine again, or bad again.
+            return !slot.told || (slot.remind && !blind && (test || !clearing(fault, leftS)));
         }
         m.kind = slot.told ? AlertMessage::Kind::Cleared : AlertMessage::Kind::Summary;
         m.lastedS = static_cast<uint32_t>((slot.endMs - slot.startMs) / 1000);
@@ -300,6 +326,7 @@ class Alerts
         bool told = false;  // the reader believes it is on
         bool remind = false;
         bool restored = false;
+        bool good = false;  // the condition was over when last known
         uint8_t times = 0;  // raised since the reader was last told
         uint32_t badMs = 0;
         uint32_t goodMs = 0;
@@ -356,37 +383,43 @@ class Alerts
         return when(in.damaged);
     }
 
+    static uint32_t clearMs(Fault fault)
+    {
+        if (fault == Fault::TankEmpty) return kTankClearMs;
+        return fault >= Fault::CrashLoop ? kConditionClearMs : kClearMs;
+    }
+
     void step(Slot& slot, Fault fault, const AlertInput& in, const ClimateSettings& s,
               uint32_t delta)
     {
         uint32_t raiseMs = 0;
-        uint32_t clearMs = kClearMs;
         if (fault == Fault::TooCold || fault == Fault::TooHot) raiseMs = kTemperatureRaiseMs;
         if (fault == Fault::TooDry) raiseMs = s.dryTime * 1000U;
-        if (fault == Fault::TankEmpty) clearMs = kTankClearMs;
-        if (fault >= Fault::CrashLoop) clearMs = kConditionClearMs;
         switch (signOf(fault, in, s))
         {
             case Sign::Bad:
+                slot.good = false;
                 slot.goodMs = slot.humidMs = 0;
                 add(slot.badMs, delta);
                 if (!slot.active && slot.badMs >= raiseMs) raise(slot);
                 break;
             case Sign::Good:
             {
+                slot.good = true;
                 slot.badMs = 0;
                 add(slot.goodMs, delta);
                 const bool humid = fault == Fault::TankEmpty && in.sensor == SensorPhase::Ok &&
-                                   in.humidityTenths >= s.target - s.dryOffset;
+                                   in.humidityTenths >= s.dryBelow;
                 if (humid)
                     add(slot.humidMs, delta);
                 else
                     slot.humidMs = 0;
-                if (slot.active && (slot.goodMs >= clearMs || slot.humidMs >= kClearMs))
+                if (slot.active && (slot.goodMs >= clearMs(fault) || slot.humidMs >= kClearMs))
                     clear(slot);
                 break;
             }
             case Sign::Unknown:
+                slot.good = false;
                 slot.badMs = slot.goodMs = 0;
                 break;
             case Sign::Unsure:

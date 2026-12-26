@@ -162,7 +162,7 @@
         }
 
         // Events
-        const filterButtons = ['All', 'Faults', 'Yours'].map((label, i) => UI.button(label, () => { filter = i; loadEvents(); }, { class: 'tight' }));
+        const filterButtons = ['All', 'Faults', 'Overrides'].map((label, i) => UI.button(label, () => { filter = i; loadEvents(); }, { class: 'tight' }));
         const rows = h('div', { class: 'rows' }), empty = h('div', { class: 'muted' });
         const older = UI.action('Show older events', () => loadEvents(true));
         let events = [], before = null, eventRun = 0, boot = 0;
@@ -202,7 +202,9 @@
                     const start = events.slice(i + 1).find(o => o.kind === 'fault' && o.fault === e.fault && o.boot === e.boot);
                     if (start) extra = ' after ' + Lib.duration(e.up - start.up);
                 }
-                return h('div', { class: 'event' }, h('div', { class: 'muted' }, time(e)), h('div', null, Lib.eventText(e, app.defs) + extra));
+                const look = Lib.eventLook(e);
+                return h('div', { class: 'event marked ' + look.tone }, h('div', { class: 'muted' }, time(e)), UI.icon(look.icon, 16),
+                    h('div', null, Lib.eventText(e, app.defs) + extra));
             }));
             empty.textContent = events.length ? '' : before ? 'Nothing to list this far back.' : 'Nothing yet.';
             older.hidden = !before;

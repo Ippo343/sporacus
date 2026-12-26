@@ -290,9 +290,9 @@ inline const char* groupAt(uint32_t setting)
         case 21:
             return "Mister safety and manual use";
         case 24:
-            return "Alerts";
+            return "Alert when";
         case 28:
-            return "Light";
+            return "Status LED";
     }
     return nullptr;
 }
@@ -376,7 +376,7 @@ inline void status(const Control& control, int32_t clockS, Text& out, bool brief
     {
         const Fault fault = static_cast<Fault>(i);
         if (!control.alerts.active(fault)) continue;
-        out.add("%s%s%s", separator, AlertText::title(fault),
+        out.add("%s%s%s", separator, AlertText::title(control.alerts, fault),
                 control.alerts.fake(fault) ? " (test)" : "");
         separator = ", ";
     }

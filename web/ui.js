@@ -33,7 +33,11 @@ const UI = (() => {
         warn: ['M12 4l9 16H3z', 'M12 10v5M12 17.5v.5'],
         back: ['M15 5l-7 7 7 7'], go: ['M9 5l7 7-7 7'],
         wifi: ['M3 9c5-5 13-5 18 0M6 13c3.5-3.3 8.5-3.3 12 0M9.5 16.5c1.5-1.3 3.5-1.3 5 0'],
-        down: ['M12 4v11M7 11l5 5 5-5M4 20h16']
+        down: ['M12 4v11M7 11l5 5 5-5M4 20h16'],
+        hand: ['M8 13V6a1.5 1.5 0 0 1 3 0v5-6a1.5 1.5 0 0 1 3 0v6-4a1.5 1.5 0 0 1 3 0v8c0 3.5-2 6-5.5 6S7 19 5 14c-.5-1.500 1.5-2 3 1'],
+        check: ['M4 13l5 5L20 7'], bolt: ['M13 3L5 14h6l-1 7 8-11h-6z'],
+        power: ['M12 3v8M7 6.500a8 8 0 1 0 10 0'], clock: [[12, 12, 9], 'M12 7v5l3 2'],
+        note: ['M6 3h9l4 4v14H6zM9 11h6M9 15h6']
     };
     function icon(name, size = 22, color = 'currentColor') {
         return s('svg', { 'aria-hidden': 'true', width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: color, 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', class: 'icon' },

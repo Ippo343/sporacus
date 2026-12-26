@@ -423,3 +423,124 @@ TEST(test_crashes_clear_and_a_grow_ending_drops_the_outage)
     rig.run(10000);
     TEST_ASSERT_EQUAL_UINT32(0, rig.owed());
 }
+
+namespace
+{
+const char* banner(Rig& rig, Fault fault)
+{
+    static char buffer[AlertText::kBannerSize];
+    Explain::Text out(buffer);
+    AlertText::banner({rig.alerts, rig.settings}, fault, out);
+    TEST_ASSERT_FALSE(out.truncated());
+    return buffer;
+}
+}  // namespace
+
+TEST(test_a_fault_that_is_only_clearing_says_so_until_its_condition_returns)
+{
+    Rig rig;
+    rig.in.temperatureTenths = 320;
+    rig.run(5 * kMinute);
+    rig.deliver(Kind::Start);
+    rig.in.temperatureTenths = 270;
+    rig.run(2 * kMinute + 10000);
+    TEST_ASSERT_EQUAL_STRING("Was too hot", AlertText::title(rig.alerts, Fault::TooHot));
+    TEST_ASSERT_EQUAL_STRING(
+        "Now 27 \xC2\xB0"
+        "C, back within the limit. This clears in 8 min.",
+        banner(rig, Fault::TooHot));
+    rig.in.temperatureTenths = 320;
+    rig.run(10000);
+    TEST_ASSERT_EQUAL_STRING("Too hot", AlertText::title(rig.alerts, Fault::TooHot));
+    TEST_ASSERT_NOT_NULL(std::strstr(banner(rig, Fault::TooHot), "It is 32 "));
+}
+
+TEST(test_each_fault_clearing_in_words)
+{
+    const struct
+    {
+        Fault fault;
+        const char* title;
+        const char* text;
+    } cases[] = {
+        {Fault::SensorFailed, "Sensor had failed",
+         "The sensor is answering again. This clears in 10 min."},
+        {Fault::TankEmpty, "Water tank looked empty",
+         "It no longer looks empty. This clears when the humidity holds near the target, or after "
+         "6 h without trouble."},
+        {Fault::TooCold, "Was too cold",
+         "Now 27 \xC2\xB0"
+         "C, back within the limit. This clears in 10 min."},
+        {Fault::TooDry, "Was too dry", "Now 90%, back within the limit. This clears in 10 min."},
+        {Fault::CrashLoop, "Had repeated crashes", "No crash lately. This clears in 1 min."},
+        {Fault::StorageDamaged, "Saved data was damaged",
+         "It has been set again. This clears in 1 min."},
+    };
+    for (const auto& c : cases)
+    {
+        Rig rig;
+        rig.alerts.restore(static_cast<uint8_t>(1U << static_cast<uint8_t>(c.fault)));
+        rig.run(10000);
+        TEST_ASSERT_EQUAL_STRING(c.title, AlertText::title(rig.alerts, c.fault));
+        const char* text = banner(rig, c.fault);
+        TEST_ASSERT_EQUAL_STRING(c.text, text);
+    }
+}
+
+TEST(test_a_clearing_time_that_is_not_known_is_left_out)
+{
+    Rig rig;
+    rig.in.temperatureTenths = 320;
+    rig.run(5 * kMinute);
+    rig.in.temperatureTenths = 270;
+    rig.run(kMinute);
+    rig.in.injected = true;  // the real one waits
+    rig.in.temperatureTenths = 200;
+    rig.run(10000);
+    TEST_ASSERT_EQUAL_STRING("Back within the limit.", banner(rig, Fault::TooHot));
+    rig.in.injected = false;
+    rig.in.sensor = SensorPhase::Gone;
+    rig.run(10000);
+    TEST_ASSERT_EQUAL_STRING("Too hot", AlertText::title(rig.alerts, Fault::TooHot));
+    TEST_ASSERT_EQUAL_STRING("No reading from the sensor just now.", banner(rig, Fault::TooHot));
+}
+
+TEST(test_a_reminder_waits_while_a_fault_is_only_clearing)
+{
+    Rig rig;
+    rig.in.temperatureTenths = 320;
+    rig.run(5 * kMinute);
+    rig.deliver(Kind::Start);
+    rig.run(55 * kMinute);
+    rig.in.temperatureTenths = 270;
+    TEST_ASSERT_EQUAL_UINT32(0, rig.live(6 * kMinute, Kind::Reminder));
+    rig.in.temperatureTenths = 320;
+    TEST_ASSERT_EQUAL_UINT32(1, rig.live(kMinute, Kind::Reminder));
+}
+
+TEST(test_a_start_sent_late_does_not_claim_what_is_over)
+{
+    Rig rig;
+    rig.in.temperatureTenths = 320;
+    rig.run(5 * kMinute);
+    rig.in.temperatureTenths = 270;
+    rig.run(kMinute);
+    AlertMessage m;
+    TEST_ASSERT_TRUE(rig.alerts.next(m));
+    TEST_ASSERT_NOT_NULL(std::strstr(rig.text(m), "Sporacus: Was too hot! Now 27 "));
+}
+
+TEST(test_a_sensor_dropping_out_again_is_not_said_to_be_answering)
+{
+    Rig rig;
+    rig.in.sensor = SensorPhase::Gone;
+    rig.run(10000);
+    rig.deliver(Kind::Start);
+    rig.run(55 * kMinute);
+    rig.in.sensor = SensorPhase::Ok;
+    rig.run(6 * kMinute);
+    rig.in.sensor = SensorPhase::Holding;
+    TEST_ASSERT_EQUAL_UINT32(0, rig.live(kMinute, Kind::Reminder));
+    TEST_ASSERT_EQUAL_STRING("The sensor answered again. This clears in 4 min.",
+                             banner(rig, Fault::SensorFailed));
+}

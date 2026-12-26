@@ -45,7 +45,7 @@ Sent once a second and soon after any command, unasked. `{"type":"state", ...}`:
 | `sensor` | `state` waiting/ok/failed, `humidity`, `temperature_c`, `range` below/within/above (or null), `trusted_min`, `trusted_max`, `fake` |
 | `fans`, `mister` | `on` (the relay), `guard`, `reason`, `override`: null or `{on, left_s}` |
 | `status` | `say`, `why`, `next`, `fans`, `mister` (texts), `band`, `check_in_s`, `fresh_in_s`, `pulse_left_s`, `tank_empty` |
-| `banners[]` | `fault` (sensor, tank, cold, hot, dry, crashes, storage), `title`, `text`, `fake`. `text` is left out if the state would not fit |
+| `banners[]` | `fault` (sensor, tank, cold, hot, dry, crashes, storage), `title`, `text`, `fake`, and `clearing` (true, else absent) once the condition is over and only the clearing time runs. `text` is left out if the state would not fit |
 | `grow` | `on`, `finishing` (+`stage`, `step`), `error`; if on: `name`, `day`, `day_exact`, `start`, `flush`, `grams` |
 | `reports`, `settings_rev` | number of reports; goes up when a setting changes (ask for `settings` again) |
 | `net` | `state` connected/connecting/offline, `ap`, `network`, `ip`, `rssi`, `clock` unknown/phone/ntp, `saved`, `name`, `host`, `zone` |

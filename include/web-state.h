@@ -125,7 +125,9 @@ class WebState
             if (!control.alerts.active(fault)) continue;
             reply.add("%s{\"fault\":\"%s\",\"fake\":%s", separator, AlertConsole::kFaultNames[i],
                       boolean(control.alerts.fake(fault)));
-            text(reply, "title", AlertText::title(fault));
+            text(reply, "title", AlertText::title(control.alerts, fault));
+            uint32_t leftS;
+            if (control.alerts.clearing(fault, leftS)) reply.add(",\"clearing\":true");
             if (banners)
             {
                 char body[AlertText::kBannerSize];

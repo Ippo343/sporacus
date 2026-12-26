@@ -109,10 +109,10 @@ TEST(test_history_replies_hold_the_longest_entries)
     Event e;
     e.kind = EventKind::Setting;
     s.temperatureMin = s.temperatureMax = -400;
-    e.code = 14;  // cooling_hysteresis, the longest name
+    e.code = 20;  // fallback_interval, the longest name
     e.fake = true;
     e.before = e.after = -32000;
-    TEST_ASSERT_EQUAL_STRING("cooling_hysteresis", kSettings[e.code].name);
+    TEST_ASSERT_EQUAL_STRING("fallback_interval", kSettings[e.code].name);
     rig.port.history.clockKnown(4000000000U, 1);
     for (uint32_t i = 0; i < 40; ++i)
     {

@@ -321,6 +321,8 @@ inline constexpr Scenario kScenarios[] = {
          if (sim.timeMs == 12 * kHour)
          {
              s.target = 850;
+             s.dryBelow = 800;
+             s.veryDryBelow = 700;
              s.freshRun = 120;
              s.freshInterval = 900;
          }
