@@ -67,8 +67,12 @@ The UI always shows the current reason, see "Explaining itself".
   - Hours with a manual override, a suspected empty tank or no grow don't count.
   - With less than 6 usable hours, it uses the fixed timer instead: 10 s every 20 min (configurable).
   - Never less than 10 s an hour, never more than 10 s every 5 min, so one odd day can't flood or dry the box.
+    The upper limit also applies to values set by hand.
   - The learned amount is saved every hour, so it survives a restart, and is cleared when a grow is finished.
   - Known gap: it repeats yesterday even if today is drier.
+- **Short dropouts are not a failure.** Until the sensor has been silent for the 3 min settle time, nothing new starts and
+  whatever is running finishes. Only then does the failure mode begin. A cheap sensor on a long wire will miss readings.
+  **(proposed)**
 
 ### Humidity out of sensor range
 
@@ -116,14 +120,29 @@ The box picks up the grow by itself, with nobody there and without WiFi. **(deta
 - **At start:** relays off, wait for a first good reading, then normal control. The mister rests 30 s first. Fresh air
   counts as due at once, under the usual humidity rules, because the air has been standing.
 - **Deliberately forgotten:** manual overrides and the pulse or fan run that was in progress.
-- **Never blocked by WiFi:** a router often starts slower than the box. It keeps retrying the saved network, also while
-  its own access point is up.
+- **Never blocked by WiFi:** a router often starts slower than the box. Without a connection, at start or later, it tries
+  the saved networks every minute for 10 minutes, then every 5 minutes for as long as it takes, also while its own
+  access point is up. A try can briefly drop a phone from that access point, so it waits while someone is using the
+  setup page, for at most 5 minutes. **(the wait is proposed)**
 - **Visible afterwards:** the outage is in the event list and leaves a gap in the charts. Its length comes from the last
-  record and the time once known. Telegram message if it lasted more than 2 min.
+  record and the time once known. Telegram message if it lasted more than 2 min (agreed).
 - **Finishing a grow** is resumed if the power goes halfway: report first, then clear.
+- **No WiFi, so no clock:** the board has no battery-backed clock, so after a power cut it doesn't know the time until
+  WiFi or a phone tells it. Everything must work in that state, for days if need be:
+  - Control never uses the time of day, only time since start. A clock that appears or jumps changes nothing.
+  - The time is unknown until confirmed. It is never guessed and never shown as if it were real.
+  - A phone that opens the app, also through the box's own access point, sets the clock without internet.
+  - Texts switch from "checks again at 14:25" to "checks again in 2 min".
+  - Records are kept in order by boot number and uptime, and dated later. The outage says "length unknown" until then.
+  - The grow's day count shows "day 23 or later", from the last known time plus the time since start.
+  - If the power fails again before the time is known, that stretch stays undated: it appears in order in the charts, marked
+    "time unknown", and counts in the harvest report's totals.
+  - Alerts wait for WiFi. The 2 min rule for the outage message is applied once the length is known; if it never is, the
+    message says so.
+  - A restart without losing power (crash, watchdog) should keep the clock. To check on the bench.
 - **Repeated crashes** look different from power cuts (the board knows why it restarted): 3 crashes in an hour raise a fault.
 - Known gap: while the power is out nothing works and nobody is told. That would need a battery or an outside monitor.
-- Tests: the simulator cuts the power at random moments; the board harness reboots mid-pulse and mid-write.
+- Tests: the simulator cuts the power at random moments, with the clock back at once, days later or never; the board harness reboots mid-pulse and mid-write.
 
 ### Explaining itself
 
@@ -283,8 +302,7 @@ Flashing new firmware over USB leaves the history intact as long as this layout 
 
 **Limits**
 
-- One task at a time. Two at most, and only if both are simple and touch different files; each then gets its own
-  worktree, because `/prep-pr` checks out commits while testing.
+- Two tasks at a time at most, touching different files; each gets its own worktree, because `/prep-pr` checks out commits while testing.
 - If a subagent can't start its own reviewer, the coordinator starts it and passes the findings back.
 
 **Changes to andromeda's rules**
@@ -324,13 +342,19 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 
 1. Repository, `AGENTS.md`, adapted `/prep-pr`, build and test setup. **Done 2026-12-26.**
 2. Board bring-up, in two tasks: (a) relays, output guard, sensor, **done 2026-12-26**; (b) God mode console and board test harness, **done 2026-12-26**. Pins: sensor GPIO4, fans GPIO5, mister GPIO6.
-3. In two tasks: (a) control logic; (b) simulator, learned misting, and the explanation texts.
-4. In two tasks: (a) saved settings, grow state and power-cut recovery; (b) history store.
-5. WiFi, access point, web server.
-6. Web app, from the approved mockups.
-7. Alerts and Telegram.
-8. First bench test, with fans and mister unplugged: relay signal, sensor, on-board tests, everything above. Decided
-   2026-12-26: write all the software first, debug on hardware afterwards. Until then every PR says what is untested.
-9. Run on the real box without mushrooms for a few days and tune.
+3. The rest of the software, two tasks at a time. A round starts when what it needs has been merged:
 
-The mockups can be made and approved at any point before step 6.
+   | Round | Lane A: control | Lane B: platform |
+   |---|---|---|
+   | 1 | Control logic, then its board tests (**running**) | History store: three tiers and events |
+   | 2 | Simulator and explanation texts | WiFi, access point, clock |
+   | 3 | Saved settings, grow state, power-cut recovery | Faults and Telegram alerts |
+   | 4 | Grow lifecycle: diary, harvests, reports; learned misting | Web server and its data interface |
+   | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups |
+
+   If one lane is ahead, it may start its next task early when nothing it needs is missing.
+4. First bench test, with fans and mister unplugged: relay signal, sensor, on-board tests, everything above. Decided
+   2026-12-26: write all the software first, debug on hardware afterwards. Until then every PR says what is untested.
+5. Run on the real box without mushrooms for a few days and tune.
+
+The status light needs its own look agreed before it is built; it fits in any round after 2.

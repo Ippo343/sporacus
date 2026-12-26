@@ -37,7 +37,7 @@ Otherwise search: headers `include/<topic>.h`, implementations `src/<topic>.cpp`
 | Implementer | Sonnet subagent | One task on one branch, takes it through `/prep-pr` | Merge |
 | Reviewer | A different, fresh Sonnet subagent | Reviews the branch without seeing the implementer's conversation | Edit the code |
 
-- One task at a time. Two at most, only if both are simple and touch different files, each in its own worktree.
+- Two tasks at a time at most, touching different files, each in its own worktree.
 - At most 3 review rounds, a new reviewer each. If round 3 still finds a real problem, stop: the coordinator
   splits the task smaller before retrying.
 - **The coordinator merges** after review and a green sweep, under the user's standing authorization of 2026-12-26,
