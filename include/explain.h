@@ -89,6 +89,8 @@ struct Facts
     GuardResult outputs = {false, false, GuardReason::None, GuardReason::None};  // the relays
     OutputRequest console = {false, false};  // switched on from the console
     int32_t clockS = kNoClock;               // local time of day, in seconds
+    bool tooCold = false;                    // the alerts'
+    bool tooHot = false;
 };
 
 struct Status
@@ -997,6 +999,17 @@ inline void status(const Facts& facts, Status& out)
         detail::freshStatus(facts, s, out);
     else
         detail::waitStatus(facts, s, out);
+
+    // Not while the alert only waits to clear.
+    const bool cold = facts.tooCold && d.temperatureTenths < s.coldLimit;
+    const bool hot = facts.tooHot && d.temperatureTenths > s.hotLimit;
+    if (detail::sensorOk(facts) && (cold || hot))
+    {
+        out.why.space();
+        out.why.add(cold ? "It is colder than the " : "It is warmer than the ");
+        detail::celsius(out.why, cold ? s.coldLimit : s.hotLimit);
+        out.why.add(" limit.");
+    }
 }
 
 // "How Sporacus decides", as rows and sentences the web server can send as they are.

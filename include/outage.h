@@ -63,6 +63,7 @@ class OutageWatch
         if (mDone || past == nullptr) return;
         if (!past->any) control.outage.state = OutageState::None;
         if (!past->any || (past->unixS != 0 && unixS != 0)) mDone = true;
+        if (past->any && past->unixS == 0) control.outage.undatable = true;
         if (!past->any || past->unixS == 0 || unixS == 0) return;
         const uint32_t ran = past->unixS + past->poweredS + uptimeS;
         const uint32_t off = unixS > ran ? unixS - ran : 0;

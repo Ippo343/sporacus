@@ -144,3 +144,33 @@ TEST(test_a_mist_run_is_split_when_someone_else_takes_it_over)
     TEST_ASSERT_EQUAL_UINT8(0, pulses[2].code);
     TEST_ASSERT_EQUAL_UINT32(30, pulses[0].value + pulses[1].value + pulses[2].value);
 }
+
+TEST(test_temperature_alerts_are_logged_once_each_way)
+{
+    Rig rig;
+    rig.control.grow = true;
+    rig.real.set(320, 950);
+    rig.step(3600);
+    rig.real.set(270, 950);
+    rig.step(3600);
+    const std::vector<Event> raised = rig.of(EventKind::FaultRaised);
+    const std::vector<Event> cleared = rig.of(EventKind::FaultCleared);
+    TEST_ASSERT_EQUAL_UINT32(1, raised.size());
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(Fault::TooHot), raised[0].code);
+    TEST_ASSERT_EQUAL_UINT32(1, cleared.size());
+    TEST_ASSERT_FALSE(cleared[0].fake);
+}
+
+TEST(test_a_real_fault_during_its_test_is_logged_as_real)
+{
+    Rig rig;
+    rig.control.grow = true;
+    rig.step(1);
+    rig.control.alerts.startTest(Fault::TooHot, 600000);
+    rig.real.set(320, 950);
+    rig.step(400);
+    const std::vector<Event> raised = rig.of(EventKind::FaultRaised);
+    TEST_ASSERT_EQUAL_UINT32(2, raised.size());
+    TEST_ASSERT_TRUE(raised[0].fake);
+    TEST_ASSERT_FALSE(raised[1].fake);
+}

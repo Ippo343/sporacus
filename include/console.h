@@ -422,6 +422,9 @@ inline Explain::Facts facts(const Control& control, const NetCore* net = nullptr
     f.sensor = control.trusted;
     f.outputs = control.outputs();
     f.console = {control.fans.running(), control.mister.running()};
+    const Alerts& alerts = control.alerts;
+    f.tooCold = alerts.active(Fault::TooCold) && !alerts.fake(Fault::TooCold);
+    f.tooHot = alerts.active(Fault::TooHot) && !alerts.fake(Fault::TooHot);
     return f;
 }
 

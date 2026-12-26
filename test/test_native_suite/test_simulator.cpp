@@ -194,6 +194,48 @@ TEST(test_sim_settings_apply_mid_run_and_nonsense_is_sanitised)
     TEST_ASSERT_EQUAL_UINT16(500, sim.board->control.decision().targetTenths);
 }
 
+namespace
+{
+uint32_t count(const Stats& s, Fault fault, AlertMessage::Kind kind)
+{
+    return s.messages[static_cast<uint8_t>(fault)][static_cast<uint8_t>(kind)];
+}
+}  // namespace
+
+TEST(test_sim_a_normal_week_with_a_warm_box_sends_nothing)
+{
+    Simulation sim;
+    run(sim, scenario("normal"), 7 * kDay);
+    for (uint32_t i = 0; i < kFaultCount; ++i)
+    {
+        TEST_ASSERT_EQUAL_UINT32(0, sim.stats.alertStarts[i]);
+        for (const uint32_t messages : sim.stats.messages[i]) TEST_ASSERT_EQUAL_UINT32(0, messages);
+    }
+}
+
+TEST(test_sim_an_empty_tank_is_one_alert_despite_sensor_noise)
+{
+    for (const uint32_t seed : {1U, 2U, 3U})
+    {
+        Simulation sim(seed);
+        run(sim, scenario("tank"), 3 * kDay);
+        const Stats& s = sim.stats;
+        TEST_ASSERT_EQUAL_UINT32(1, s.alertStarts[static_cast<uint8_t>(Fault::TankEmpty)]);
+        TEST_ASSERT_EQUAL_UINT32(1, count(s, Fault::TankEmpty, AlertMessage::Kind::Start));
+        TEST_ASSERT_EQUAL_UINT32(1, count(s, Fault::TankEmpty, AlertMessage::Kind::Cleared));
+    }
+}
+
+TEST(test_sim_a_dead_sensor_is_one_start_and_hourly_reminders)
+{
+    Simulation sim;
+    run(sim, scenario("sensor-dies"), 5 * kDay);
+    const Stats& s = sim.stats;
+    TEST_ASSERT_EQUAL_UINT32(1, count(s, Fault::SensorFailed, AlertMessage::Kind::Start));
+    TEST_ASSERT_EQUAL_UINT32(48, count(s, Fault::SensorFailed, AlertMessage::Kind::Reminder));
+    TEST_ASSERT_EQUAL_UINT32(1, count(s, Fault::SensorFailed, AlertMessage::Kind::Cleared));
+}
+
 // Power cuts at random moments, half of them in the middle of a write, with the clock back at once,
 // later or never. The grow and the settings are saved once and must be there every time.
 TEST(test_sim_random_power_cuts_lose_neither_the_grow_nor_the_settings)

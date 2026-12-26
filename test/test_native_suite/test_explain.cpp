@@ -566,3 +566,15 @@ TEST(test_explain_the_console_verbs_reject_what_they_do_not_know)
         assertHas(out, "{\"ok\":false");
     }
 }
+
+TEST(test_explain_mentions_a_temperature_alert)
+{
+    Facts facts;
+    facts.tooCold = true;
+    facts.decision.sensor = SensorPhase::Ok;
+    facts.decision.temperatureTenths = 230;
+    facts.settings.coldLimit = 240;
+    assertHas(explain(facts).why,
+              "It is colder than the 24 \xC2\xB0"
+              "C limit.");
+}
