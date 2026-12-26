@@ -1,0 +1,194 @@
+#include <unity.h>
+
+#include <cstring>
+
+#define TEST_SUITE_NAME "test_simulator"
+#include "../support/registry.h"
+#include "simulator.h"
+
+using namespace Sim;
+
+namespace
+{
+const Scenario& scenario(const char* name)
+{
+    for (const Scenario& s : kScenarios)
+        if (std::strcmp(s.name, name) == 0) return s;
+    TEST_FAIL_MESSAGE("no such scenario");
+    return kScenarios[0];
+}
+
+// What must hold on the relays in every scenario. The limits are PLAN.md's, not the settings'.
+void checkSafety(const Stats& s, bool forced = false)
+{
+    TEST_ASSERT_TRUE(s.longestRunMs <= 60000);
+    TEST_ASSERT_TRUE(s.shortestRestMs >= 30000);
+    if (s.closestBlindStartsMs != kNone)
+        TEST_ASSERT_TRUE(s.closestBlindStartsMs >= 30 * s.longestBlindRunMs);
+    TEST_ASSERT_TRUE(s.blindMistMs * 30 <= s.goneMs + 30 * 10000);
+    // Fresh air does start while the mister is forced on by hand.
+    if (!forced) TEST_ASSERT_TRUE(s.mistInFreshMs == 0);
+    // The forced run at 2 h, after a pulse and its wait at most.
+    TEST_ASSERT_TRUE(s.longestGapMs <= 2 * kHour + 5 * kMinute);
+}
+
+void runChecked(Simulation& sim, const char* name, uint64_t untilMs)
+{
+    run(sim, scenario(name), untilMs);
+    checkSafety(sim.stats);
+}
+
+double runsADay(const Stats& s) { return s.freshRuns * static_cast<double>(kDay) / s.growMs; }
+}  // namespace
+
+TEST(test_sim_box_stops_misting_when_the_tank_is_empty)
+{
+    BoxModel box;
+    box.tankLeftSeconds = 2;
+    for (int32_t i = 0; i < 20; ++i) box.step(0.5, false, true);
+    TEST_ASSERT_TRUE(box.tankLeftSeconds == 0);
+    TEST_ASSERT_TRUE(box.air.humidity + box.droplets < 55 + 2.1);
+}
+
+TEST(test_sim_sensor_rounds_saturates_and_fails_like_a_dht11)
+{
+    SensorElement element(1);
+    element.noiseRh = 0;
+    element.offsetRh = 2;
+    SimDht11 sensor(element);
+    element.felt = {80.4, 21};
+    for (uint32_t t = 0; t <= 2000; t += 500) sensor.update(t);
+    TEST_ASSERT_EQUAL_UINT16(820, sensor.reading().humidityTenths);
+    element.felt = {100, 21};
+    for (uint32_t t = 2500; t <= 4000; t += 500) sensor.update(t);
+    TEST_ASSERT_EQUAL_UINT16(950, sensor.reading().humidityTenths);
+    TEST_ASSERT_TRUE(sensor.reading().range == HumidityRange::Above);
+    element.dead = true;
+    for (uint32_t t = 4500; t <= 14000; t += 500) sensor.update(t);
+    TEST_ASSERT_TRUE(sensor.reading().state == SensorState::Failed);
+}
+
+TEST(test_sim_is_reproducible)
+{
+    Simulation a(7), b(7), c(8);
+    runChecked(a, "normal", 6 * kHour);
+    runChecked(b, "normal", 6 * kHour);
+    runChecked(c, "normal", 6 * kHour);
+    TEST_ASSERT_TRUE(a.stats.humiditySum == b.stats.humiditySum);
+    TEST_ASSERT_TRUE(a.stats.humiditySum != c.stats.humiditySum);
+}
+
+// Requests that never stop, unlike the controller's pulses: the guard cuts and rests them.
+TEST(test_sim_forced_misting_is_cut_and_rested_by_the_guard)
+{
+    Simulation sim;
+    run(sim, scenario("manual"), 12 * kHour);
+    TEST_ASSERT_TRUE(sim.stats.mistMs > 40 * kMinute);  // the override
+    const uint64_t before = sim.stats.mistMs;
+    run(sim, scenario("manual"), 12 * kHour + 2 * kMinute);
+    TEST_ASSERT_TRUE(sim.stats.mistMs - before >= 90000);  // the console's 120 s, one rest
+    checkSafety(sim.stats, true);
+}
+
+TEST(test_sim_normal_and_very_dry_rooms_are_kept_humid_and_aired)
+{
+    Simulation normal, dry;
+    runChecked(normal, "normal", 2 * kDay);
+    runChecked(dry, "dry", 2 * kDay);
+    for (const Stats* s : {&normal.stats, &dry.stats})
+    {
+        TEST_ASSERT_TRUE(s->averageHumidity() > 88);
+        TEST_ASSERT_TRUE(s->share(s->humidMs85) > 90);
+        TEST_ASSERT_TRUE(runsADay(*s) > 40);
+        TEST_ASSERT_TRUE(s->suspectedMs == 0 && s->goneMs == 0);
+    }
+    TEST_ASSERT_TRUE(dry.stats.mistMs > normal.stats.mistMs);
+}
+
+TEST(test_sim_hot_day_is_vented_and_still_misted)
+{
+    Simulation sim;
+    runChecked(sim, "hot", 2 * kDay);
+    TEST_ASSERT_TRUE(sim.stats.maxTemperature > 35);
+    TEST_ASSERT_TRUE(sim.stats.fanMs > 2 * 7 * kHour);  // cooling, most of both hot spells
+    TEST_ASSERT_TRUE(sim.stats.averageHumidity() > 80);
+    TEST_ASSERT_TRUE(sim.stats.suspectedMs == 0);
+}
+
+TEST(test_sim_empty_tank_is_noticed_and_the_refill_found)
+{
+    Simulation sim;
+    // With noise, one 1 % flicker clears the alarm (tank_rise is the DHT11's resolution) and the
+    // dry misting is two to three times this bound: `simulate tank` shows it.
+    sim.element.noiseRh = 0;
+    runChecked(sim, "tank", 36 * kHour);
+    TEST_ASSERT_TRUE(sim.board->control.decision().tankSuspected);
+    // What led to the alarm, then one test pulse an hour.
+    TEST_ASSERT_TRUE(sim.stats.dryMistMs < 5 * kMinute + 24 * kMinute);
+    runChecked(sim, "tank", 38 * kHour);
+    TEST_ASSERT_FALSE(sim.board->control.decision().tankSuspected);
+    TEST_ASSERT_TRUE(sim.box.air.humidity > 85);
+}
+
+TEST(test_sim_dead_sensor_gets_sparse_blind_misting_and_recovers)
+{
+    Simulation sim;
+    runChecked(sim, "sensor-dies", 3 * kDay);
+    TEST_ASSERT_TRUE(sim.stats.goneMs > 47 * kHour);
+    TEST_ASSERT_TRUE(sim.stats.blindMistMs >= 48 * 10000);  // at least 10 s an hour
+    runChecked(sim, "sensor-dies", 4 * kDay);
+    TEST_ASSERT_TRUE(sim.board->control.decision().sensor == SensorPhase::Ok);
+    TEST_ASSERT_FALSE(sim.board->control.decision().tankSuspected);
+    TEST_ASSERT_TRUE(sim.box.air.humidity > 85);
+}
+
+TEST(test_sim_short_dropouts_are_not_a_failure)
+{
+    Simulation sim;
+    runChecked(sim, "dropouts", kDay);
+    TEST_ASSERT_TRUE(sim.stats.holdingMs > kHour);
+    TEST_ASSERT_TRUE(sim.stats.goneMs == 0);
+    TEST_ASSERT_TRUE(sim.stats.averageHumidity() > 88);
+    TEST_ASSERT_TRUE(runsADay(sim.stats) > 40);
+}
+
+TEST(test_sim_millis_wrap_changes_nothing)
+{
+    Simulation plain, wrapping(1, scenario("wrap").startMs);
+    runChecked(plain, "wrap", 6 * kHour);
+    runChecked(wrapping, "wrap", 6 * kHour);
+    TEST_ASSERT_TRUE(wrapping.clockMs() < scenario("wrap").startMs);
+    TEST_ASSERT_TRUE(plain.stats.humiditySum == wrapping.stats.humiditySum);
+    TEST_ASSERT_TRUE(plain.stats.mistMs == wrapping.stats.mistMs);
+    TEST_ASSERT_TRUE(plain.stats.fanMs == wrapping.stats.fanMs);
+}
+
+TEST(test_sim_without_a_grow_nothing_runs)
+{
+    Simulation sim;
+    runChecked(sim, "no-grow", kDay);
+    TEST_ASSERT_TRUE(sim.stats.mistMs == 0 && sim.stats.fanMs == 0);
+    runChecked(sim, "no-grow", 2 * kDay);
+    TEST_ASSERT_TRUE(sim.stats.mistMs > 0 && sim.stats.freshRuns > 40);
+}
+
+TEST(test_sim_box_hovering_under_the_target_still_gets_fresh_air)
+{
+    Simulation sim;
+    runChecked(sim, "hover", kDay);
+    TEST_ASSERT_TRUE(sim.stats.share(sim.stats.humidMs90) < 5);
+    TEST_ASSERT_TRUE(sim.stats.averageHumidity() > 80);
+    TEST_ASSERT_TRUE(runsADay(sim.stats) > 35);
+    TEST_ASSERT_TRUE(sim.stats.longestGapMs < 45 * kMinute);
+}
+
+TEST(test_sim_settings_apply_mid_run_and_nonsense_is_sanitised)
+{
+    Simulation sim;
+    runChecked(sim, "settings", 12 * kHour);
+    const uint32_t before = sim.stats.freshRuns;
+    runChecked(sim, "settings", 24 * kHour);
+    TEST_ASSERT_TRUE(sim.stats.freshRuns - before > before * 3 / 2);  // twice as often
+    runChecked(sim, "settings", 2 * kDay);
+    TEST_ASSERT_EQUAL_UINT16(500, sim.board->control.decision().targetTenths);
+}
