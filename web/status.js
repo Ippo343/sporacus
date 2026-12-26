@@ -163,8 +163,8 @@
         let shown = '';
 
         function banner(b) {
-            return h('section', { class: 'alert', role: 'alert' },
-                h('div', { class: 'row-top' }, icon('warn', 26),
+            return h('section', { class: b.clearing ? 'alert clearing' : 'alert', role: b.clearing ? 'status' : 'alert' },
+                h('div', { class: 'row-top' }, icon(b.clearing ? 'check' : 'warn', 26),
                     h('div', null, h('h2', null, b.title + (b.fake ? ' (test)' : '')), b.text ? h('div', null, b.text) : null)),
                 b.fault === 'tank' && !b.fake ? UI.action('I refilled it', () => app.cmd('refilled'), { class: 'green' }) : null);
         }

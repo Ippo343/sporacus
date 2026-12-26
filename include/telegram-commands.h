@@ -376,7 +376,7 @@ inline void status(const Control& control, int32_t clockS, Text& out, bool brief
     {
         const Fault fault = static_cast<Fault>(i);
         if (!control.alerts.active(fault)) continue;
-        out.add("%s%s%s", separator, AlertText::title(fault),
+        out.add("%s%s%s", separator, AlertText::title(control.alerts, fault),
                 control.alerts.fake(fault) ? " (test)" : "");
         separator = ", ";
     }

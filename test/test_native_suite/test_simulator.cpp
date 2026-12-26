@@ -229,7 +229,8 @@ TEST(test_sim_a_dead_sensor_is_one_start_and_hourly_reminders)
     run(sim, scenario("sensor-dies"), 5 * kDay);
     const Stats& s = sim.stats;
     TEST_ASSERT_EQUAL_UINT32(1, count(s, Fault::SensorFailed, AlertMessage::Kind::Start));
-    TEST_ASSERT_EQUAL_UINT32(48, count(s, Fault::SensorFailed, AlertMessage::Kind::Reminder));
+    // The 48th falls due just after the sensor is back, and is held.
+    TEST_ASSERT_EQUAL_UINT32(47, count(s, Fault::SensorFailed, AlertMessage::Kind::Reminder));
     TEST_ASSERT_EQUAL_UINT32(1, count(s, Fault::SensorFailed, AlertMessage::Kind::Cleared));
 }
 

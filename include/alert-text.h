@@ -44,6 +44,31 @@ inline const char* title(Fault fault)
     return "Saved data damaged";
 }
 
+// As title(), but in the past once only the clearing time runs.
+inline const char* title(const Alerts& alerts, Fault fault)
+{
+    uint32_t leftS;
+    if (!alerts.clearing(fault, leftS)) return title(fault);
+    switch (fault)
+    {
+        case Fault::SensorFailed:
+            return "Sensor had failed";
+        case Fault::TankEmpty:
+            return "Water tank looked empty";
+        case Fault::TooCold:
+            return "Was too cold";
+        case Fault::TooHot:
+            return "Was too hot";
+        case Fault::TooDry:
+            return "Was too dry";
+        case Fault::CrashLoop:
+            return "Had repeated crashes";
+        case Fault::StorageDamaged:
+            break;
+    }
+    return "Saved data was damaged";
+}
+
 namespace detail
 {
 using Explain::Text;
@@ -55,12 +80,76 @@ inline void ago(Text& out, const Facts& f, uint32_t seconds)
     Explain::detail::ago(out, f.clockS, (seconds < 90000 ? seconds : 90000) * 1000);
 }
 
+// Why a fault is still on although its condition is over.
+inline void over(Text& out, const Facts& f, Fault fault, bool injected, uint32_t leftS)
+{
+    const Alerts::Reading& reading = f.alerts.reading(injected);
+    switch (fault)
+    {
+        case Fault::SensorFailed:
+            // It may have dropped out again, for less than it takes to fail.
+            out.add(f.alerts.current(injected) ? "The sensor is answering again."
+                                               : "The sensor answered again.");
+            break;
+        case Fault::TankEmpty:
+            out.add(
+                "It no longer looks empty. This clears when the humidity holds near the target, or "
+                "after 6 h without trouble.");
+            break;
+        case Fault::TooCold:
+        case Fault::TooHot:
+        case Fault::TooDry:
+            if (f.alerts.current(injected))
+            {
+                out.add("Now ");
+                if (fault == Fault::TooDry)
+                    Explain::detail::percent(out, reading.humidityTenths / 10 * 10);
+                else
+                    Explain::detail::celsius(out, reading.temperatureTenths);
+                out.add(", back");
+            }
+            else
+                out.add("Back");
+            out.add(" within the limit.");
+            break;
+        case Fault::CrashLoop:
+            out.add("No crash lately.");
+            break;
+        case Fault::StorageDamaged:
+            out.add("It has been set again.");
+            break;
+    }
+    if (leftS > 0) out.add(" This clears in %" PRIu32 " min.", (leftS + 59) / 60);
+}
+
+// The last reading, if there is one, does not show what a temperature or humidity fault says.
+inline bool within(const Facts& f, Fault fault, bool injected)
+{
+    const Alerts::Reading& reading = f.alerts.reading(injected);
+    if (!reading.any) return false;
+    if (fault == Fault::TooCold) return reading.temperatureTenths >= f.settings.coldLimit;
+    if (fault == Fault::TooHot) return reading.temperatureTenths <= f.settings.hotLimit;
+    return fault == Fault::TooDry && reading.humidityTenths >= f.settings.dryLimit;
+}
+
 // What is wrong, as a sentence or two.
-inline void problem(Text& out, const Facts& f, Fault fault, bool injected = false)
+inline void problem(Text& out, const Facts& f, Fault fault, bool injected = false,
+                    bool test = false)
 {
     using Explain::detail::celsius;
     using Explain::detail::percent;
     const Alerts::Reading& reading = f.alerts.reading(injected);
+    uint32_t leftS;
+    if (!test && f.alerts.clearing(fault, leftS))
+    {
+        over(out, f, fault, injected, leftS);
+        return;
+    }
+    if (!test && !f.alerts.current(injected) && within(f, fault, injected))
+    {
+        out.add("No reading from the sensor just now.");
+        return;
+    }
     if (fault >= Fault::TooCold && fault <= Fault::TooDry && !reading.any)
     {
         out.add("No reading yet since the restart.");
@@ -139,7 +228,7 @@ inline void banner(const Facts& f, Fault fault, Explain::Text& out)
     const bool test = fake && f.alerts.testing(fault);
     if (fake) out.add(test ? "A test, nothing is wrong." : "From injected readings, not real.");
     out.space();
-    detail::problem(out, f, fault, fake && !test);
+    detail::problem(out, f, fault, fake && !test, test);
 }
 
 inline void message(const Facts& f, const AlertMessage& m, Explain::Text& out)
@@ -168,8 +257,8 @@ inline void message(const Facts& f, const AlertMessage& m, Explain::Text& out)
     switch (m.kind)
     {
         case AlertMessage::Kind::Start:
-            out.add("%s! ", title(m.fault));
-            detail::problem(out, f, m.fault);
+            out.add("%s! ", m.test ? title(m.fault) : title(f.alerts, m.fault));
+            detail::problem(out, f, m.fault, false, m.test);
             if (m.ageS >= kLateS && !m.sinceUnknown)
             {
                 out.add(" It started ");
@@ -185,7 +274,7 @@ inline void message(const Facts& f, const AlertMessage& m, Explain::Text& out)
                 detail::minutes(out, m.ageS);
             }
             out.add(". ");
-            detail::problem(out, f, m.fault);
+            detail::problem(out, f, m.fault, false, m.test);
             return;
         case AlertMessage::Kind::Cleared:
             out.add("Fixed: %s. ", title(m.fault));
