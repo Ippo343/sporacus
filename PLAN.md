@@ -246,6 +246,9 @@ Three tiers, each fed directly from the live readings. Sizes are coarse; exact r
 - The oldest records in each tier are overwritten first. Total: 1.53 MB of the 1.88 MB data area.
 - Ring buffers written straight to the data partition, with no file system: a power cut loses at most the record being
   written, and flash wear is negligible.
+- **No long write buffer, on purpose:** wear comes from erasing, and buffering doesn't change how often a block is erased
+  (the busiest tier about once a day, roughly 270 years to 100,000 erases). It would only lose more in a power cut. At
+  most 1 min may be grouped.
 - **Time:** records made before the clock is known are stored against a boot number and uptime, then dated once the
   time arrives. If the power goes again first, they stay undated.
 
