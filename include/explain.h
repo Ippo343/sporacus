@@ -1202,12 +1202,10 @@ void rules(const Facts& f, uint32_t section, Sink&& sink)
                 duration(t, s.spread);
                 if (s.spreadDelay > 0)
                 {
-                    t.add(", ");
+                    t.add(", starting ");
                     duration(t, s.spreadDelay);
-                    t.add(" after each mist,");
                 }
-                else
-                    t.add(" after each mist,");
+                t.add(" after each mist,");
                 t.add(" to spread the fog.");
                 w.bullet();
             }

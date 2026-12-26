@@ -507,7 +507,7 @@ TEST(test_explain_the_rules_at_the_defaults)
           "75 to 85% = Dry, 20 sec\n", "Under 75% = Very dry, 60 sec\n",
           "After every mist it waits 3 min.", "If 5 mists, or 2 min of misting in total",
           "one mist every hour.", "Fresh air runs for 1 min every 30 min", "After 2 hours",
-          "For 5 sec, 5 sec after each mist",
+          "For 5 sec, starting 5 sec after each mist",
           "Above 35 \xC2\xB0"
           "C",
           "would be 10 sec every 20 min", "more than 60 sec in one go", "at least 30 sec", "1/30",
