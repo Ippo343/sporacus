@@ -309,8 +309,8 @@ TEST(test_set_changes_or_rejects_and_never_clamps)
     TEST_ASSERT_TRUE(rig.ok("override fans on 100"));
     for (const char* line :
          {"set", "set target", "set nonsense 1", "set target x", "set settle 59", "set settle 901",
-          "set fresh_run 15", "set target 90.1", "set dry_offset 15", "set fresh_max_gap 1800",
-          "set settle 100.5", "set settle -1"})
+          "set fresh_run 15", "set target 90.1", "set dry_below 90", "set very_dry_below 85",
+          "set fresh_max_gap 1800", "set settle 100.5", "set settle -1"})
     {
         const bool shortGap = std::string(line) == "set fresh_max_gap 1800";
         if (shortGap) TEST_ASSERT_TRUE(rig.ok("set fresh_interval 3600"));
@@ -318,7 +318,7 @@ TEST(test_set_changes_or_rejects_and_never_clamps)
     }
     TEST_ASSERT_EQUAL_INT32(875, rig.control.settings.target);
     TEST_ASSERT_EQUAL_INT32(180, rig.control.settings.settle);
-    TEST_ASSERT_EQUAL_INT32(50, rig.control.settings.dryOffset);
+    TEST_ASSERT_EQUAL_INT32(850, rig.control.settings.dryBelow);
     TEST_ASSERT_TRUE(rig.rejected("set defaults"));
     TEST_ASSERT_TRUE(rig.ok("set defaults yes"));
     TEST_ASSERT_EQUAL_INT32(900, rig.control.settings.target);

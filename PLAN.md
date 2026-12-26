@@ -42,12 +42,14 @@ The UI always shows the current reason, see "Explaining itself".
 - **The drier the box, the longer the pulse.** The wait is always 3 min: the DHT11 needs 6 to 30 s in moving air to
   show two thirds of a change, and longer in still air.
 
+  The two lower band limits are absolute humidity settings (85 % and 75 %), kept below the target.
+
   | Reading, with a 90 % target | Band | Mist | Then wait |
   |---|---|---|---|
   | 90 % or more | Fine | - | - |
-  | 85 to 90 % (up to 5 below) | Top-up | 10 s | 3 min |
-  | 75 to 85 % (5 to 15 below) | Dry | 20 s | 3 min |
-  | under 75 % (more than 15 below) | Emergency | 60 s | 3 min |
+  | 85 to 90 % | Top-up | 10 s | 3 min |
+  | 75 to 85 % | Dry | 20 s | 3 min |
+  | under 75 % | Emergency | 60 s | 3 min |
 
 - **Humidity comes far before fresh air.**
   - Fresh air only runs at 85 % or more. Below that it is put off until humidity has recovered.

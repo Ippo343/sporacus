@@ -10,8 +10,8 @@ struct ClimateSettings
 {
     // % RH and degrees C in tenths, times in seconds.
     int32_t target;
-    int32_t dryOffset;  // below the target: up to here a top-up
-    int32_t emergencyOffset;
+    int32_t dryBelow;  // from here up to the target a top-up
+    int32_t veryDryBelow;
     int32_t topUpPulse;
     int32_t dryPulse;
     int32_t emergencyPulse;
@@ -67,8 +67,8 @@ struct SettingDef
 // flash and the saved settings name a setting by its index.
 inline constexpr SettingDef kSettings[] = {
     {"target", SettingUnit::Humidity, &ClimateSettings::target, 900, 500, 1000, 1},
-    {"dry_offset", SettingUnit::Humidity, &ClimateSettings::dryOffset, 50, 10, 300, 1},
-    {"emergency_offset", SettingUnit::Humidity, &ClimateSettings::emergencyOffset, 150, 20, 400, 1},
+    {"dry_below", SettingUnit::Humidity, &ClimateSettings::dryBelow, 850, 200, 999, 1},
+    {"very_dry_below", SettingUnit::Humidity, &ClimateSettings::veryDryBelow, 750, 100, 998, 1},
     {"topup_pulse", SettingUnit::Seconds, &ClimateSettings::topUpPulse, 10, 1, 120, 1},
     {"dry_pulse", SettingUnit::Seconds, &ClimateSettings::dryPulse, 20, 1, 120, 1},
     {"emergency_pulse", SettingUnit::Seconds, &ClimateSettings::emergencyPulse, 60, 1, 120, 1},
@@ -107,8 +107,8 @@ constexpr uint32_t kSettingsCount = sizeof(kSettings) / sizeof(*kSettings);
 // What each means, in one line, by the same index.
 inline constexpr const char* kSettingMeanings[] = {
     "target humidity",
-    "slightly dry: up to this far below target",
-    "very dry: more than this far below target",
+    "slightly dry from here up to target",
+    "very dry below",
     "mist when slightly dry",
     "mist when dry",
     "mist when very dry",
@@ -165,7 +165,8 @@ inline int32_t clampTo(int32_t value, int32_t low, int32_t high)
 inline const char* conflict(const ClimateSettings& s, uint16_t sensorTop)
 {
     if (s.target > sensorTop) return "target is above what the sensor can confirm";
-    if (s.dryOffset >= s.emergencyOffset) return "dry_offset must be below emergency_offset";
+    if (s.dryBelow >= s.target) return "dry_below must be below target";
+    if (s.veryDryBelow >= s.dryBelow) return "very_dry_below must be below dry_below";
     if (s.freshMaxGap < s.freshInterval) return "fresh_max_gap must be at least fresh_interval";
     if (s.fallbackPulse * kFallbackShare > s.fallbackInterval)
         return "fallback_pulse may be at most 1/30 of fallback_interval";
@@ -183,7 +184,8 @@ inline ClimateSettings sanitized(ClimateSettings s, uint16_t sensorTop)
         s.*def.field = (value + def.step / 2) / def.step * def.step;
     }
     if (s.target > sensorTop) s.target = sensorTop;
-    if (s.emergencyOffset <= s.dryOffset) s.emergencyOffset = s.dryOffset + 1;
+    if (s.dryBelow >= s.target) s.dryBelow = s.target - 1;
+    if (s.veryDryBelow >= s.dryBelow) s.veryDryBelow = s.dryBelow - 1;
     if (s.freshMaxGap < s.freshInterval) s.freshMaxGap = s.freshInterval;
     if (s.hotLimit <= s.coldLimit) s.hotLimit = s.coldLimit + 1;
     if (s.fallbackPulse * kFallbackShare > s.fallbackInterval)

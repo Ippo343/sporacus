@@ -370,7 +370,7 @@ inline void freshHeld(Text& why, const Facts& f, const ClimateSettings& s)
         case FreshHold::Humidity:
             why.sentence(
                 "Fresh air is due, but it would dry the box, so it waits until humidity is ");
-            percent(why, s.target - s.dryOffset);
+            percent(why, s.dryBelow);
             why.add(".");
             return;
         case FreshHold::Pulse:
@@ -828,7 +828,7 @@ inline void fanLine(const Facts& f, const ClimateSettings& s, const Outputs& m, 
             return;
         case FreshHold::Humidity:
             out.add("On hold until humidity is ");
-            percent(out, s.target - s.dryOffset);
+            percent(out, s.dryBelow);
             return;
         case FreshHold::Pulse:
             out.add("Fresh air after this mist");
@@ -1063,21 +1063,21 @@ void bandRows(RuleWriter<Sink>& w, const ClimateSettings& s, Band now)
     w.text.add(" or more");
     w.emit(RuleKind::Band, "Fine", "No mist", now == Band::Fine);
 
-    tenths(w.text, s.target - s.dryOffset);
+    tenths(w.text, s.dryBelow);
     w.text.add(" to ");
     percent(w.text, s.target);
     seconds(a, s.topUpPulse);
     w.emit(RuleKind::Band, "Slightly dry", action, now == Band::TopUp);
 
-    tenths(w.text, s.target - s.emergencyOffset);
+    tenths(w.text, s.veryDryBelow);
     w.text.add(" to ");
-    percent(w.text, s.target - s.dryOffset);
+    percent(w.text, s.dryBelow);
     a.clear();
     seconds(a, s.dryPulse);
     w.emit(RuleKind::Band, "Dry", action, now == Band::Dry);
 
     w.text.add("Under ");
-    percent(w.text, s.target - s.emergencyOffset);
+    percent(w.text, s.veryDryBelow);
     a.clear();
     seconds(a, s.emergencyPulse);
     w.emit(RuleKind::Band, "Very dry", action, now == Band::Emergency);
@@ -1117,7 +1117,7 @@ void rules(const Facts& f, uint32_t section, Sink&& sink)
             t.add(", the water tank is probably empty. It stops and sends an alert.");
             w.bullet();
             t.add("Only mists started below ");
-            percent(t, s.target - s.dryOffset);
+            percent(t, s.dryBelow);
             t.add(" count towards that. Then it tries one mist every ");
             if (s.testInterval == 3600)
                 t.add("hour");
@@ -1134,11 +1134,11 @@ void rules(const Facts& f, uint32_t section, Sink&& sink)
             t.add(", but it dries the box, so humidity comes first:");
             w.emit(RuleKind::Text);
             t.add("Under ");
-            percent(t, s.target - s.dryOffset);
+            percent(t, s.dryBelow);
             t.add(", fresh air waits. A mist that is due goes first.");
             w.bullet();
             t.add("Under ");
-            percent(t, s.target - s.emergencyOffset);
+            percent(t, s.veryDryBelow);
             t.add(", a run stops early.");
             w.bullet();
             t.add("After ");

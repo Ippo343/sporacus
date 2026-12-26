@@ -122,8 +122,8 @@ TEST(test_climate_the_defaults)
 {
     const ClimateSettings s;
     TEST_ASSERT_EQUAL_INT32(900, s.target);
-    TEST_ASSERT_EQUAL_INT32(50, s.dryOffset);
-    TEST_ASSERT_EQUAL_INT32(150, s.emergencyOffset);
+    TEST_ASSERT_EQUAL_INT32(850, s.dryBelow);
+    TEST_ASSERT_EQUAL_INT32(750, s.veryDryBelow);
     TEST_ASSERT_EQUAL_INT32(10, s.topUpPulse);
     TEST_ASSERT_EQUAL_INT32(20, s.dryPulse);
     TEST_ASSERT_EQUAL_INT32(60, s.emergencyPulse);
@@ -179,9 +179,19 @@ TEST(test_climate_limits_between_fields)
     TEST_ASSERT_NULL(Climate::conflict(s, 950));
     TEST_ASSERT_EQUAL_INT32(900, Climate::sanitized(s, 900).target);
     s = ClimateSettings();
-    s.dryOffset = 150;
-    TEST_ASSERT_NOT_NULL(Climate::conflict(s, 900));
-    TEST_ASSERT_EQUAL_INT32(151, Climate::sanitized(s, 900).emergencyOffset);
+    s.dryBelow = 900;
+    TEST_ASSERT_EQUAL_STRING("dry_below must be below target", Climate::conflict(s, 900));
+    TEST_ASSERT_EQUAL_INT32(899, Climate::sanitized(s, 900).dryBelow);
+    s = ClimateSettings();
+    s.veryDryBelow = 850;
+    TEST_ASSERT_EQUAL_STRING("very_dry_below must be below dry_below", Climate::conflict(s, 900));
+    TEST_ASSERT_EQUAL_INT32(849, Climate::sanitized(s, 900).veryDryBelow);
+    // A sensor that confirms less pulls the target down, and the thresholds with it.
+    const ClimateSettings low = Climate::sanitized(ClimateSettings(), 700);
+    TEST_ASSERT_EQUAL_INT32(700, low.target);
+    TEST_ASSERT_EQUAL_INT32(699, low.dryBelow);
+    TEST_ASSERT_EQUAL_INT32(698, low.veryDryBelow);
+    TEST_ASSERT_NULL(Climate::conflict(low, 700));
     s = ClimateSettings();
     s.freshInterval = 7200;
     s.freshMaxGap = 3600;
@@ -268,6 +278,8 @@ TEST(test_climate_band_edges_are_exact)
     {
         Rig rig;
         rig.in.settings.target = c.target;
+        rig.in.settings.dryBelow = c.target - 50;
+        rig.in.settings.veryDryBelow = c.target - 150;
         rig.humidity(c.humidity);
         rig.tick();
         TEST_ASSERT_TRUE(rig.d.band == c.band);

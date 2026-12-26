@@ -1103,9 +1103,9 @@ TEST(test_telegram_commands_survive_removal_and_a_new_group_id)
     c.box(30);
     TEST_ASSERT_EQUAL_INT64(-100777, c.tg.chat());
     c.server.sent.clear();
-    c.server.post(-100777, message(c, "/set target 80", "", "Ann", -100777));
+    c.server.post(-100777, message(c, "/set target 88", "", "Ann", -100777));
     c.box(20);
-    TEST_ASSERT_EQUAL_INT32(800, target(c));
+    TEST_ASSERT_EQUAL_INT32(880, target(c));
     TEST_ASSERT_TRUE(has(c.server.sent.back(), "-100777"));
     // A conflicting poller holds back the polls, not the alerts.
     c.server.scripted = failure(409);

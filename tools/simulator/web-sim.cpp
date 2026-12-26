@@ -459,7 +459,7 @@ class Sim : public HistoryPort
             run(24 * kHourMs, 1000);
             add(DiaryType::Note, "First pins", 0);
             add(DiaryType::Picking, "First flush", 520);
-            mControl.change(kSettings[0], 850);
+            mControl.change(kSettings[0], 880);
             run(24 * kHourMs, 1000);
             add(DiaryType::Picking, "Second flush", 260);
             mControl.change(kSettings[0], 900);

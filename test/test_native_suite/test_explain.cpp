@@ -520,6 +520,7 @@ TEST(test_explain_the_rules_follow_the_settings)
     Facts facts;
     facts.sensor = kRange;
     facts.settings.target = 875;
+    facts.settings.dryBelow = 825;
     facts.settings.dryPulse = 45;
     facts.settings.settle = 90;
     facts.settings.spread = 0;

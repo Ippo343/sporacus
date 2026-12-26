@@ -377,7 +377,7 @@ class Alerts
                 slot.badMs = 0;
                 add(slot.goodMs, delta);
                 const bool humid = fault == Fault::TankEmpty && in.sensor == SensorPhase::Ok &&
-                                   in.humidityTenths >= s.target - s.dryOffset;
+                                   in.humidityTenths >= s.dryBelow;
                 if (humid)
                     add(slot.humidMs, delta);
                 else

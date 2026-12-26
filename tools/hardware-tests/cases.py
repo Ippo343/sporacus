@@ -190,7 +190,7 @@ def wait_uptime(board, ms):
 
 
 # What the timed cases count on. Settings survive restarts, and a run leaves the board's alone.
-DEFAULTS = {"target": 90, "dry_offset": 5, "emergency_offset": 15, "dry_pulse": 20, "settle": 180,
+DEFAULTS = {"target": 90, "dry_below": 85, "very_dry_below": 75, "dry_pulse": 20, "settle": 180,
             "spread_delay": 5, "spread": 5, "max_run": 60, "rest": 30, "cooling_temp": 35,
             "fresh_interval": 1800}
 
