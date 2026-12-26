@@ -410,9 +410,13 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
    2026-12-26: write all the software first, debug on hardware afterwards. Until then every PR says what is untested.
 5. Run on the real box without mushrooms for a few days and tune.
 
-Agreed 2026-12-26 for unattended work: the simulator's findings about default numbers are reported, not applied. When the
-software is complete, one bug hunt (a careful review of the whole firmware plus long simulated runs), then stop. Usage may
-be used up.
+Agreed 2026-12-26 for unattended work: the simulator's findings about default numbers are reported, not applied. Usage may be used up.
+
+When the software is complete (the user, 2026-12-26): up to five consolidation rounds over the whole program, one after the other. Each looks
+for bugs, streamlines the code, improves performance and removes duplication, and ends in a reviewed PR. Stop early if a round finds nothing
+worth changing. This replaces the single bug hunt.
+
+The web app loads as Andromeda's does: one gzipped page with everything inlined, revalidated by `ETag`, so that a repeat load is one empty 304.
 
 The status light's look is agreed (see section 2). Colours and brightness on the real LED are checked on the bench.
 
