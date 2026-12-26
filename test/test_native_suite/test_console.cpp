@@ -334,8 +334,8 @@ TEST(test_set_rejects_more_than_a_thirtieth_of_fallback_misting)
 TEST(test_grow_start_names_it_and_stop_ends_it)
 {
     Rig rig;
-    TEST_ASSERT_TRUE(rig.ok("grow start \"oyster \\\"two\\\"\""));
-    assertHas(rig.run("grow"), "\"grow\":true,\"name\":\"oyster \\\"two\\\"\"");
+    TEST_ASSERT_TRUE(rig.ok("grow start \"test grow \\\"two\\\"\""));
+    assertHas(rig.run("grow"), "\"grow\":true,\"name\":\"test grow \\\"two\\\"\"");
     assertHas(rig.run("grow start other"), "already on");
     TEST_ASSERT_TRUE(rig.rejected("grow start"));
     TEST_ASSERT_TRUE(rig.ok("grow stop"));
