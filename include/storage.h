@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "control.h"
+#include "persistence.h"
 #include "store.h"
 
 namespace Storage
@@ -18,6 +19,8 @@ void update(Control& control, uint64_t uptimeMs);
 void save(const Control& control, bool restarting = false);
 // The NVS blobs that SavedRecord writes, for others with something to keep.
 Store& store();
+// What is saved, for the grow's finishing.
+Persistence& lasting();
 // Whether the last reset kept the memory.
 bool warmReset();
 }  // namespace Storage

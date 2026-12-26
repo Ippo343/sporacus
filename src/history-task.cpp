@@ -10,14 +10,15 @@
 
 #include "event-recorder.h"
 #include "flash-layout.h"
+#include "grow-store.h"
 #include "history-recorder.h"
 #include "history.h"
 #include "serial-console.h"
 
 namespace
 {
-constexpr uint32_t kQueueLength = 64;  // a reset of all settings, and minutes of records
-constexpr uint32_t kStackBytes = 4096;
+constexpr uint32_t kQueueLength = 64;   // a reset of all settings, and minutes of records
+constexpr uint32_t kStackBytes = 8192;  // the report writer's
 constexpr uint32_t kNoWindowMs = 5000;  // go on without one, should the sensor stop announcing
 constexpr char kNamespace[] = "history";
 constexpr char kBootKey[] = "boot";
@@ -75,6 +76,7 @@ History history(flash);
 HistoryRecorder recorder;
 EventRecorder events;
 HistoryWorker worker(history);
+GrowStore grows(flash, history, worker);
 QueueHandle_t queue = nullptr;
 SemaphoreHandle_t lock = nullptr;  // around `history` and `worker`; the loop never waits for it
 std::atomic<bool> mounted{false};
@@ -123,7 +125,8 @@ void handle(const Message& message)
             history.append(message.tier, message.uptimeS, message.sample);
             return;
         case Message::Kind::Clock:
-            history.clockKnown(message.unixS, message.uptimeS);
+            if (history.clockKnown(message.unixS, message.uptimeS))
+                grows.clockKnown(history.boot(), history.offset());
             return;
         case Message::Kind::Event:
             history.append(message.event);
@@ -153,7 +156,7 @@ void run(void*)
         // One erase and the records fit in a window. Records never wait on a failing erase.
         {
             const Locked locked;
-            worker.window();
+            grows.window(worker.window());
             working = worker.working();
         }
         Message message;
@@ -182,6 +185,7 @@ class Port : public HistoryPort
         return mounted && xSemaphoreTake(lock, 0) == pdTRUE ? &history : nullptr;
     }
     void release() override { xSemaphoreGive(lock); }
+    GrowStore* grows() override { return &::grows; }
     bool clear() override
     {
         return request({Message::Kind::Clear, Tier::Fine, 0, 0, Sample(), Event()});
