@@ -25,12 +25,14 @@ const UI = (() => {
 
     const ICONS = {
         status: ['M12 3c3.5 4.2 6 7.3 6 10.5a6 6 0 0 1-12 0C6 10.3 8.5 7.2 12 3z'],
+        history: ['M3 17l5-6 4 3 4-7 5 5', 'M3 21h18'],
         settings: ['M4 7h10M18 7h2M4 17h2M10 17h10', [16, 7, 2], [8, 17, 2]],
         fan: [[12, 12, 2], 'M12 10c-3-7 5-8 4-3-.5 2-2 3-4 3zM14 12c7-3 8 5 3 4-2-.5-3-2-3-4zM12 14c3 7-5 8-4 3 .5-2 2-3 4-3zM10 12c-7 3-8-5-3-4 2 .5 3 2 3 4z'],
         mist: ['M4 8c2-2 4-2 6 0s4 2 6 0 3-1.5 4-1M4 13c2-2 4-2 6 0s4 2 6 0 3-1.5 4-1M4 18c2-2 4-2 6 0s4 2 6 0 3-1.5 4-1'],
         warn: ['M12 4l9 16H3z', 'M12 10v5M12 17.5v.5'],
         back: ['M15 5l-7 7 7 7'], go: ['M9 5l7 7-7 7'],
-        wifi: ['M3 9c5-5 13-5 18 0M6 13c3.5-3.3 8.5-3.3 12 0M9.5 16.5c1.5-1.3 3.5-1.3 5 0']
+        wifi: ['M3 9c5-5 13-5 18 0M6 13c3.5-3.3 8.5-3.3 12 0M9.5 16.5c1.5-1.3 3.5-1.3 5 0'],
+        down: ['M12 4v11M7 11l5 5 5-5M4 20h16']
     };
     function icon(name, size = 22, color = 'currentColor') {
         return s('svg', { 'aria-hidden': 'true', width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: color, 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', class: 'icon' },

@@ -87,7 +87,7 @@
     function miniChart() {
         const svg = s('svg', { role: 'img', 'aria-label': 'Humidity over the last hour', viewBox: '0 0 326 124', class: 'chart' });
         const key = h('span');
-        const el = UI.card(null, UI.heading('Humidity, last hour'), svg,
+        const el = UI.card(null, UI.heading('Humidity, last hour', UI.link('#history', 'History', { class: 'more' })), svg,
             h('div', { class: 'key' }, h('span', { class: 'dash' }), key));
         let points = null, loading = false, last = 0;
         const known = () => app.state.time !== 0;

@@ -19,6 +19,7 @@ const App = (() => {
             return false;
         }
     };
+    app.zone = () => app.state ? app.state.net.zone : '';
 
     // Shared reads: one under way at a time, asked again if it changed meanwhile.
     function shared(name, read) {
@@ -96,7 +97,7 @@ const App = (() => {
         clearInterval(offlineTimer);
     }
 
-    const NAV = [['Status', 'status'], ['Settings', 'settings']];
+    const NAV = [['Status', 'status'], ['History', 'history'], ['Settings', 'settings']];
     function header() {
         if (!page) return;
         UI.text(document.getElementById('title'), page.title());
