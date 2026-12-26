@@ -416,7 +416,7 @@ Order agreed with the user on 2026-12-26: long simulated runs, then the items be
 cover all the code. The goal set for today includes these nice-to-haves.
 
 - A status message in the Telegram chat that updates itself. `/live` posts it and `/live off` stops it, so nobody gets one unasked. The box edits it at
-  most once a minute, without a sound, and carries on with the same message after a restart. If someone deletes it, it stops.
+  most once a minute, without a sound, and carries on with the same message after a restart. If someone deletes it, it stops. **Done 2026-12-26.**
 - A control page for the simulated box, like Andromeda's simulator has. In a second tab the user sets humidity and temperature by hand,
   fails the sensor or empties the tank, and watches the app react. Simulator only, never in the firmware.
 - God mode's fast clock (section 3), found missing in a check of this plan against the code.
@@ -483,7 +483,8 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
 - **The app's event list leaves out the fan burst after each mist**, which drowned everything else. The CSV download has it.
 - **The note on a harvest isn't kept in the finished report**, and the field says so. Keeping it would change the report's format.
 
-- **The live Telegram status starts with `/live`**, instead of appearing in the group by itself.
+- **The live Telegram status starts with `/live`**, instead of appearing in the group by itself. It also ends when Telegram commands are switched
+  off (nobody could stop it then) or when the group gets a new id.
 
 ### Simulator findings, for the user to decide
 
