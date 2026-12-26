@@ -13,6 +13,7 @@
 #include "flash-layout.h"
 #include "history-task.h"
 #include "line-reader.h"
+#include "net.h"
 #include "relays.h"
 #include "serial-console.h"
 #include "version.h"
@@ -88,6 +89,7 @@ void printBanner()
     SerialConsole::print("free heap: %" PRIu32 " bytes", ESP.getFreeHeap());
     printHistoryPartition();
     HistoryTask::printStatus();
+    Net::printStatus();
     SerialConsole::print("console: type help");
 }
 
@@ -149,9 +151,12 @@ void pollConsole(uint32_t nowMs)
         Console::Action action = Console::Action::None;
         if (result == LineReader::Result::Line)
         {
-            const Console::DeviceInfo info{
-                VERSION, resetReasonName(esp_reset_reason()), ESP.getFreeHeap(),
-                Dht11Decoder::errorName(sensor.lastError()), &HistoryTask::port()};
+            const Console::DeviceInfo info{VERSION,
+                                           resetReasonName(esp_reset_reason()),
+                                           ESP.getFreeHeap(),
+                                           Dht11Decoder::errorName(sensor.lastError()),
+                                           &HistoryTask::port(),
+                                           &Net::core()};
             action = Console::handle(reader.line(), nowMs, control, info, reply, sizeof(reply));
         }
         else
@@ -179,6 +184,7 @@ void setup()
     enableLoopWDT();  // the core feeds it between loop() calls
     sensor.begin(millis());
     HistoryTask::begin(static_cast<uint8_t>(esp_reset_reason()));
+    Net::begin();  // takes a while; the outputs are already off
 }
 
 void loop()
@@ -195,9 +201,15 @@ void loop()
     const GuardResult outputs = control.update(nowMs);
     Relays::write(outputs);
     HistoryTask::update(static_cast<uint64_t>(esp_timer_get_time()) / 1000, control);
-    HistoryTask::window(sensor.idleFor(millis(), HistoryTask::kWindowMs));
+    const bool quiet = sensor.idleFor(millis(), HistoryTask::kWindowMs);
+    HistoryTask::window(quiet);
+    Net::update(nowMs, quiet);
     printSensor(nowMs);
-    if (rebootPending && nowMs - rebootAskedMs >= kRebootDelayMs) ESP.restart();
+    if (rebootPending && nowMs - rebootAskedMs >= kRebootDelayMs)
+    {
+        Net::flush();
+        ESP.restart();
+    }
 
     delay(1);  // lets the idle task run instead of spinning the core
 }

@@ -309,6 +309,33 @@ def reboot_during_a_run(board):
     outputs_off(board)
 
 
+@case
+def network_and_clock(board):
+    check(board.ok("name")["host"].endswith(".local"), "no .local name")
+    check(board.ok("time")["source"] in ("unknown", "phone", "ntp"), "no clock source")
+    check(not board.command("timezone Mars/Base")["ok"], "took a made-up zone")
+    check(not board.command("wifi add x short")["ok"], "took a short password")
+    def saved():
+        # Not "failed": every change of the list clears it, and so may a try in between.
+        return [(n["ssid"], n["open"]) for n in board.ok("wifi")["saved"]]
+
+    board.command('wifi remove "sporacus test"')  # left by a run that was cut off
+    before = saved()
+    # A full list would drop the oldest real network.
+    if len(before) < 5:
+        try:
+            board.ok('wifi add "sporacus test" not-a-real-secret')
+            check(("sporacus test", False) in saved(), "not saved")
+        finally:
+            board.command('wifi remove "sporacus test"')
+        check(saved() == before, "the saved networks changed")
+    board.ok("wifi scan")
+    board.wait_until("wifi scan results", lambda r: r["found"] is not None, 120, "a scan")
+    board.ok("wifi loss 60")
+    board.wait_until("wifi", lambda r: r["state"] != "connected", 5, "the simulated loss")
+    board.ok("wifi loss off")
+
+
 def polarity(board, ask, out):
     """Guided check of Board::kRelayOnLevel. Returns an exit code; the caller switches all off."""
 

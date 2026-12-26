@@ -7,7 +7,7 @@
 class LineReader
 {
    public:
-    static constexpr uint32_t kCapacity = 96;  // including the terminating NUL
+    static constexpr uint32_t kCapacity = 160;  // including the terminating NUL
     // A half line this old is from someone who has gone: the next byte starts afresh.
     static constexpr uint32_t kStaleMs = 30000;
 

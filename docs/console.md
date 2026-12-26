@@ -4,7 +4,8 @@ USB serial, one command per line. `pio device monitor` shows what you type and s
 
 Each command gets one line of JSON back, `{"ok":true,"cmd":...}` or `{"ok":false,...,"error":"why"}`. Only replies
 start with `{`; everything else is log. A command may start with `#<number>`, which the reply echoes as `id`. A
-blank line gets no reply. Lines over 95 characters and non-ASCII bytes are rejected.
+blank line gets no reply. Lines over 159 characters and non-ASCII bytes are rejected. A word in double quotes may hold spaces, with
+`\"` and `\\` inside it.
 
 | Command | Does |
 |---|---|
@@ -23,6 +24,8 @@ blank line gets no reply. Lines over 95 characters and non-ASCII bytes are rejec
 The climate controller's commands (`climate`, `explain`, `rules`, `grow`, `override`, `refilled`, `settings`,
 `set`) are in
 [`console-climate.md`](console-climate.md), and `history` in [`console-history.md`](console-history.md).
+
+The network and clock commands (`wifi`, `name`, `time`, `timezone`) are in [`console-wifi.md`](console-wifi.md).
 
 Requests go through `OutputGuard` and expire on their own. `off` withdraws the console's request; it does not forbid
 the output to anyone else.
