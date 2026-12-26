@@ -38,6 +38,7 @@ class EventRecorder
             mSettings = control.settings;
             mGrow = control.grow;
             mRefills = control.refills();
+            mAuthorSeq = control.author.seq;
             // Nor is an alert from before a restart.
             for (const Fault fault : {Fault::TooCold, Fault::TooHot, Fault::TooDry})
                 if (control.alerts.active(fault))
@@ -119,9 +120,16 @@ class EventRecorder
             event.code = static_cast<uint8_t>(i);
             event.before = static_cast<int16_t>(mSettings.*kSettings[i].field);
             event.after = static_cast<int16_t>(value);
+            const Author& by = control.author;
+            if (by.seq != mAuthorSeq && by.setting == i && by.value == value)
+            {
+                event.source = SettingSource::Telegram;
+                std::memcpy(event.who, by.who, sizeof(event.who));
+            }
             mSettings.*kSettings[i].field = value;
             emit(event);
         }
+        mAuthorSeq = control.author.seq;
         if (control.grow != mGrow)
             send(control.grow ? EventKind::GrowStarted : EventKind::GrowFinished, 0, 0, fake);
         mGrow = control.grow;
@@ -189,6 +197,7 @@ class EventRecorder
     ClimateSettings mSettings;
     bool mGrow = false;
     uint32_t mRefills = 0;
+    uint32_t mAuthorSeq = 0;
     Held mHeld[2];
     Run mFans;
     Run mMister;

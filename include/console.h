@@ -625,15 +625,7 @@ inline const char* set(Call& call)
         if (!parseUint(call.args[1], whole)) return "not a number";
         value = static_cast<int32_t>(whole);
     }
-    if (value < def->min || value > def->max) return "out of range, see settings <name>";
-    if (value % def->step != 0) return "not a multiple of the step, see settings <name>";
-    ClimateSettings changed = call.control.settings;
-    changed.*def->field = value;
-    const char* error = Climate::conflict(changed, call.control.sensorTopTenths);
-    if (error != nullptr) return error;
-    call.control.settings = changed;
-    call.control.faults &= cleared;
-    return nullptr;
+    return call.control.change(*def, value);
 }
 
 inline const char* inject(Call& call)
@@ -744,7 +736,7 @@ constexpr Verb kVerbs[] = {
     {"name", "name [new]", network<NetConsole::name<Reply>>},
     {"time", "time [set <unix>]", network<NetConsole::time<Reply>>},
     {"timezone", "timezone [zone]", network<NetConsole::timezone<Reply>>},
-    {"telegram", "telegram [token <t> | code | test | off]", telegram},
+    {"telegram", "telegram [token <t> | code | test | commands on|off | off]", telegram},
     {"reboot", "reboot", reboot},
 };
 

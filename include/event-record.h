@@ -4,6 +4,7 @@
 // seconds after its mark's uptime. The numbers below are on flash: only ever add to them.
 
 #include <cstdint>
+#include <cstring>
 
 #include "history-record.h"
 
@@ -27,6 +28,15 @@ enum class EventKind : uint8_t
 };
 
 constexpr uint8_t kOutageMinutes = 1;
+
+constexpr uint32_t kWhoSize = 21;  // a first name: 20 bytes and the end
+
+// Who changed a setting. On flash: only ever add.
+enum class SettingSource : uint8_t
+{
+    Console,
+    Telegram,
+};
 
 enum class Fault : uint8_t
 {
@@ -56,6 +66,8 @@ struct Event
     uint16_t value = 0;
     int16_t before = 0;  // Setting only, as held in ClimateSettings
     int16_t after = 0;
+    SettingSource source = SettingSource::Console;
+    char who[kWhoSize] = {};
 };
 
 constexpr uint32_t kEventSlot = 8;
@@ -63,12 +75,21 @@ constexpr uint32_t kEventMaxDelta = 0xFFFF;
 
 namespace EventRecord
 {
-// The second slot of an event that needs one. Readers skip those they don't expect, which leaves
-// room for more, such as who changed a setting.
+// The second and further slots of an event that needs them: a setting's values, then the first name
+// of who changed it, 5 bytes a slot. Readers skip those they don't expect.
 constexpr uint8_t kExtra = 0x7F;
 constexpr uint8_t kFake = 0x80;
 
-inline uint32_t slotsOf(const Event& event) { return event.kind == EventKind::Setting ? 2 : 1; }
+constexpr uint32_t kWhoPerSlot = 5;
+constexpr uint32_t kMaxSlots = 2 + (kWhoSize - 1 + kWhoPerSlot - 1) / kWhoPerSlot;
+
+inline uint32_t whoSlots(uint32_t length) { return (length + kWhoPerSlot - 1) / kWhoPerSlot; }
+
+inline uint32_t slotsOf(const Event& event)
+{
+    if (event.kind != EventKind::Setting) return 1;
+    return 2 + whoSlots(static_cast<uint32_t>(strnlen(event.who, kWhoSize - 1)));
+}
 
 inline void put16(uint8_t* to, uint16_t value)
 {
@@ -94,8 +115,19 @@ inline void encode(uint8_t* to, const Event& event, uint32_t markUptimeS, uint16
     extra[0] = kExtra;
     put16(extra + 1, static_cast<uint16_t>(event.before));
     put16(extra + 3, static_cast<uint16_t>(event.after));
-    extra[5] = 0;
+    // The source, and the name's length. 0 is the console, as before there were names.
+    const uint32_t length = static_cast<uint32_t>(strnlen(event.who, kWhoSize - 1));
+    extra[5] = static_cast<uint8_t>((static_cast<uint32_t>(event.source) << 5) | length);
     HistoryRecord::seal(extra, kEventSlot, seed);
+    for (uint32_t at = 0; at < length; at += kWhoPerSlot)
+    {
+        extra += kEventSlot;
+        std::memset(extra, 0, kEventSlot);
+        extra[0] = kExtra;
+        std::memcpy(extra + 1, event.who + at,
+                    length - at < kWhoPerSlot ? length - at : kWhoPerSlot);
+        HistoryRecord::seal(extra, kEventSlot, seed);
+    }
 }
 
 // The first slot. False for an extra one too.
@@ -111,11 +143,26 @@ inline bool decode(const uint8_t* from, uint32_t markUptimeS, uint16_t seed, Eve
     return true;
 }
 
-inline bool decodeExtra(const uint8_t* from, uint16_t seed, Event& event)
+// `length` is that of the name in the slots that follow.
+inline bool decodeExtra(const uint8_t* from, uint16_t seed, Event& event, uint32_t& length)
 {
     if (from[0] != kExtra || !HistoryRecord::intact(from, kEventSlot, seed)) return false;
     event.before = static_cast<int16_t>(get16(from + 1));
     event.after = static_cast<int16_t>(get16(from + 3));
+    event.source = static_cast<SettingSource>(from[5] >> 5);
+    length = from[5] & 0x1F;
+    if (length >= kWhoSize) length = 0;
+    return true;
+}
+
+// The `part`th slot of a name of `length` bytes.
+inline bool decodeName(const uint8_t* from, uint16_t seed, uint32_t part, uint32_t length,
+                       Event& event)
+{
+    const uint32_t at = part * kWhoPerSlot;
+    if (from[0] != kExtra || at >= length || !HistoryRecord::intact(from, kEventSlot, seed))
+        return false;
+    std::memcpy(event.who + at, from + 1, length - at < kWhoPerSlot ? length - at : kWhoPerSlot);
     return true;
 }
 }  // namespace EventRecord

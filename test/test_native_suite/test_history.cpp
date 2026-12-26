@@ -533,3 +533,39 @@ TEST(test_a_resumed_reader_still_marks_the_gap_of_a_restart)
     TEST_ASSERT_EQUAL_UINT32(1, rest.size());
     TEST_ASSERT_TRUE(rest[0].gap);
 }
+
+TEST(test_a_name_torn_by_a_power_cut_hides_nothing_written_after_it)
+{
+    FakeFlash flash{kBytes};
+    History history{flash};
+    history.mount(0);
+    Event e;
+    e.kind = EventKind::Setting;
+    e.source = SettingSource::Telegram;
+    std::strcpy(e.who, "abcdefghijklmnopqrst");
+    TEST_ASSERT_TRUE(history.append(e));
+    size_t end = flash.bytes.size();
+    while (flash.bytes[end - 1] == 0xFF) --end;
+    end = (end + kEventSlot - 1) / kEventSlot * kEventSlot;
+    std::fill(flash.bytes.begin() + (end - 3 * kEventSlot), flash.bytes.begin() + end, 0xFF);
+
+    History next{flash};
+    next.mount(1);
+    for (uint32_t i = 0; i < 5; ++i)
+    {
+        Event boot;
+        boot.uptimeS = i;
+        TEST_ASSERT_TRUE(next.append(boot));
+    }
+    EventReader reader(next);
+    EventEntry entry;
+    uint32_t read = 0;
+    for (;;)
+    {
+        const LogWalker::Step step = reader.next(entry);
+        if (step == LogWalker::Step::End) break;
+        if (step != LogWalker::Step::Entry) continue;
+        if (read++ == 0) TEST_ASSERT_EQUAL_STRING("", entry.event.who);
+    }
+    TEST_ASSERT_EQUAL_UINT32(6, read);
+}
