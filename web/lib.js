@@ -21,7 +21,17 @@ const Lib = (() => {
         return { y: date.getFullYear(), m: date.getMonth() + 1, d: date.getDate(), H: date.getHours(), M: date.getMinutes() };
     }
     const clock = (t, zone) => { const p = parts(t, zone); return pad(p.H) + ':' + pad(p.M); };
+    const day = (t, zone) => { const p = parts(t, zone); return p.d + ' ' + MONTHS[p.m - 1].slice(0, 3); };
+    const longDay = (t, zone, year = true) => {
+        const p = parts(t, zone);
+        return p.d + ' ' + MONTHS[p.m - 1] + (year ? ' ' + p.y : '');
+    };
     const dateTime = (t, zone) => { const p = parts(t, zone); return p.d + ' ' + MONTHS[p.m - 1].slice(0, 3) + ' ' + p.y + ', ' + clock(t, zone); };
+    // For a list: the time if today, else the day.
+    function when(t, now, zone) {
+        const a = parts(t, zone), b = parts(now || t, zone);
+        return a.y === b.y && a.m === b.m && a.d === b.d ? clock(t, zone) : day(t, zone);
+    }
     function duration(s) {
         s = Math.round(s);
         if (s < 120 && s % 60 !== 0) return s + ' sec';
@@ -34,6 +44,7 @@ const Lib = (() => {
         return out.join(' ') || '0 sec';
     }
     const ago = s => s < 60 ? 'just now' : duration(s - s % 60) + ' ago';
+    const grams = g => g.toLocaleString('en-GB') + ' g';
     const number = v => String(Math.round(v * 10) / 10);
     const capital = s => s.charAt(0).toUpperCase() + s.slice(1);
     const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
@@ -66,6 +77,62 @@ const Lib = (() => {
         sensor: 'Sensor failed', tank: 'Water tank probably empty', cold: 'Too cold', hot: 'Too hot',
         dry: 'Too dry', crashes: 'Repeated crashes', storage: 'Saved data damaged'
     };
+    const faultName = f => FAULTS[f] || f;
+
+    // Everything a chart says about time. `chart` is {start, end, clock, dated} as loaded; `now` and
+    // `clockSet` are the box's now: unix time, or uptime without a clock. A clock set since loading
+    // leaves the two incomparable, and then no age is given.
+    function chartAges(chart, now, clockSet, zone) {
+        const known = clockSet === chart.clock;
+        const since = t => known && now - t >= 60 ? ago(now - t) : '';
+        return {
+            from: chart.dated ? day(chart.start, zone) : since(chart.start),
+            to: known ? since(chart.end) || 'now' : '',
+            latest: since(chart.end) || 'Latest',
+            // From a day back an age is too coarse to place a dip.
+            point: p => !known || p.undated ? 'Time unknown'
+                : clockSet && now - p.x >= 86400 ? day(p.x, zone) + ', ' + clock(p.x, zone) : ago(Math.max(0, now - p.x))
+        };
+    }
+
+    // The fan burst follows every mist and would drown the list; the CSV has it.
+    const listed = e => !(e.kind === 'fan-run' && e.reason === 'spread');
+
+    // `defs`: the settings table by name, once it is there.
+    function eventText(e, defs = {}) {
+        const out = e.output === 'mister' ? 'Mister' : 'Fans';
+        const settingText = (name, v) => defs[name] ? setting(defs[name], v) : String(v);
+        const byHand = e.reason === 'console' ? ', by hand over USB' : '';
+        let text;
+        switch (e.kind) {
+            case 'pulse':
+                text = (e.reason === 'test-pulse' ? 'Test mist, ' : e.reason === 'fallback-pulse' ? 'Mist without a sensor, ' : 'Mist pulse, ') + duration(e.seconds) + byHand;
+                break;
+            case 'fan-run':
+                text = (e.reason === 'cooling' ? 'Cooling, ' : e.reason === 'fresh-air' ? 'Fresh air, ' : 'Fans, ') + duration(e.seconds) + byHand;
+                break;
+            case 'override': text = out + ' switched ' + (e.on ? 'on' : 'off') + ' for ' + duration(e.seconds); break;
+            case 'override-end': text = out + ' back to automatic'; break;
+            case 'fault': text = faultName(e.fault); break;
+            case 'fault-end': text = faultName(e.fault) + ': cleared'; break;
+            case 'setting':
+                text = capital(defs[e.name] ? defs[e.name].meaning : e.name.replace(/_/g, ' ')) + ': changed from ' +
+                    settingText(e.name, e.before) + ' to ' + settingText(e.name, e.after) +
+                    (e.by === 'telegram' ? ' by ' + (e.who || 'Telegram') : e.by === 'console' ? ' over USB' : '');
+                break;
+            case 'harvest': text = 'Harvest: ' + flushName(e.flush) + ', ' + grams(e.grams); break;
+            case 'outage': text = e.seconds ? 'Power was out for ' + duration(e.seconds) : 'Power was out, length unknown'; break;
+            case 'boot': text = 'Sporacus started'; break;
+            case 'clock': text = 'Clock set'; break;
+            case 'refilled': text = 'Tank refilled'; break;
+            case 'grow-start': text = 'Grow started'; break;
+            case 'grow-finish': text = 'Grow finished'; break;
+            case 'note': text = 'Note added'; break;
+            default: text = e.kind;
+        }
+        return text + (e.fake ? ' (test)' : '');
+    }
+
     // History points -> {x, gap, undated, t, h, fans, mist, flags}; x is unix time, or uptime
     // without a clock. An undated stretch is placed just after what came before it.
     function placePoints(points, bucket, clockKnown) {
@@ -117,6 +184,22 @@ const Lib = (() => {
         const low = Math.min(60, ...values);
         return { low: Math.max(0, Math.floor(low / 10) * 10), high: 100 };
     }
+    function temperatureAxis(values) {
+        if (!values.length) return { low: 14, high: 26 };
+        let low = Math.floor(Math.min(...values) / 2) * 2 - 2, high = Math.ceil(Math.max(...values) / 2) * 2 + 2;
+        while (high - low < 12) { high += 2; if (high - low < 12) low -= 2; }
+        if ((high - low) % 4) high += 2;
+        return { low, high };
+    }
+    function nearest(sorted, x) {
+        let lo = 0, hi = sorted.length - 1;
+        while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (sorted[mid].x < x) lo = mid + 1; else hi = mid;
+        }
+        return lo > 0 && x - sorted[lo - 1].x < sorted[lo].x - x ? lo - 1 : lo;
+    }
+
     const backoff = attempt => Math.min(15000, 1000 * 2 ** attempt);
 
     // Follows `next` until the list is whole.
@@ -223,8 +306,9 @@ const Lib = (() => {
     }
 
     return {
-        MONTHS, parts, clock, dateTime, duration, ago, number, capital, flushName, signal, setting,
-        stepped, FAULTS, placePoints, scale, path, humidityAxis, backoff, pages, Client
+        MONTHS, parts, clock, day, longDay, dateTime, when, duration, ago, grams, number, capital,
+        flushName, signal, setting, stepped, faultName, FAULTS, chartAges, listed, eventText,
+        placePoints, scale, path, humidityAxis, temperatureAxis, nearest, backoff, pages, Client
     };
 })();
 if (typeof module !== 'undefined') module.exports = Lib;

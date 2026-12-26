@@ -19,5 +19,21 @@ const Charts = {
         }
         if (target !== undefined && target !== null) out.push(s('path', { class: 'target', d: 'M30 ' + y(target) + 'H322' }));
         return out;
+    },
+    // Dashed verticals with a label each; a label too near an earlier one is left out.
+    marks(list, x, bottom, labelY) {
+        const { s } = UI;
+        const taken = [], out = [];
+        for (const m of list) {
+            const at = x(m.x);
+            if (at < 30 || at > 322) continue;
+            out.push(s('path', { class: 'mark', d: 'M' + at.toFixed(1) + ' 8V' + bottom }));
+            const mid = Math.min(294, Math.max(58, at));
+            if (m.label && taken.every(t => Math.abs(t - mid) > 62)) {
+                taken.push(mid);
+                out.push(s('text', { class: 'marktext', x: mid, y: labelY, 'text-anchor': 'middle' }, m.label));
+            }
+        }
+        return out;
     }
 };

@@ -5,6 +5,7 @@ const Lib = require('../../web/lib.js');
 
 test('dates follow the box zone, also across a clock change', () => {
     assert.equal(Lib.clock(1798269833, 'Europe/Berlin'), '08:23');
+    assert.equal(Lib.longDay(1798269833, 'Europe/Berlin'), '26 December 2026');
     assert.doesNotThrow(() => Lib.clock(0, 'Not/AZone'));
 });
 
@@ -34,7 +35,41 @@ test('steps stay within the limits and on the grid', () => {
     assert.equal(Lib.stepped({ unit: '%RH', step: 0.1, min: 50, max: 100 }, 87.5, 1), 88);
 });
 
+test('events in words', () => {
+    assert.equal(Lib.eventText({ kind: 'pulse', reason: 'pulse', seconds: 10 }), 'Mist pulse, 10 sec');
+    assert.equal(Lib.eventText({ kind: 'fault-end', fault: 'tank', fake: true }), 'Water tank probably empty: cleared (test)');
+    const defs = { target: { unit: '%RH', meaning: 'target humidity' } };
+    assert.equal(Lib.eventText({ kind: 'setting', name: 'target', before: 85, after: 90, by: 'telegram', who: 'A' }, defs),
+        'Target humidity: changed from 85% to 90% by A');
+    assert.equal(Lib.eventText({ kind: 'outage', seconds: 0 }), 'Power was out, length unknown');
+});
+
 const point = (time, up, h = 900, flags = 0) => [time, up, 200, 200, 200, h, h, h, 0, 0, flags];
+
+test('chart ages all come from the box now', () => {
+    const chart = { start: 1000, end: 4600, clock: true, dated: false };
+    const say = Lib.chartAges(chart, 8200, true, '');
+    assert.equal(say.from, '2 h ago');
+    assert.equal(say.to, '1 h ago');
+    assert.equal(say.latest, '1 h ago');
+    assert.equal(say.point({ x: 1000 }), '2 h ago');
+    assert.equal(say.point({ x: 1000, undated: true }), 'Time unknown');
+    assert.equal(Lib.chartAges(chart, 200000, true, 'UTC').point({ x: 1000 }), '1 Jan, 00:16');
+    const fresh = Lib.chartAges(chart, 4610, true, '');
+    assert.deepEqual([fresh.from, fresh.to, fresh.latest], ['1 h ago', 'now', 'Latest']);
+    assert.equal(Lib.chartAges(Object.assign({}, chart, { dated: true }), 8200, true, 'Europe/Berlin').from, '1 Jan');
+});
+
+test('a clock set since the chart loaded leaves no ages', () => {
+    const say = Lib.chartAges({ start: 100, end: 3700, clock: false, dated: false }, 1798269833, true, '');
+    assert.deepEqual([say.from, say.to, say.latest, say.point({ x: 200 })], ['', '', 'Latest', 'Time unknown']);
+});
+
+test('the fan burst after mist is not listed', () => {
+    assert.equal(Lib.listed({ kind: 'fan-run', reason: 'spread' }), false);
+    assert.equal(Lib.listed({ kind: 'fan-run', reason: 'fresh-air' }), true);
+    assert.equal(Lib.listed({ kind: 'pulse', reason: 'pulse' }), true);
+});
 
 test('chart points: gaps, undated stretches, no clock', () => {
     const dated = Lib.placePoints([point(1000, 10), point(1060, 70), point(1500, 510), point(1560, 570, null, 1)], 60, true);
@@ -52,6 +87,9 @@ test('paths break at missing values', () => {
     assert.equal(Lib.path([]), '');
     assert.deepEqual(Lib.humidityAxis([]), { low: 60, high: 100 });
     assert.deepEqual(Lib.humidityAxis([43]), { low: 40, high: 100 });
+    const t = Lib.temperatureAxis([21, 23]);
+    assert.ok(t.low <= 19 && t.high >= 25 && (t.high - t.low) % 4 === 0);
+    assert.equal(Lib.nearest([{ x: 1 }, { x: 5 }, { x: 9 }], 6), 1);
 });
 
 test('pages follow next', async () => {
