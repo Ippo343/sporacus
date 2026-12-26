@@ -65,7 +65,7 @@ The UI always shows the current reason, see "Explaining itself".
   - It is the same average duty cycle, not a replay: total mist seconds divided by usable hours, frozen when the sensor
     fails. Example: 15 min of mist in 24 h is 37.5 s an hour, so one 10 s pulse every 16 min.
   - Hours with a manual override, a suspected empty tank or no grow don't count.
-  - With less than 6 usable hours, it uses the fixed timer instead: 10 s every 20 min (configurable).
+  - With less than 6 usable hours, it uses the fixed timer instead: 10 s every 10 min (configurable).
   - Never less than 10 s an hour, never more than 10 s every 5 min, so one odd day can't flood or dry the box.
     The upper limit also applies to values set by hand; the lower one does not.
   - The learned amount is saved every hour, so it survives a restart, and is cleared when a grow is finished.
@@ -403,7 +403,7 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
    | 2 | Explanation texts (**done 2026-12-26**), then simulator (**done 2026-12-26**) | WiFi, access point, clock (**done 2026-12-26**) |
    | 3 | Saved settings, grow state, power-cut recovery (**done 2026-12-26**) | Faults and status light (**done 2026-12-26**); Telegram alerts (**done 2026-12-26**); Telegram commands (**done 2026-12-26**) |
    | 4 | Grow lifecycle: diary, harvests, reports (**done 2026-12-26**); learned misting (**done 2026-12-26**) | Web server and its data interface (**done 2026-12-26**) |
-   | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups (**done 2026-12-26**) |
+   | 5 | Long simulated runs with random power cuts and lost clocks (**done 2026-12-26**) | Web app, from the approved mockups (**done 2026-12-26**) |
 
    If one lane is ahead, it may start its next task early when nothing it needs is missing.
 4. First bench test, with fans and mister unplugged: relay signal, sensor, on-board tests, everything above. Decided
@@ -415,7 +415,8 @@ Agreed 2026-12-26 for unattended work: the simulator's findings about default nu
 Order agreed with the user on 2026-12-26: long simulated runs, then the items below, then the consolidation rounds last, so that they
 cover all the code. The goal set for today includes these nice-to-haves.
 
-- A status message in the Telegram chat that updates itself.
+- A status message in the Telegram chat that updates itself. `/live` posts it and `/live off` stops it, so nobody gets one unasked. The box edits it at
+  most once a minute, without a sound, and carries on with the same message after a restart. If someone deletes it, it stops.
 - A control page for the simulated box, like Andromeda's simulator has. In a second tab the user sets humidity and temperature by hand,
   fails the sensor or empties the tank, and watches the app react. Simulator only, never in the firmware.
 - God mode's fast clock (section 3), found missing in a check of this plan against the code.
@@ -482,6 +483,8 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
 - **The app's event list leaves out the fan burst after each mist**, which drowned everything else. The CSV download has it.
 - **The note on a harvest isn't kept in the finished report**, and the field says so. Keeping it would change the report's format.
 
+- **The live Telegram status starts with `/live`**, instead of appearing in the group by itself.
+
 ### Simulator findings, for the user to decide
 
 From simulated weeks with guessed box and sensor constants. Nothing was changed.
@@ -489,10 +492,18 @@ From simulated weeks with guessed box and sensor constants. Nothing was changed.
 - **Empty-tank check: 1 % is too small a rise.** That is one step of the DHT11, so sensor noise counts as "humidity rose" and clears
   the suspicion: 3818 s of misting with an empty tank in the 3-day run, against 1000 s without noise. It would also make alerts start and clear
   repeatedly. **Decided 2026-12-26:** raise the default `tank_rise` to 3 %, after testing it in the simulator.
+  **Tested: it stays at 1 %.** At 2 or 3 % a box with a weak mister (0.3 %/s) in a dry room (30 %) got a false "tank empty" in 20 runs out of 20, and its
+  average humidity fell from 83 % to 81 or 68 %. At 1 % there were none. An empty tank is found equally fast (20 to 30 min) at any value. The price of 1 %: noise
+  keeps clearing the suspicion, so the mister runs dry for about 6,500 s in the 24 h after the tank empties, against about 1,550 s at 3 %. **For the user:**
+  once the real mister's strength is known, 3 % is probably better if it is a strong one.
+- **In a room already at 85 % an empty tank is never noticed**, since pulses at 85 % or more don't count. **For the user:** reported only.
+- **A long `mister_rest` setting can delay forced fresh air** by up to that rest. **For the user:** reported only.
 - **Fresh air can start while the mister is switched on by hand.** Kept as it is: whoever switches it on is looking at the box.
 - Defaults otherwise look sound: average humidity 93 % in a normal room (55 %) and 91 % in a very dry one (30 %), at or above 85 % for
   98 % and 95 % of the time, and never more than 34 min without fresh air.
 - With a dead sensor for 3 days, learned misting keeps a normal room (55 %) at 91 % on average, lowest 81 %. The fixed timer gave 69 % and 63 %.
 - In a very dry room (30 %) learned misting reaches 79 % on average, lowest 67 %, because "never more than 10 s every 5 min" holds it back:
   the healthy box mists 3463 s a day there and blind it may only do 2880 s. **Decided 2026-12-26:** the limit stays.
-- The fixed timer (10 s every 20 min), used only in the first 6 hours of a grow, is too little in every simulated room but a humid one. **Decided 2026-12-26:** 10 s every 10 min.
+- The fixed timer (10 s every 20 min), used only in the first 6 hours of a grow, is too little in every simulated room but a humid one. **Decided 2026-12-26:** 10 s every 10 min (done). In a
+  normal room (55 %) that gives 82 % on average instead of 69 %.
+- **Long random runs** (8,652 simulated days, 122,828 power cuts, half of them in the middle of a write): no bug found in the firmware.
