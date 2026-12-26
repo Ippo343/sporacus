@@ -416,6 +416,13 @@ When the software is complete (the user, 2026-12-26): up to five consolidation r
 for bugs, streamlines the code, improves performance and removes duplication, and ends in a reviewed PR. Stop early if a round finds nothing
 worth changing. This replaces the single bug hunt.
 
+Agreed for those rounds (the user, 2026-12-26):
+
+- Restructure freely, as long as behaviour stays the same, all tests pass and an independent review agrees.
+- Better behaviour: use judgement and list it, except for misting and fans, which are only reported.
+- Stop cleanly when weekly usage reaches 60 %.
+- If time is left after the rounds: a status message in the Telegram chat that updates itself.
+
 The web app loads as Andromeda's does: one gzipped page with everything inlined, revalidated by `ETag`, so that a repeat load is one empty 304.
 
 The status light's look is agreed (see section 2). Colours and brightness on the real LED are checked on the bench.
