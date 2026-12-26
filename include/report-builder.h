@@ -369,24 +369,14 @@ class ReportBuilder
         const uint32_t pickingCount = sorted(DiaryType::Picking, pickings);
         const uint32_t noteCount = sorted(DiaryType::Note, notes);
 
-        struct Flush
-        {
-            uint32_t grams;
-            uint32_t first;
-            bool any;
-        };
-        Flush flushes[kMaxFlush + 1] = {};
         ReportSummary s;
-        for (uint32_t i = 0; i < pickingCount; ++i)
-        {
-            const DiaryEntry& e = mDiary.at(pickings[i]);
-            Flush& f = flushes[e.flush <= kMaxFlush ? e.flush : kMaxFlush];
-            if (!f.any) ++s.flushes;
-            f.any = true;
-            f.grams += e.grams;
-            if (f.first == 0) f.first = e.unixS;
-            s.grams += e.grams;
-        }
+        mDiary.flushes(mFacts.startUnix,
+                       [&](const FlushSum& f)
+                       {
+                           ++s.flushes;
+                           s.grams += f.grams;
+                           return true;
+                       });
         const DiaryEntry* final = nullptr;
         for (uint32_t i = 0; i < mDiary.count(); ++i)
         {
@@ -444,19 +434,16 @@ class ReportBuilder
             raw[7] = 0;
             out.put(raw, 8);
         }
-        uint32_t previous = mFacts.startUnix;
-        for (uint32_t i = 0; i <= kMaxFlush; ++i)
-        {
-            const Flush& f = flushes[i];
-            if (!f.any) continue;
-            raw[0] = static_cast<uint8_t>(i);
-            raw[1] = 0;
-            const bool known = f.first != 0 && previous != 0 && f.first >= previous;
-            put16le(raw + 2, known ? (f.first - previous) / 86400 : 0xFFFF);
-            put32(raw + 4, f.grams);
-            out.put(raw, 8);
-            previous = f.first;
-        }
+        mDiary.flushes(mFacts.startUnix,
+                       [&](const FlushSum& f)
+                       {
+                           raw[0] = f.flush;
+                           raw[1] = 0;
+                           put16le(raw + 2, f.days == FlushSum::kNoDays ? 0xFFFF : f.days);
+                           put32(raw + 4, f.grams);
+                           out.put(raw, 8);
+                           return true;
+                       });
         for (uint32_t i = 0; i < noteCount; ++i)
         {
             const DiaryEntry& e = mDiary.at(notes[i]);

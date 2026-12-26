@@ -172,31 +172,22 @@ const char* flushes(uint32_t count, GrowLifecycle& grows, const GrowLifecycle::N
             if (!store.mounted()) return "history is busy or unavailable, try again";
             const Diary& d = store.diary();
             uint32_t total = 0;
-            uint32_t previous = startUnix;
             const char* separator = "";
             // [flush, grams, days since the start or the previous flush]
             reply.add(",\"flushes\":[");
-            for (uint32_t flush = 1; flush <= kMaxFlush && reply.left() > 100; ++flush)
-            {
-                uint32_t grams = 0;
-                uint32_t first = 0;
-                for (uint32_t i = 0; i < d.count(); ++i)
-                {
-                    const DiaryEntry& e = d.at(i);
-                    if (e.type != DiaryType::Picking || e.flush != flush) continue;
-                    grams += e.grams;
-                    if (e.unixS != 0 && (first == 0 || e.unixS < first)) first = e.unixS;
-                }
-                if (grams == 0) continue;
-                total += grams;
-                reply.add("%s[%" PRIu32 ",%" PRIu32 ",", separator, flush, grams);
-                if (first != 0 && previous != 0 && first >= previous)
-                    reply.add("%" PRIu32 "]", (first - previous) / 86400);
-                else
-                    reply.add("null]");
-                previous = first;
-                separator = ",";
-            }
+            d.flushes(startUnix,
+                      [&](const FlushSum& f)
+                      {
+                          if (reply.left() <= 100) return false;
+                          total += f.grams;
+                          reply.add("%s[%u,%" PRIu32 ",", separator, f.flush, f.grams);
+                          if (f.days == FlushSum::kNoDays)
+                              reply.add("null]");
+                          else
+                              reply.add("%" PRIu32 "]", f.days);
+                          separator = ",";
+                          return true;
+                      });
             reply.add("],\"total_g\":%" PRIu32 ",\"suggested\":%u", total,
                       d.suggestFlush(now.unixS));
             return nullptr;
