@@ -4,6 +4,7 @@ of the box. Needs g++ to build it, as test_harness.py does."""
 import gzip
 import http.client
 import importlib.util
+import json
 import os
 import shutil
 import tempfile
@@ -29,6 +30,19 @@ def get(server, path, host=None):
     body = response.read().decode("utf-8")
     connection.close()
     return response, body
+
+
+def post(server, body, **headers):
+    """One change from the control page; a header set to None is left out."""
+    here = "127.0.0.1:%d" % server.server_port
+    headers = {"Host": here, "Origin": "http://" + here, "Content-Type": "application/json", **headers}
+    connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=10)
+    connection.request("POST", "/sim/set", body if isinstance(body, str) else json.dumps(body),
+                       {name: value for name, value in headers.items() if value is not None})
+    response = connection.getresponse()
+    text = response.read().decode("utf-8")
+    connection.close()
+    return response.status, json.loads(text) if response.status == 200 else text
 
 
 def fetch(server, path, **headers):
@@ -302,6 +316,105 @@ class BoardCases(Server):
         self.addCleanup(setattr, cases, "WEB_PORT", old)
         for case in (cases.web_page, cases.web_socket, cases.web_csv):
             case(Console())
+
+
+class Controls(Server):
+    """The control page at /sim; each test releases what it took."""
+
+    speed = 60
+
+    def client(self, **kwargs):
+        client = super().client(**kwargs)
+        client.next_state()
+        return client
+
+    def change(self, **changes):
+        status, state = post(self.server, changes)
+        self.assertEqual(status, 200, state)
+        return state
+
+    def until(self, client, wanted):
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            state = client.next_state()
+            if wanted(state):
+                return state
+        self.fail("the app never showed it")
+
+    def test_the_page(self):
+        response, page = get(self.server, "/sim")
+        self.assertEqual(response.status, 200)
+        self.assertIn("Simulated box", page)
+        self.assertIn("--card:", page)  # the app's style
+        self.assertNotIn("Simulated box", gzip.decompress(fetch(self.server, "/")[1]).decode())
+        self.assertIn("sensor_humidity", get(self.server, "/sim/state")[1])
+
+    def test_by_hand_reaches_the_app_and_is_released(self):
+        client = self.client()
+        state = self.change(humidity=77.4, temperature=23.6)
+        self.assertEqual((state["mode"], state["sensor_humidity"], state["sensor_temperature"]),
+                         ("hand", 77.0, 23.6))
+        sensor = self.until(client, lambda s: s["sensor"]["humidity"] == 77)["sensor"]
+        self.assertEqual((sensor["temperature_c"], sensor["fake"]), (23.6, False))
+        self.assertNotEqual(state["air_humidity"], 77.0)
+        self.assertEqual(self.change(sensor="stuck")["sensor_humidity"], 77.0)
+        self.assertEqual(self.change(sensor="high")["range"], "above")
+        self.assertEqual(self.change(sensor="auto")["mode"], "auto")
+        self.until(client, lambda s: s["sensor"]["humidity"] != 95)
+
+    def test_a_dead_sensor(self):
+        client = self.client()
+        self.assertEqual(self.change(sensor="dead")["mode"], "dead")
+        failed = lambda s: "sensor" in [banner["fault"] for banner in s["banners"]]
+        self.until(client, failed)
+        self.change(sensor="auto")
+        self.until(client, lambda s: s["sensor"]["state"] == "ok" and not failed(s))
+
+    def test_box_time_and_radio(self):
+        client = self.client()
+        self.assertEqual(self.change(tank="empty")["tank_s"], 0)
+        state = self.change(tank="full", room_humidity=20, room_temperature=30)
+        self.assertGreater(state["tank_s"], 0.99 * state["tank_full_s"])
+        self.assertEqual((state["room_humidity"], state["room_temperature"]), (20, 30))
+        self.assertEqual(self.change(speed=10)["speed"], 10)
+        self.assertFalse(self.change(wifi="off")["wifi"])
+        self.until(client, lambda s: s["net"]["state"] == "offline")
+        self.change(wifi="on", speed=60, room_humidity=55, room_temperature=21)
+        self.until(client, lambda s: s["net"]["state"] == "connected")
+
+    def test_a_power_cut(self):
+        client = self.client()
+        client.ok("set", name="target", value=87)
+        self.assertLess(self.change(power_cut=600)["uptime_s"], 60)
+        with self.assertRaises((ConnectionError, OSError)):
+            while True:
+                client.receive()
+        again = self.client()
+        state = self.until(again, lambda s: s["net"]["clock"] != "unknown")
+        self.assertEqual((state["grow"]["name"], state["net"]["saved"]), ("Shiitake Happens", 1))
+        rows = again.ok("settings")["settings"]
+        self.assertEqual([row["value"] for row in rows if row["name"] == "target"], [87])
+        outage = [e for e in again.ok("events")["events"] if e["kind"] == "outage"]
+        self.assertAlmostEqual(outage[0]["seconds"], 600, delta=60)
+
+    def test_only_this_page_may_change_it(self):
+        here = "127.0.0.1:%d" % self.server.server_port
+        for origin in ("http://evil.com", "null", "https://" + here, "http://127.0.0.1:1"):
+            self.assertEqual(post(self.server, {"tank": "empty"}, Origin=origin)[0], 403, origin)
+        self.assertEqual(post(self.server, {"tank": "empty"}, Host="evil.com",
+                              Origin="http://evil.com")[0], 403)
+        self.assertEqual(get(self.server, "/sim/state", host="evil.com")[0].status, 403)
+        self.assertEqual(get(self.server, "/sim", host="evil.com")[0].status, 403)
+        self.assertEqual(post(self.server, {"tank": "empty"}, **{"Content-Type": "text/plain"})[0],
+                         415)
+        for bad in ('{"tank":"gone"}', '{"humidity":101}', '{"humidity":"50"}', '{"speed":0}',
+                    '{"nothing":1}', '{"humidity":NaN}', '[1]', 'x',
+                    '{"tank":"empty","speed":"1"}'):
+            self.assertEqual(post(self.server, bad)[0], 400, bad)
+        self.assertEqual(post(self.server, '"%s"' % ("x" * 600))[0], 413)
+        state = json.loads(get(self.server, "/sim/state")[1])
+        self.assertGreater(state["tank_s"], 0)
+        self.assertEqual(state["mode"], "auto")
 
 
 class Setup(Server):

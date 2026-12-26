@@ -10,6 +10,8 @@
 //   host <host>                    ok | no
 //   cached <hex> <etag>            ok | no  (If-None-Match)
 //   csv <what> <report>            csv <hex> ..., or no
+//   origin <host> <origin|->       ok | no
+//   sim <what> <value>             state <json>, after `restart` for a power cut
 
 #include <cinttypes>
 #include <cstdio>
@@ -27,6 +29,7 @@
 #include "history-recorder.h"
 #include "http-conditional.h"
 #include "mem-store.h"
+#include "outage.h"
 #include "persistence.h"
 #include "sim-sensor.h"
 #include "web-csv.h"
@@ -49,31 +52,75 @@ constexpr Scenario kScenarios[] = {
     {"wifi-setup", 2, true},
 };
 
+// What a power cut leaves alone: the flash, the box, the sensor's element and the time of day.
+struct World
+{
+    FakeFlash flash{FlashLayout::kReports.end()};
+    MemStore store;
+    BoxModel box;
+    SensorElement element{1};
+    uint64_t unixMs = 0;
+    uint32_t speed = 1;
+    bool wifiLost = false;
+    const char* sensor = "auto";  // as chosen on the control page
+    // What the board keeps in flash and this model does not.
+    WifiNetworks networks;
+    std::string name, zone;
+};
+
 class Sim : public HistoryPort
 {
    public:
-    Sim(const Scenario& scenario, uint32_t unixNow) : mScenario(scenario), mName(scenario.name)
+    // The board after a power cut.
+    explicit Sim(World& world) : mWorld(world)
     {
         mHistory.mount(0);
         mGrows.window(false);
-        mBox.refill();
-        mBox.room = mName == "dry" ? AirState{30, 21} : AirState{55, 21};
-        mStartUnix = unixNow - scenario.hours * 3600 - (mName == "reports" ? 6 * 86400 : 0);
         mPersistence.restore(mControl);
         mTelegram.load(mStore);
-        if (mName != "wifi-setup")
+        mNet.networks = world.networks;
+        if (!world.name.empty()) mNet.setName(world.name.c_str());
+        if (!world.zone.empty()) mNet.setZone(world.zone.c_str());
+        mPast = pastTime(mHistory);
+        mOutage.begin(true, mControl);
+        Event started;
+        started.code = 1;  // ESP_RST_POWERON
+        mHistory.append(started);
+        run(1000, 100);
+    }
+
+    // Keeps what the next boot reads and a real board would have saved.
+    void cut()
+    {
+        mWorld.networks = mNet.networks;
+        mWorld.name = mNet.name();
+        mWorld.zone = mNet.zone();
+    }
+
+    Sim(World& world, const Scenario& scenario, uint32_t unixNow) : mWorld(world)
+    {
+        const std::string which = scenario.name;
+        mHistory.mount(0);
+        mGrows.window(false);
+        mBox.refill();
+        mBox.room = which == "dry" ? AirState{30, 21} : AirState{55, 21};
+        mWorld.unixMs =
+            1000ULL * (unixNow - scenario.hours * 3600 - (which == "reports" ? 6 * 86400 : 0));
+        mPersistence.restore(mControl);
+        mTelegram.load(mStore);
+        if (which != "wifi-setup")
         {
             mNet.addNetwork("Home WiFi", "password-of-home");
             mNet.setZone("Europe/Berlin");
         }
         run(1000, 1000);
-        if (mName == "reports") pastGrows();
+        if (which == "reports") pastGrows();
         if (scenario.grow)
         {
             mGrowsDo.start("Shiitake Happens");
             run(5000, 1000);
         }
-        if (mName == "tank") mBox.tankLeftSeconds = 60;
+        if (which == "tank") mBox.tankLeftSeconds = 60;
         const uint64_t history = scenario.hours * kHourMs;
         run(history / 2, 1000);
         if (scenario.grow)
@@ -83,7 +130,7 @@ class Sim : public HistoryPort
             add(DiaryType::Picking, "First flush", 410);
         }
         run(history / 2 - 2 * kHourMs / 3, 1000);
-        if (mName == "dead-sensor") mElement.dead = true;
+        if (which == "dead-sensor") set("sensor", "dead");
         run(2 * kHourMs / 3, 500);
     }
 
@@ -122,6 +169,7 @@ class Sim : public HistoryPort
         mClients.disconnect(id);
         mApi.gone(id);
     }
+    static WebGuard::Us us() { return {{0, 0, 0}, "sporacus", true}; }
     bool hostAllowed(const char* host) const { return WebGuard::hostAllowed(host, us()); }
 
     void message(uint32_t id, const std::string& text)
@@ -164,11 +212,93 @@ class Sim : public HistoryPort
         if (mClients.count() > 0 && mPush.due(mRealMs)) state();
     }
 
-    void advance(uint32_t realMs, uint32_t speed)
+    void advance(uint32_t realMs)
     {
         mRealMs += realMs;
-        run(static_cast<uint64_t>(realMs) * speed, speed > 1 ? 500 : 20);
+        run(static_cast<uint64_t>(realMs) * mWorld.speed, mWorld.speed > 1 ? 500 : 20);
         serve();
+    }
+
+    // One control of the page; anything not known changes nothing.
+    void set(const std::string& what, const std::string& value)
+    {
+        const double number = std::strtod(value.c_str(), nullptr);
+        SensorElement& e = mElement;
+        const auto holdWhatItReads = [&]
+        {
+            const SensorReading& r = mControl.sensor.reading();
+            if (e.held) return;
+            e.hold = r.state == SensorState::Ok
+                         ? AirState{r.humidityTenths / 10.0, r.temperatureTenths / 10.0}
+                         : e.felt;
+        };
+        if (what == "sensor")
+        {
+            if (value != "auto") holdWhatItReads();
+            e.held = value == "hand" || value == "stuck" || value == "high";
+            e.dead = value == "dead";
+            if (value == "high") e.hold.humidity = e.saturationRh;
+            mWorld.sensor = value == "hand"    ? "hand"
+                            : value == "stuck" ? "stuck"
+                            : value == "high"  ? "high"
+                            : value == "dead"  ? "dead"
+                                               : "auto";
+        }
+        else if (what == "humidity" || what == "temperature")
+        {
+            holdWhatItReads();
+            e.held = true;
+            e.dead = false;
+            mWorld.sensor = "hand";
+            (what == "humidity" ? e.hold.humidity : e.hold.temperature) = number;
+        }
+        else if (what == "tank")
+        {
+            if (value == "full")
+                mBox.refill();
+            else
+                mBox.tankLeftSeconds = 0;
+        }
+        else if (what == "room_humidity")
+            mBox.room.humidity = number;
+        else if (what == "room_temperature")
+            mBox.room.temperature = number;
+        else if (what == "speed")
+            mWorld.speed = static_cast<uint32_t>(number);
+        else if (what == "wifi")
+            mWorld.wifiLost = value == "off";
+        else
+            return;
+        // Only for the sensor's own controls: each read of a dead one counts towards giving up.
+        if (what == "sensor" || what == "humidity" || what == "temperature") mSensor.readNow();
+        loop(10);
+        mPush.changed();
+        serve();
+    }
+
+    void report() const
+    {
+        const SensorReading& r = mControl.sensor.reading();
+        const char* state = r.state == SensorState::Ok       ? "ok"
+                            : r.state == SensorState::Failed ? "failed"
+                                                             : "waiting";
+        const char* range = r.range == HumidityRange::Below   ? "below"
+                            : r.range == HumidityRange::Above ? "above"
+                                                              : "within";
+        const AirState& held = mElement.held ? mElement.hold : mElement.felt;
+        std::printf(
+            "state {\"mode\":\"%s\",\"held_humidity\":%.1f,\"held_temperature\":%.1f,"
+            "\"air_humidity\":%.1f,\"air_temperature\":%.1f,\"sensor\":\"%s\",\"range\":\"%s\","
+            "\"sensor_humidity\":%.1f,\"sensor_temperature\":%.1f,\"mister\":%s,\"fans\":%s,"
+            "\"tank_s\":%.0f,\"tank_full_s\":%.0f,\"room_humidity\":%.1f,"
+            "\"room_temperature\":%.1f,\"speed\":%u,\"wifi\":%s,\"uptime_s\":%u}\n",
+            mWorld.sensor, held.humidity, held.temperature, mBox.air.humidity, mBox.air.temperature,
+            state, range, r.humidityTenths / 10.0, r.temperatureTenths / 10.0,
+            mControl.outputs().mister ? "true" : "false",
+            mControl.outputs().fans ? "true" : "false", mBox.tankLeftSeconds,
+            mBox.constants.tankSeconds, mBox.room.humidity, mBox.room.temperature,
+            static_cast<unsigned>(mWorld.speed), mWorld.wifiLost ? "false" : "true",
+            static_cast<unsigned>(uptimeS()));
     }
 
     void csv(const char* what, uint32_t report)
@@ -194,7 +324,6 @@ class Sim : public HistoryPort
    private:
     uint32_t millis() const { return static_cast<uint32_t>(mMs); }
     uint32_t uptimeS() const { return static_cast<uint32_t>(mMs / 1000); }
-    WebGuard::Us us() const { return {{0, 0, 0}, "sporacus", true}; }
     GrowLifecycle::Now growNow() const { return {uptimeS(), mNet.unixNow(), mHistory.boot()}; }
     WebApi::Now apiNow()
     {
@@ -218,17 +347,17 @@ class Sim : public HistoryPort
     {
         const double seconds = stepMs / 1000.0;
         mMs += stepMs;
+        mWorld.unixMs += stepMs;
         mBox.step(seconds, mControl.outputs().fans, mControl.outputs().mister);
         mElement.step(seconds, mBox.air);
         radio();
         mControl.update(millis());
-        mPersistence.update(mControl, {uptimeS(), mNet.unixNow(), mHistory.boot(), 0});
+        mOutage.update(mControl, &mPast, mNet.unixNow(), uptimeS());
+        mPersistence.update(mControl, {uptimeS(), mNet.unixNow(), mHistory.boot(),
+                                       mPast.unixS != 0 ? mPast.unixS + mPast.poweredS : 0});
         mGrowsDo.update();
-        if (mMs - mSavedMs >= 5000)
-        {
-            mSavedMs = mMs;
-            mPersistence.save(mControl);
-        }
+        mPersistence.save(mControl);  // writes only what changed, as the board at a quiet moment
+        mTelegram.save(mStore);
         mRecorder.update(mMs, mControl.sensor.reading(), mControl.sensor.injected(),
                          mControl.outputs().fans, mControl.outputs().mister,
                          [&](Tier tier, uint32_t startS, const Sample& sample)
@@ -241,6 +370,8 @@ class Sim : public HistoryPort
     // The network core, with a radio that joins any password but "wrong-password".
     void radio()
     {
+        mNet.simulateLoss(mWorld.wifiLost ? NetCore::kMaxLossS : 0);
+        if (mWorld.wifiLost) mJoining = -1;
         const NetCore::Orders orders = mNet.tick(millis(), uptimeS());
         if (orders.leave) mNet.radio.linked = false;
         if (orders.join >= 0)
@@ -269,7 +400,7 @@ class Sim : public HistoryPort
                 {"Home WiFi", -55, false}, {"Neighbour", -78, false}, {"Cafe \"free\"", -81, true}};
             mNet.scanDone(found, 3);
         }
-        if (mNet.radio.linked) mNet.ntpTime(mStartUnix + uptimeS());
+        if (mNet.radio.linked) mNet.ntpTime(static_cast<uint32_t>(mWorld.unixMs / 1000));
         if (mNet.clockDirty)
         {
             mNet.clockDirty = false;
@@ -338,15 +469,16 @@ class Sim : public HistoryPort
         }
     }
 
-    const Scenario& mScenario;
-    const std::string mName;
-    FakeFlash mFlash{FlashLayout::kReports.end()};
+    World& mWorld;
+    FakeFlash& mFlash = mWorld.flash;
+    MemStore& mStore = mWorld.store;
+    BoxModel& mBox = mWorld.box;
+    SensorElement& mElement = mWorld.element;
     History mHistory{mFlash};
     HistoryWorker mWorker{mHistory};
     GrowStore mGrows{mFlash, mHistory, mWorker};
-    MemStore mStore;
-    BoxModel mBox;
-    SensorElement mElement{1};
+    PastTime mPast;
+    OutageWatch mOutage;
     SimDht11 mSensor{mElement};
     Control mControl{mSensor, Dht11Decoder::kTrustedRange};
     Persistence mPersistence{mStore};
@@ -361,10 +493,8 @@ class Sim : public HistoryPort
     WebApi mApi{{mControl, mNet, &mTelegram, mGrowsDo, *this}};
     std::deque<std::pair<uint32_t, std::string>> mQueue;
     uint64_t mMs = 0;
-    uint64_t mSavedMs = 0;
     uint64_t mJoinMs = 0;
     int32_t mJoining = -1;
-    uint32_t mStartUnix = 0;
     uint32_t mRealMs = 0;
     uint32_t mSeed = 7;
     int64_t mUpdate = 0;
@@ -391,8 +521,10 @@ int main(int argc, char** argv)
         return 1;
     }
     const uint32_t speed = argc > 3 ? static_cast<uint32_t>(std::strtoul(argv[3], nullptr, 10)) : 1;
-    auto sim =
-        std::make_unique<Sim>(*scenario, static_cast<uint32_t>(std::strtoul(argv[2], nullptr, 10)));
+    const auto world = std::make_unique<World>();
+    world->speed = speed;
+    auto sim = std::make_unique<Sim>(*world, *scenario,
+                                     static_cast<uint32_t>(std::strtoul(argv[2], nullptr, 10)));
     std::puts("ready");
     std::fflush(stdout);
     std::string line;
@@ -403,7 +535,7 @@ int main(int argc, char** argv)
         in >> verb >> a >> b >> c;
         const uint32_t id = static_cast<uint32_t>(std::strtoul(a.c_str(), nullptr, 10));
         if (verb == "tick")
-            sim->advance(id, speed);
+            sim->advance(id);
         else if (verb == "conn")
             std::puts(sim->connect(id, b.c_str(), c == "-" ? "" : c.c_str()) ? "ok" : "no");
         else if (verb == "msg")
@@ -412,6 +544,31 @@ int main(int argc, char** argv)
             sim->gone(id);
         else if (verb == "host")
             std::puts(sim->hostAllowed(a.c_str()) ? "ok" : "no");
+        else if (verb == "origin")
+            std::puts(WebGuard::originAllowed(b == "-" ? "" : b.c_str(), a.c_str(), Sim::us())
+                          ? "ok"
+                          : "no");
+        else if (verb == "sim")
+        {
+            if (a == "power_cut")
+            {
+                // Off for that long: the box goes on, with nothing running it.
+                sim->cut();
+                sim.reset();
+                for (uint32_t s = static_cast<uint32_t>(std::strtoul(b.c_str(), nullptr, 10));
+                     s > 0; --s)
+                {
+                    world->box.step(1, false, false);
+                    world->element.step(1, world->box.air);
+                    world->unixMs += 1000;
+                }
+                sim = std::make_unique<Sim>(*world);
+                std::puts("restart");
+            }
+            else if (a != "state")
+                sim->set(a, b);
+            sim->report();
+        }
         else if (verb == "cached")
             std::puts(HttpConditional::ifNoneMatch(unhex(a).c_str(), b.c_str()) ? "ok" : "no");
         else if (verb == "csv")

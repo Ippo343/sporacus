@@ -1,6 +1,6 @@
 """The development server for the web app: web-sim.cpp (the firmware's core on a model of the box)
-behind HTTP and a WebSocket on 127.0.0.1, speaking docs/web-api.md. Standard library only; needs
-g++ on the PATH.
+behind HTTP and a WebSocket on 127.0.0.1, speaking docs/web-api.md, and at /sim the page that
+changes the simulated box (control.html). Standard library only; needs g++ on the PATH.
 
     python tools/simulator/web-server.py [scenario] [--speed 60] [--port 8080] [--static <web folder>]
 """
@@ -10,6 +10,7 @@ import base64
 import hashlib
 import http.server
 import importlib.util
+import json
 import os
 import struct
 import subprocess
@@ -24,10 +25,25 @@ PROGRAM = os.path.join(ROOT, ".pio", "web-sim.exe" if os.name == "nt" else "web-
 SCENARIOS = ("normal", "dry", "tank", "dead-sensor", "no-grow", "reports", "wifi-setup")
 MAX_MESSAGE = 1023  # WebApi::kMessageSize less its end
 TICK_S = 0.1
+CONTROL = os.path.join(ROOT, "tools", "simulator", "control.html")
+# What /sim/set takes: one of the words, or a number in the range.
+CONTROLS = {
+    "sensor": ("auto", "hand", "stuck", "high", "dead"), "humidity": range(0, 101),
+    "temperature": range(0, 51), "tank": ("empty", "full"), "room_humidity": range(0, 101),
+    "room_temperature": range(0, 41), "speed": range(1, 601), "wifi": ("on", "off"),
+    "power_cut": range(1, 86401),
+}
 _SPEC = importlib.util.spec_from_file_location(
     "web_bundle", os.path.join(ROOT, "build-scripts", "web_bundle.py"))
 web_bundle = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(web_bundle)
+
+
+def allowed(key, value):
+    choices = CONTROLS.get(key)
+    if isinstance(choices, range):
+        return type(value) in (int, float) and choices.start <= value <= choices.stop - 1
+    return choices is not None and value in choices
 
 
 def build():
@@ -153,17 +169,71 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        sim = self.server.sim
         host = self.headers.get("Host", "")
         url = urllib.parse.urlsplit(self.path)
-        if not host.isascii() or " " in host or sim.command("host " + (host or "-")) != ["ok"]:
+        if not self.our_host(host):
             self.reply(403, b"wrong host")
+        elif url.path == "/sim":
+            self.control()
+        elif url.path == "/sim/state":
+            self.state("state -")
         elif url.path == "/ws":
             self.websocket(host)
         elif url.path.startswith("/csv/"):
             self.csv(url.path[5:], urllib.parse.parse_qs(url.query).get("n", ["0"])[0])
         else:
             self.page(url.path)
+
+    def our_host(self, host):
+        return (host.isascii() and " " not in host
+                and self.server.sim.command("host " + (host or "-")) == ["ok"])
+
+    def do_POST(self):
+        host = self.headers.get("Host", "")
+        origin = self.headers.get("Origin", "-")
+        length = self.headers.get("Content-Length", "")
+        self.close_connection = True  # a refused body is left unread
+        if (not self.our_host(host) or " " in origin or not origin.isascii()
+                or self.server.sim.command("origin %s %s" % (host, origin or "-")) != ["ok"]):
+            self.reply(403, b"refused")
+        elif self.path != "/sim/set":
+            self.reply(404, b"not found")
+        elif self.headers.get("Content-Type") != "application/json":
+            self.reply(415, b"JSON only")
+        elif not length.isdigit() or int(length) > 512:
+            self.reply(413, b"too long")
+        else:
+            try:
+                changes = json.loads(self.rfile.read(int(length)))
+                if not all(allowed(key, value) for key, value in changes.items()):
+                    raise ValueError
+            except (ValueError, TypeError, AttributeError, RecursionError):
+                self.reply(400, b"no such control or value")
+                return
+            self.close_connection = False
+            for key, value in changes.items():
+                if key in ("speed", "power_cut"):
+                    value = int(value)
+                self.server.sim.command("sim %s %s" % (key, value))
+            self.state("state -")
+
+    def state(self, command):
+        for line in self.server.sim.command("sim " + command):
+            if line.startswith("state "):
+                self.reply(200, line[6:].encode("ascii"), "application/json")
+                return
+        self.reply(500, b"the simulator stopped")
+
+    def control(self):
+        """The control page, in the app's own style."""
+        try:
+            with open(CONTROL, encoding="utf-8") as page, \
+                    open(os.path.join(self.server.static, "app.css"), encoding="utf-8") as style:
+                text = page.read().replace("/* app.css */", style.read())
+        except OSError as failure:
+            self.reply(500, str(failure).encode("utf-8"))
+            return
+        self.reply(200, text.encode("utf-8"), "text/html; charset=utf-8")
 
     def csv(self, what, number):
         if what not in ("fine", "medium", "coarse", "events", "report") or not number.isdigit():
@@ -295,6 +365,7 @@ def main():
     server = serve(args.scenario, args.speed, args.port, args.static)
     print("http://127.0.0.1:%d  (ws://127.0.0.1:%d/ws), Ctrl+C to stop" %
           (server.server_port, server.server_port))
+    print("control page: http://127.0.0.1:%d/sim" % server.server_port, flush=True)
     try:
         while server.sim.process.poll() is None:
             time.sleep(1)

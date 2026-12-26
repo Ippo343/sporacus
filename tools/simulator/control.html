@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Simulated box</title>
+<link rel="icon" href="data:,">
+<style>
+/* app.css */
+#sim{max-width:960px;margin:0 auto;padding:16px}
+#cards{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));align-items:start}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) 88px;gap:8px;align-items:center}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--blue)}
+.btn[aria-pressed=true]{background:var(--btn);border-color:var(--btn)}
+.kv strong{text-align:right}
+[data-key=sensor] button:first-child{grid-column:1/-1}
+</style>
+</head>
+<body>
+<div id="sim">
+<header><div class="grow1"><h1>Simulated box</h1><div class="muted">Not a real one. <a href="/" target="_blank">Open the app</a></div></div></header>
+<div id="offline" role="status" hidden>No answer from the simulator.</div>
+<div id="cards">
+
+<section class="card">
+<h2>Now</h2>
+<div class="rows">
+<div class="kv">In the box<strong id="air"></strong></div>
+<div class="kv">The sensor says<strong id="says"></strong></div>
+<div class="kv">Mister<strong id="mister"></strong></div>
+<div class="kv">Fans<strong id="fans"></strong></div>
+<div class="kv">Water tank<strong id="tank"></strong></div>
+<div class="kv">Board running for<strong id="uptime"></strong></div>
+</div>
+</section>
+
+<section class="card">
+<h2>Sensor</h2>
+<div class="grid2" data-key="sensor">
+<button class="btn" data-value="auto">Automatic</button>
+<button class="btn" data-value="hand">By hand</button>
+<button class="btn" data-value="stuck">Stuck</button>
+<button class="btn" data-value="high">Reads too high</button>
+<button class="btn" data-value="dead">Dead</button>
+</div>
+<div class="field"><label for="humidity">Humidity, %</label><div class="pair"><input type="range" data-key="humidity" min="0" max="100" aria-label="Humidity"><input type="number" id="humidity" data-key="humidity" min="0" max="100"></div></div>
+<div class="field"><label for="temperature">Temperature, &deg;C</label><div class="pair"><input type="range" data-key="temperature" min="0" max="50" step="0.1" aria-label="Temperature"><input type="number" id="temperature" data-key="temperature" min="0" max="50" step="0.1"></div></div>
+<p class="small">By hand holds until Automatic. The firmware takes it for a real reading: history and learned misting included. A dead sensor's banner comes after the settle time (3 min), so speed up.</p>
+</section>
+
+<section class="card">
+<h2>Box and room</h2>
+<div class="grid2" data-key="tank">
+<button class="btn" data-value="empty">Empty the tank</button>
+<button class="btn" data-value="full">Refill the tank</button>
+</div>
+<div class="field"><label for="room_humidity">Room humidity, %</label><div class="pair"><input type="range" data-key="room_humidity" min="0" max="100" aria-label="Room humidity"><input type="number" id="room_humidity" data-key="room_humidity" min="0" max="100"></div></div>
+<div class="field"><label for="room_temperature">Room temperature, &deg;C</label><div class="pair"><input type="range" data-key="room_temperature" min="0" max="40" aria-label="Room temperature"><input type="number" id="room_temperature" data-key="room_temperature" min="0" max="40"></div></div>
+<p class="small">A heating mat keeps the box at 27 &deg;C or more.</p>
+</section>
+
+<section class="card">
+<h2>Time and power</h2>
+<h3>Speed</h3>
+<div class="grid4" data-key="speed">
+<button class="btn tight" data-value="1">1x</button>
+<button class="btn tight" data-value="10">10x</button>
+<button class="btn tight" data-value="60">60x</button>
+<button class="btn tight" data-value="600">600x</button>
+</div>
+<h3>WiFi</h3>
+<div class="grid2" data-key="wifi">
+<button class="btn" data-value="on">On</button>
+<button class="btn" data-value="off">Lost</button>
+</div>
+<p class="small">This app stays connected either way: it does not go over the pretend radio. Back on, the box rejoins at its next try.</p>
+<h3>Power cut</h3>
+<div class="grid2" data-key="power_cut">
+<button class="btn red" data-value="60">Off for 1 min</button>
+<button class="btn red" data-value="3600">Off for 1 h</button>
+</div>
+</section>
+
+</div>
+</div>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const inputs = [...document.querySelectorAll('input[data-key]')];
+let pending = {}, busy = false, timer = 0, dragging = null;
+
+function send(key, value) {
+    delete pending[key];  // the latest goes last
+    pending[key] = value;
+    pump();
+}
+
+// One request at a time, so that an answer never undoes a later change.
+async function pump() {
+    if (busy) return;
+    busy = true;
+    clearTimeout(timer);
+    const changes = pending;
+    pending = {};
+    try {
+        const options = Object.keys(changes).length
+            ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changes) }
+            : {};
+        const response = await fetch(options.method ? '/sim/set' : '/sim/state', { ...options, signal: AbortSignal.timeout(5000) });
+        if (!response.ok) throw new Error(response.status);
+        const state = await response.json();
+        if (!Object.keys(pending).length) show(state);  // not over a change still to be sent
+        byId('offline').hidden = true;
+    } catch (e) {
+        byId('offline').hidden = false;
+    }
+    busy = false;
+    timer = setTimeout(pump, Object.keys(pending).length ? 0 : 500);
+}
+
+function duration(s) {
+    if (s < 60) return s + ' s';
+    if (s < 3600) return Math.floor(s / 60) + ' min ' + s % 60 + ' s';
+    return Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min';
+}
+
+function show(s) {
+    const reading = (h, t) => h.toFixed(1) + ' % · ' + t.toFixed(1) + ' °C';
+    byId('air').textContent = reading(s.air_humidity, s.air_temperature);
+    byId('says').textContent = s.sensor !== 'ok' ? (s.sensor === 'failed' ? 'nothing: failed' : 'nothing yet')
+        : reading(s.sensor_humidity, s.sensor_temperature) + (s.range === 'within' ? '' : ' (' + s.range + ' its range)');
+    byId('mister').textContent = s.mister ? 'on' : 'off';
+    byId('fans').textContent = s.fans ? 'on' : 'off';
+    byId('tank').textContent = s.tank_s <= 0 ? 'empty' : Math.round(100 * s.tank_s / s.tank_full_s) + ' % full';
+    byId('uptime').textContent = duration(s.uptime_s);
+    const values = {
+        humidity: Math.round(s.held_humidity), temperature: s.held_temperature.toFixed(1),
+        room_humidity: Math.round(s.room_humidity), room_temperature: Math.round(s.room_temperature)
+    };
+    for (const input of inputs) {
+        const typing = input.type === 'number' && input === document.activeElement;
+        if (!typing && input !== dragging) input.value = values[input.dataset.key];
+    }
+    const pressed = { sensor: s.mode, speed: String(s.speed), wifi: s.wifi ? 'on' : 'off' };
+    for (const [key, value] of Object.entries(pressed))
+        for (const button of document.querySelectorAll('[data-key=' + key + '] button'))
+            button.setAttribute('aria-pressed', button.dataset.value === value);
+}
+
+for (const button of document.querySelectorAll('button[data-value]')) {
+    const key = button.parentElement.dataset.key, value = button.dataset.value;
+    button.onclick = () => send(key, key === 'speed' || key === 'power_cut' ? Number(value) : value);
+}
+for (const input of inputs) {
+    input.addEventListener(input.type === 'range' ? 'input' : 'change', () => {
+        if (input.value !== '' && input.checkValidity()) send(input.dataset.key, Number(input.value));
+    });
+    if (input.type === 'range') input.addEventListener('pointerdown', () => { dragging = input; });
+}
+for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => { dragging = null; });
+pump();
+</script>
+</body>
+</html>

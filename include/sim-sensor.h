@@ -34,6 +34,8 @@ struct SensorElement
     double floorRh = 20;
     double dropoutChance = 0;  // of one read
     bool dead = false;         // every read fails
+    bool held = false;         // reads `hold` as it is, whatever the box does
+    AirState hold = {0, 0};
 
     AirState felt = {55, 21};
     SimRandom random;
@@ -55,8 +57,10 @@ struct SensorElement
         if (dead || dropped) return false;
         double rh = felt.humidity + offsetRh + noise;
         rh = rh > saturationRh ? saturationRh : rh < floorRh ? floorRh : rh;
+        if (held) rh = hold.humidity;
         humidityTenths = static_cast<uint16_t>(std::lround(rh) * 10);
-        temperatureTenths = static_cast<int16_t>(std::lround(felt.temperature * 10));
+        temperatureTenths =
+            static_cast<int16_t>(std::lround((held ? hold.temperature : felt.temperature) * 10));
         return true;
     }
 };
@@ -89,6 +93,8 @@ class SimDht11 : public SensorSource
             mHealth.failure(nowMs);
     }
     const SensorReading& reading() const override { return mHealth.reading(); }
+    // The next update reads at once: the simulator's page changed something.
+    void readNow() { mReadMs -= kReadIntervalMs; }
 
    private:
     SensorElement& mElement;
