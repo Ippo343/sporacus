@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cinttypes>
 
+#include "event-recorder.h"
 #include "flash-layout.h"
 #include "history-recorder.h"
 #include "history.h"
@@ -15,7 +16,7 @@
 
 namespace
 {
-constexpr uint32_t kQueueLength = 32;  // over 2 minutes of records
+constexpr uint32_t kQueueLength = 64;  // a reset of all settings, and minutes of records
 constexpr uint32_t kStackBytes = 4096;
 constexpr uint32_t kNoWindowMs = 5000;  // go on without one, should the sensor stop announcing
 constexpr char kNamespace[] = "history";
@@ -51,16 +52,24 @@ class PartitionFlash : public Flash
 
 struct Message
 {
-    bool clock;
+    enum class Kind : uint8_t
+    {
+        Sample,
+        Clock,
+        Event,
+    };
+    Kind kind;
     Tier tier;
     uint32_t uptimeS;
     uint32_t unixS;
     Sample sample;
+    Event event;
 };
 
 PartitionFlash flash;
 History history(flash);
 HistoryRecorder recorder;
+EventRecorder events;
 QueueHandle_t queue = nullptr;
 TaskHandle_t task = nullptr;
 std::atomic<uint32_t> boot{0};
@@ -98,8 +107,10 @@ void run(void*)
         Message message;
         while (xQueueReceive(queue, &message, 0) == pdTRUE)
         {
-            if (message.clock)
+            if (message.kind == Message::Kind::Clock)
                 history.clockKnown(message.unixS, message.uptimeS);
+            else if (message.kind == Message::Kind::Event)
+                history.append(message.event);
             else
                 history.append(message.tier, message.uptimeS, message.sample);
         }
@@ -107,7 +118,7 @@ void run(void*)
 }
 }  // namespace
 
-void HistoryTask::begin()
+void HistoryTask::begin(uint8_t resetReason)
 {
     const esp_partition_t* partition = esp_partition_find_first(
         ESP_PARTITION_TYPE_DATA, static_cast<esp_partition_subtype_t>(FlashLayout::kHistorySubtype),
@@ -115,18 +126,22 @@ void HistoryTask::begin()
     if (partition == nullptr || partition->size != FlashLayout::kHistorySize) return;
     flash.partition = partition;
     queue = xQueueCreate(kQueueLength, sizeof(Message));
-    if (queue != nullptr)
-        xTaskCreatePinnedToCore(run, "history", kStackBytes, nullptr, tskIDLE_PRIORITY + 1, &task,
-                                0);
+    if (queue == nullptr) return;
+    Event boot;
+    boot.code = resetReason;
+    send({Message::Kind::Event, Tier::Fine, 0, 0, Sample(), boot});
+    xTaskCreatePinnedToCore(run, "history", kStackBytes, nullptr, tskIDLE_PRIORITY + 1, &task, 0);
 }
 
-void HistoryTask::update(uint64_t uptimeMs, const SensorReading& reading, bool injected, bool fans,
-                         bool mister)
+void HistoryTask::update(uint64_t uptimeMs, const Control& control)
 {
     if (task == nullptr) return;
-    recorder.update(uptimeMs, reading, injected, fans, mister,
+    recorder.update(uptimeMs, control.sensor.reading(), control.sensor.injected(),
+                    control.outputs().fans, control.outputs().mister,
                     [](Tier tier, uint32_t startS, const Sample& sample)
-                    { send({false, tier, startS, 0, sample}); });
+                    { send({Message::Kind::Sample, tier, startS, 0, sample, Event()}); });
+    events.update(uptimeMs, control, [](const Event& event)
+                  { send({Message::Kind::Event, Tier::Fine, 0, 0, Sample(), event}); });
 }
 
 void HistoryTask::window(bool quiet)
@@ -140,7 +155,7 @@ bool HistoryTask::clockKnown(uint32_t unixS)
 {
     if (task == nullptr) return false;
     const uint32_t uptimeS = static_cast<uint32_t>(esp_timer_get_time() / 1000000);
-    return send({true, Tier::Fine, uptimeS, unixS, Sample()});
+    return send({Message::Kind::Clock, Tier::Fine, uptimeS, unixS, Sample(), Event()});
 }
 
 void HistoryTask::printStatus()

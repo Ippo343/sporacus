@@ -178,7 +178,7 @@ void setup()
     SerialConsole::begin();
     enableLoopWDT();  // the core feeds it between loop() calls
     sensor.begin(millis());
-    HistoryTask::begin();
+    HistoryTask::begin(static_cast<uint8_t>(esp_reset_reason()));
 }
 
 void loop()
@@ -194,9 +194,7 @@ void loop()
     pollConsole(nowMs);
     const GuardResult outputs = control.update(nowMs);
     Relays::write(outputs);
-    HistoryTask::update(static_cast<uint64_t>(esp_timer_get_time()) / 1000,
-                        control.sensor.reading(), control.sensor.injected(), outputs.fans,
-                        outputs.mister);
+    HistoryTask::update(static_cast<uint64_t>(esp_timer_get_time()) / 1000, control);
     HistoryTask::window(sensor.idleFor(millis(), HistoryTask::kWindowMs));
     printSensor(nowMs);
     if (rebootPending && nowMs - rebootAskedMs >= kRebootDelayMs) ESP.restart();

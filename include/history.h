@@ -1,12 +1,21 @@
 #pragma once
 
-// The three tiers on flash: writing them, and reading them back oldest first. Not thread safe: a
-// reader in another task needs one lock around every call of both.
+// The three tiers and the event log on flash: writing them, and reading them back oldest first. Not
+// thread safe: a reader in another task needs one lock around every call of both.
 
 #include <cstdint>
 
+#include "event-record.h"
 #include "history-record.h"
 #include "ring-log.h"
+
+constexpr uint8_t kEventTierId = 3;
+constexpr uint32_t kLogs = kTiers + 1;  // the tiers, then the events
+constexpr uint32_t kEventMarkSlots = kMarkSize / kEventSlot;
+// What is surely there, in one-slot events.
+constexpr uint32_t kEventCapacity = (FlashLayout::kEvents.size / Flash::kSectorSize - 2) *
+                                    (RingLog::slotsPerSector(kEventSlot) - kEventMarkSlots);
+static_assert(kEventCapacity >= 60 * 540, "events hold less than 60 days at 540 a day");
 
 class History
 {
@@ -19,7 +28,8 @@ class History
     explicit History(Flash& flash)
         : mLogs{{flash, spec(Tier::Fine).area, 0, spec(Tier::Fine).slotSize},
                 {flash, spec(Tier::Medium).area, 1, spec(Tier::Medium).slotSize},
-                {flash, spec(Tier::Coarse).area, 2, spec(Tier::Coarse).slotSize}}
+                {flash, spec(Tier::Coarse).area, 2, spec(Tier::Coarse).slotSize},
+                {flash, FlashLayout::kEvents, kEventTierId, kEventSlot}}
     {
     }
 
@@ -28,11 +38,11 @@ class History
     uint32_t mount(uint32_t storedBoot)
     {
         uint32_t last = storedBoot;
-        for (uint32_t i = 0; i < kTiers; ++i)
+        for (uint32_t i = 0; i < kLogs; ++i)
         {
             mLogs[i].mount();
             mWriters[i] = Writer();
-            const uint32_t found = newestBoot(mLogs[i], kTierSpecs[i]);
+            const uint32_t found = newestBoot(mLogs[i], markSlots(i));
             if (found > last) last = found;
         }
         mBoot = last + 1;
@@ -63,6 +73,29 @@ class History
         return writer.open;
     }
 
+    // `event.uptimeS` is when it happened: now, for events in the order they happen.
+    bool append(const Event& event)
+    {
+        Writer& writer = mWriters[kTiers];
+        RingLog& log = mLogs[kTiers];
+        const uint32_t slots = EventRecord::slotsOf(event);
+
+        uint8_t buffer[kMarkSize + 2 * kEventSlot];
+        uint32_t used = 0;
+        // nextS holds the mark's uptime.
+        if (!writer.open || event.uptimeS < writer.nextS ||
+            event.uptimeS - writer.nextS > kEventMaxDelta || !log.fits(slots))
+        {
+            writer.seed = HistoryRecord::encodeMark(buffer, {mBoot, event.uptimeS, mOffset});
+            writer.nextS = event.uptimeS;
+            used = kMarkSize;
+        }
+        EventRecord::encode(buffer + used, event, writer.nextS, writer.seed);
+        used += slots * kEventSlot;
+        writer.open = log.append(buffer, used / kEventSlot);
+        return writer.open;
+    }
+
     // Dates everything this boot has written or will write. False if the time cannot be real.
     bool clockKnown(uint32_t unixS, uint32_t uptimeS)
     {
@@ -82,6 +115,11 @@ class History
             writer.seed = seed;
             writer.open = writer.open && written;
         }
+        mWriters[kTiers].open = false;  // a new mark, with the offset
+        Event event;
+        event.uptimeS = uptimeS;
+        event.kind = EventKind::ClockSet;
+        append(event);
         return true;
     }
 
@@ -89,11 +127,11 @@ class History
     // turns, so one that keeps failing does not keep the others from trying again.
     bool prepare()
     {
-        for (uint32_t i = 0; i < kTiers; ++i)
+        for (uint32_t i = 0; i < kLogs; ++i)
         {
-            const uint32_t tier = (mNextPrepare + i) % kTiers;
-            if (!mLogs[tier].prepare()) continue;
-            mNextPrepare = (tier + 1) % kTiers;
+            const uint32_t log = (mNextPrepare + i) % kLogs;
+            if (!mLogs[log].prepare()) continue;
+            mNextPrepare = (log + 1) % kLogs;
             return true;
         }
         return false;
@@ -102,6 +140,7 @@ class History
     uint32_t boot() const { return mBoot; }
     uint32_t offset() const { return mOffset; }
     const RingLog& log(Tier tier) const { return mLogs[static_cast<uint32_t>(tier)]; }
+    const RingLog& events() const { return mLogs[kTiers]; }
 
    private:
     struct Writer
@@ -112,7 +151,7 @@ class History
     };
 
     // The boot of the last mark in the newest sector that has one.
-    static uint32_t newestBoot(const RingLog& log, const TierSpec& tier)
+    static uint32_t newestBoot(const RingLog& log, uint32_t markSlots)
     {
         for (uint32_t back = 0; back < log.sectors() && back < log.newestSeq(); ++back)
         {
@@ -120,13 +159,13 @@ class History
             if (!log.holds(seq)) continue;
             uint32_t boot = 0;
             const uint32_t sector = log.sectorOf(seq);
-            for (uint32_t slot = 0; slot + tier.markSlots() <= log.slots(); ++slot)
+            for (uint32_t slot = 0; slot + markSlots <= log.slots(); ++slot)
             {
                 uint8_t bytes[kMarkSize];
                 HistoryRecord::Mark mark;
                 uint16_t seed;
                 if (log.readSlots(sector, slot, bytes, 1) && bytes[0] == HistoryRecord::kMark &&
-                    log.readSlots(sector, slot, bytes, tier.markSlots()) &&
+                    log.readSlots(sector, slot, bytes, markSlots) &&
                     HistoryRecord::decodeMark(bytes, mark, seed))
                     boot = mark.boot;
             }
@@ -135,11 +174,16 @@ class History
         return 0;
     }
 
-    RingLog mLogs[kTiers];
-    Writer mWriters[kTiers];
+    static uint32_t markSlots(uint32_t log)
+    {
+        return log < kTiers ? kTierSpecs[log].markSlots() : kEventMarkSlots;
+    }
+
+    RingLog mLogs[kLogs];
+    Writer mWriters[kLogs];
     uint32_t mBoot = 0;
     uint32_t mOffset = 0;
-    uint32_t mNextPrepare = 0;  // the tier prepare() looks at first
+    uint32_t mNextPrepare = 0;  // the log prepare() looks at first
 };
 
 struct HistoryEntry
@@ -159,8 +203,15 @@ struct HistoryPosition
     uint32_t uptimeS = 0;
 };
 
-// Walks one tier oldest to newest, a little per call, while the History goes on writing.
-class HistoryReader
+struct EventEntry
+{
+    uint32_t boot;
+    uint32_t unixS;  // 0 while unknown
+    Event event;
+};
+
+// Walks a log oldest to newest, a little per call, while the History goes on writing.
+class LogWalker
 {
    public:
     using Position = HistoryPosition;
@@ -174,18 +225,6 @@ class HistoryReader
 
     static constexpr uint32_t kSlotsPerStep = 32;
 
-    HistoryReader(const History& history, Tier tier, const Position& from = Position())
-        : mHistory(history),
-          mTier(spec(tier)),
-          mLog(history.log(tier)),
-          mFrom(from),
-          mAt{from.seq, 0},
-          mAny(from.boot != 0),
-          mBoot(from.boot),
-          mUptimeS(from.uptimeS)
-    {
-    }
-
     // Where to continue from.
     Position position() const
     {
@@ -193,7 +232,22 @@ class HistoryReader
         return {mAt.seq, mAt.slot, mAny ? mBoot : 0, mUptimeS};
     }
 
-    Step next(HistoryEntry& entry)
+   protected:
+    LogWalker(const History& history, const RingLog& log, uint32_t markSlots, const Position& from)
+        : mAny(from.boot != 0),
+          mBoot(from.boot),
+          mUptimeS(from.uptimeS),
+          mHistory(history),
+          mLog(log),
+          mMarkSlots(markSlots),
+          mFrom(from),
+          mAt{from.seq, 0}
+    {
+    }
+
+    // Calls `record(sector, slot, bytes)` for each slot after a mark, until it returns true.
+    template <typename Record>
+    Step walk(Record&& record)
     {
         const uint32_t newest = mLog.newestSeq();
         if (newest == 0) return Step::End;
@@ -214,46 +268,23 @@ class HistoryReader
             {
                 HistoryRecord::Mark mark;
                 uint16_t seed;
-                if (slot + mTier.markSlots() <= mLog.slots() &&
-                    mLog.readSlots(sector, slot, bytes, mTier.markSlots()) &&
+                if (slot + mMarkSlots <= mLog.slots() &&
+                    mLog.readSlots(sector, slot, bytes, mMarkSlots) &&
                     HistoryRecord::decodeMark(bytes, mark, seed))
                 {
                     mMarked = true;
                     mMark = mark;
                     mSeed = seed;
-                    mFirst = slot + mTier.markSlots();
+                    mFirst = slot + mMarkSlots;
                     mAt.slot = mFirst;
                 }
                 continue;
             }
-            Sample sample;
-            if (!mMarked || !HistoryRecord::decodeData(bytes, mTier, mSeed, sample)) continue;
-            if (mAt.seq == mFrom.seq && slot < mFrom.slot) continue;
-            const uint32_t uptimeS = mMark.uptimeS + (slot - mFirst) * mTier.periodS;
-            const uint32_t offset = offsetOf(mMark.boot);
-            entry = {mMark.boot, uptimeS, offset == 0 ? 0 : offset + uptimeS,
-                     mAny && (mMark.boot != mBoot || uptimeS != mUptimeS + mTier.periodS), sample};
-            mAny = true;
-            mBoot = mMark.boot;
-            mUptimeS = uptimeS;
-            return Step::Entry;
+            if (!mMarked || (mAt.seq == mFrom.seq && slot < mFrom.slot)) continue;
+            if (record(sector, slot, bytes)) return Step::Entry;
         }
         if (mAt.seq == newest) return Step::End;
         return leave(newest);
-    }
-
-   private:
-    void enter(uint32_t seq)
-    {
-        mAt = {seq, 0};
-        mMarked = false;
-    }
-
-    Step leave(uint32_t newest)
-    {
-        if (mAt.seq >= newest) return Step::End;
-        enter(mAt.seq + 1);
-        return Step::More;
     }
 
     // The latest offset any mark of that boot carries: from here on, the last sector that starts
@@ -279,21 +310,51 @@ class HistoryReader
         return mDatedOffset;
     }
 
+    void passed(uint32_t uptimeS)
+    {
+        mAny = true;
+        mBoot = mMark.boot;
+        mUptimeS = uptimeS;
+    }
+
+    void skip() { ++mAt.slot; }
+
+    HistoryRecord::Mark mMark{};  // of the sector being read
+    uint16_t mSeed = 0;
+    uint32_t mFirst = 0;  // slot of the first record after the mark
+    bool mAny;
+    uint32_t mBoot;
+    uint32_t mUptimeS;
+
+   private:
+    void enter(uint32_t seq)
+    {
+        mAt = {seq, 0};
+        mMarked = false;
+    }
+
+    Step leave(uint32_t newest)
+    {
+        if (mAt.seq >= newest) return Step::End;
+        enter(mAt.seq + 1);
+        return Step::More;
+    }
+
     // The next sound mark at or after `slot`, which ends up behind it.
     bool findMark(uint32_t seq, uint32_t& slot, HistoryRecord::Mark& mark) const
     {
         if (!mLog.holds(seq)) return false;
         const uint32_t sector = mLog.sectorOf(seq);
-        for (; slot + mTier.markSlots() <= mLog.slots(); ++slot)
+        for (; slot + mMarkSlots <= mLog.slots(); ++slot)
         {
             uint8_t bytes[kMarkSize];
             uint16_t seed;
             if (!mLog.readSlots(sector, slot, bytes, 1) || bytes[0] != HistoryRecord::kMark)
                 continue;
-            if (mLog.readSlots(sector, slot, bytes, mTier.markSlots()) &&
+            if (mLog.readSlots(sector, slot, bytes, mMarkSlots) &&
                 HistoryRecord::decodeMark(bytes, mark, seed))
             {
-                slot += mTier.markSlots();
+                slot += mMarkSlots;
                 return true;
             }
         }
@@ -301,17 +362,77 @@ class HistoryReader
     }
 
     const History& mHistory;
-    const TierSpec& mTier;
+
+   protected:
     const RingLog& mLog;
+
+   private:
+    const uint32_t mMarkSlots;
     const Position mFrom;
     Position mAt;          // seq and slot only
-    bool mMarked = false;  // the mark below is this sector's
-    HistoryRecord::Mark mMark{};
-    uint16_t mSeed = 0;
-    uint32_t mFirst = 0;  // slot of the first record after the mark
-    bool mAny = false;
-    uint32_t mBoot = 0;
-    uint32_t mUptimeS = 0;
+    bool mMarked = false;  // mMark is this sector's
     uint32_t mDatedBoot = 0;
     uint32_t mDatedOffset = 0;
+};
+
+// Walks one tier.
+class HistoryReader : public LogWalker
+{
+   public:
+    HistoryReader(const History& history, Tier tier, const Position& from = Position())
+        : LogWalker(history, history.log(tier), spec(tier).markSlots(), from), mTier(spec(tier))
+    {
+    }
+
+    Step next(HistoryEntry& entry)
+    {
+        return walk(
+            [&](uint32_t, uint32_t slot, uint8_t* bytes)
+            {
+                Sample sample;
+                if (!HistoryRecord::decodeData(bytes, mTier, mSeed, sample)) return false;
+                const uint32_t uptimeS = mMark.uptimeS + (slot - mFirst) * mTier.periodS;
+                const uint32_t offset = offsetOf(mMark.boot);
+                entry = {mMark.boot, uptimeS, offset == 0 ? 0 : offset + uptimeS,
+                         mAny && (mMark.boot != mBoot || uptimeS != mUptimeS + mTier.periodS),
+                         sample};
+                passed(uptimeS);
+                return true;
+            });
+    }
+
+   private:
+    const TierSpec& mTier;
+};
+
+// Walks the event log.
+class EventReader : public LogWalker
+{
+   public:
+    EventReader(const History& history, const Position& from = Position())
+        : LogWalker(history, history.events(), kEventMarkSlots, from)
+    {
+    }
+
+    Step next(EventEntry& entry)
+    {
+        return walk(
+            [&](uint32_t sector, uint32_t slot, uint8_t* bytes)
+            {
+                Event event;
+                if (!EventRecord::decode(bytes, mMark.uptimeS, mSeed, event)) return false;
+                if (EventRecord::slotsOf(event) == 2)
+                {
+                    uint8_t extra[kEventSlot];
+                    if (slot + 1 >= mLog.slots() || !mLog.readSlots(sector, slot + 1, extra, 1) ||
+                        !EventRecord::decodeExtra(extra, mSeed, event))
+                        return false;
+                    skip();
+                }
+                const uint32_t offset = offsetOf(mMark.boot);
+                entry = {mMark.boot, offset == 0 ? 0 : offset + event.uptimeS, event};
+                passed(event.uptimeS);
+                return true;
+            });
+    }
 };

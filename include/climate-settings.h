@@ -54,7 +54,8 @@ struct SettingDef
     int32_t step;
 };
 
-// The guard cuts a run at 60 s, so no pulse is longer.
+// The guard cuts a run at 60 s, so no pulse is longer. Only add rows at the end: events on flash
+// name a setting by its index.
 inline constexpr SettingDef kSettings[] = {
     {"target", SettingUnit::Humidity, &ClimateSettings::target, 900, 500, 1000, 1},
     {"dry_offset", SettingUnit::Humidity, &ClimateSettings::dryOffset, 50, 10, 300, 1},
