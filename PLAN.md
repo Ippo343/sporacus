@@ -497,7 +497,7 @@ From simulated weeks with guessed box and sensor constants. Nothing was changed.
   keeps clearing the suspicion, so the mister runs dry for about 6,500 s in the 24 h after the tank empties, against about 1,550 s at 3 %. **For the user:**
   once the real mister's strength is known, 3 % is probably better if it is a strong one.
 - **In a room already at 85 % an empty tank is never noticed**, since pulses at 85 % or more don't count. **For the user:** reported only.
-- **A long `mister_rest` setting can delay forced fresh air** by up to that rest. **For the user:** reported only.
+- **A long `rest` setting can delay forced fresh air** by up to that rest. **For the user:** reported only.
 - **Fresh air can start while the mister is switched on by hand.** Kept as it is: whoever switches it on is looking at the box.
 - Defaults otherwise look sound: average humidity 93 % in a normal room (55 %) and 91 % in a very dry one (30 %), at or above 85 % for
   98 % and 95 % of the time, and never more than 34 min without fresh air.
