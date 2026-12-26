@@ -30,7 +30,7 @@ One relay, several reasons to run. In priority order:
 3. **Emergency cooling**: a last resort, because it dries the box out. Vent above 35 °C (configurable), stop once it is
    1 °C below. The heating mat's own controller handles normal temperature.
 4. **Mist spread**: a burst of a few seconds, a set delay after each mist pulse. 0 disables it.
-5. **Fresh air**: every X min for Y min, starting at 1 min every 15 min, but **humidity comes first** (see Mister). With
+5. **Fresh air**: starting at 1 min every 30 min, run length adjustable in 10 s steps from 10 s to 5 min, but **humidity comes first** (see Mister). With
    a failed sensor it simply follows the timer. Needs no clock.
 
 The UI always shows the current reason, see "Explaining itself".
@@ -97,6 +97,33 @@ The UI always shows the current reason, see "Explaining itself".
 ### Without a grow in progress
 
 Fans and mister stay off until a grow is started. Live readings and manual override still work.
+
+### Settings
+
+- Every number in the control rules is a setting with a default, not a constant. Changes apply at once, no restart.
+- Each is defined once, with its default, limits and step. Validation, storage, console and web page all use that.
+- The app shows the everyday ones (see the mockups). The rest, such as band limits and empty-tank limits, can be changed
+  from the console. **(split proposed)**
+- "Longest mist run" and rest are settings too, but `OutputGuard`'s absolute limits (120 s, 10 s) are fixed in code on
+  purpose. The guard can't be changed at runtime yet: to be added with settings storage.
+
+### After a power cut
+
+The box picks up the grow by itself, with nobody there and without WiFi. **(details proposed)**
+
+- **Saved the moment it changes:** the active grow and its start date, settings, and "tank probably empty". The learned
+  misting is saved every hour. A half-written value falls back to the last good one, never to "no grow".
+- **At start:** relays off, wait for a first good reading, then normal control. The mister rests 30 s first. Fresh air
+  counts as due at once, under the usual humidity rules, because the air has been standing.
+- **Deliberately forgotten:** manual overrides and the pulse or fan run that was in progress.
+- **Never blocked by WiFi:** a router often starts slower than the box. It keeps retrying the saved network, also while
+  its own access point is up.
+- **Visible afterwards:** the outage is in the event list and leaves a gap in the charts. Its length comes from the last
+  record and the time once known. Telegram message if it lasted more than 2 min.
+- **Finishing a grow** is resumed if the power goes halfway: report first, then clear.
+- **Repeated crashes** look different from power cuts (the board knows why it restarted): 3 crashes in an hour raise a fault.
+- Known gap: while the power is out nothing works and nobody is told. That would need a battery or an outside monitor.
+- Tests: the simulator cuts the power at random moments; the board harness reboots mid-pulse and mid-write.
 
 ### Explaining itself
 
@@ -296,9 +323,9 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 ## 8. Build order (proposed)
 
 1. Repository, `AGENTS.md`, adapted `/prep-pr`, build and test setup. **Done 2026-12-26.**
-2. Board bring-up, in two tasks: (a) relays, output guard, sensor, **done 2026-12-26**; (b) God mode console, **done 2026-12-26**, and board test harness. Pins: sensor GPIO4, fans GPIO5, mister GPIO6.
+2. Board bring-up, in two tasks: (a) relays, output guard, sensor, **done 2026-12-26**; (b) God mode console and board test harness, **done 2026-12-26**. Pins: sensor GPIO4, fans GPIO5, mister GPIO6.
 3. In two tasks: (a) control logic; (b) simulator, learned misting, and the explanation texts.
-4. History store.
+4. In two tasks: (a) saved settings, grow state and power-cut recovery; (b) history store.
 5. WiFi, access point, web server.
 6. Web app, from the approved mockups.
 7. Alerts and Telegram.
