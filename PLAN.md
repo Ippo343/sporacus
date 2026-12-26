@@ -170,9 +170,10 @@ So nobody has to remember the rules, and friends can look them up instead of ask
 - Only during a grow. Without one, the app still shows a failed sensor.
 - **Commands from Telegram**, wanted by the user 2026-12-26. Built after the alerts, as a task of its own:
   - `/status` answers with the live status text and readings.
-  - **(list proposed)** `/mist on|off <min>`, `/fans on|off <min>`, `/auto` (back to automatic), `/refilled`, `/help`. The same as the
-    buttons in the app: overrides expire by themselves and `OutputGuard` still applies.
-  - Not from Telegram: settings, WiFi, starting or finishing a grow. A typo there could cost a grow or its data.
+  - `/settings` lists the settings with their values; `/set <name> <value>` changes one, for example `/set target 88`. The same limits
+    and checks as everywhere else, and the answer shows the old and the new value. `/help` lists the commands.
+  - No manual mist or fan commands: the user finds them unnecessary. Not from Telegram either: WiFi, the bot's own connection,
+    starting or finishing a grow. **(this last line proposed)**
   - Only the connected chat is obeyed; everyone else is ignored. In a group, every member can use the commands.
   - Commands older than 2 min are not carried out, so nothing old runs after an outage. Each command gets an answer and an event.
   - The box asks Telegram for messages, so the router needs no change. Check that the memory for the open connection is there.
@@ -419,5 +420,3 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
   turned out to risk losing history after a brief failure.
 - **Explainer wording:** the "How Sporacus decides" page already describes alerts, WiFi and power-cut recovery, which are still being
   built. The alternative was to leave them out and add them later.
-- **Which commands Telegram accepts:** status, mist, fans, auto and refilled, but no settings and no starting or finishing a
-  grow. The alternative is allowing everything the app can do, with a confirmation for the risky ones.
