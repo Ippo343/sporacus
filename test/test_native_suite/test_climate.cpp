@@ -138,7 +138,7 @@ TEST(test_climate_the_defaults)
     TEST_ASSERT_EQUAL_INT32(340, s.coolingStop);
     TEST_ASSERT_EQUAL_INT32(5, s.tankPulses);
     TEST_ASSERT_EQUAL_INT32(120, s.tankMisting);
-    TEST_ASSERT_EQUAL_INT32(10, s.tankRise);
+    TEST_ASSERT_EQUAL_INT32(50, s.tankRise);
     TEST_ASSERT_EQUAL_INT32(3600, s.testInterval);
     TEST_ASSERT_EQUAL_INT32(10, s.fallbackPulse);
     TEST_ASSERT_EQUAL_INT32(600, s.fallbackInterval);
@@ -245,7 +245,7 @@ TEST(test_climate_a_resumed_suspicion_tests_at_once_and_clears_only_on_a_rise)
     rig.wait(200);
     TEST_ASSERT_TRUE(rig.d.tankSuspected);
     TEST_ASSERT_FALSE(rig.d.mister);
-    rig.humidity(720);
+    rig.humidity(750);
     rig.wait(1);
     TEST_ASSERT_FALSE(rig.d.tankSuspected);
 }
@@ -638,14 +638,14 @@ TEST(test_climate_two_minutes_of_misting_suspect_the_tank)
     TEST_ASSERT_EQUAL_UINT32(120000, rig.d.streakMs);
 }
 
-TEST(test_climate_a_rise_of_1_percent_resets_the_streak)
+TEST(test_climate_a_rise_of_5_percent_resets_the_streak)
 {
     Rig rig(700);
     rig.pulses(1);
-    rig.humidity(709);
+    rig.humidity(749);
     rig.pulses(1);
     TEST_ASSERT_EQUAL_UINT8(2, rig.d.streakPulses);
-    rig.humidity(710);
+    rig.humidity(750);
     rig.wait(1);
     TEST_ASSERT_EQUAL_UINT8(0, rig.d.streakPulses);
     TEST_ASSERT_FALSE(rig.d.tankSuspected);
@@ -683,7 +683,7 @@ TEST(test_climate_a_rise_after_a_test_pulse_clears_the_suspicion)
     suspect(rig);
     rig.humidity(700);
     TEST_ASSERT_TRUE(rig.nextPulse() > 0);
-    rig.humidity(710);  // above the reading before the test pulse, not above the old one
+    rig.humidity(750);  // above the reading before the test pulse, not above the old one
     rig.wait(1);
     TEST_ASSERT_FALSE(rig.d.tankSuspected);
 }
@@ -851,7 +851,7 @@ TEST(test_climate_a_rise_across_a_dropout_is_still_a_rise)
     rig.sensor(SensorState::Failed);
     rig.wait(12);
     rig.sensor(SensorState::Ok);
-    rig.humidity(740);
+    rig.humidity(750);
     rig.wait(1);
     TEST_ASSERT_EQUAL_UINT8(0, rig.d.streakPulses);
 }

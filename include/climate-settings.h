@@ -84,7 +84,7 @@ inline constexpr SettingDef kSettings[] = {
     {"cooling_stop", SettingUnit::Temperature, &ClimateSettings::coolingStop, 340, 150, 449, 1},
     {"tank_pulses", SettingUnit::Count, &ClimateSettings::tankPulses, 5, 2, 20, 1},
     {"tank_misting", SettingUnit::Seconds, &ClimateSettings::tankMisting, 120, 20, 600, 1},
-    {"tank_rise", SettingUnit::Humidity, &ClimateSettings::tankRise, 10, 1, 100, 1},
+    {"tank_rise", SettingUnit::Humidity, &ClimateSettings::tankRise, 50, 1, 100, 1},
     {"test_interval", SettingUnit::Seconds, &ClimateSettings::testInterval, 3600, 600, 14400, 60},
     {"fallback_pulse", SettingUnit::Seconds, &ClimateSettings::fallbackPulse, 10, 1, 120, 1},
     // PLAN.md: never more than a pulse every 5 min, never less than one an hour.

@@ -119,9 +119,6 @@ TEST(test_sim_hot_day_is_vented_and_still_misted)
 TEST(test_sim_empty_tank_is_noticed_and_the_refill_found)
 {
     Simulation sim;
-    // With noise, one 1 % flicker clears the alarm (tank_rise is the DHT11's resolution) and the
-    // dry misting is two to three times this bound: `simulate tank` shows it.
-    sim.element.noiseRh = 0;
     runChecked(sim, "tank", 36 * kHour);
     TEST_ASSERT_TRUE(sim.board->control.decision().tankSuspected);
     // What led to the alarm, then one test pulse an hour.

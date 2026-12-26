@@ -509,6 +509,8 @@ From simulated weeks with guessed box and sensor constants. Nothing was changed.
   average humidity fell from 83 % to 81 or 68 %. At 1 % there were none. An empty tank is found equally fast (20 to 30 min) at any value. The price of 1 %: noise
   keeps clearing the suspicion, so the mister runs dry for about 6,500 s in the 24 h after the tank empties, against about 1,550 s at 3 %. **For the user:**
   once the real mister's strength is known, 3 % is probably better if it is a strong one.
+  **The user set 5 % on 2026-12-26**, to be checked on the bench with the real mister. In the
+  simulator 5 % gives the weak mister in a dry room the same false "tank empty" as 2 or 3 %.
 - **In a room already at 85 % an empty tank is never noticed**, since pulses at 85 % or more don't count. **For the user:** reported only.
 - **A long `rest` setting can delay forced fresh air** by up to that rest. **For the user:** reported only.
 - **Fresh air can start while the mister is switched on by hand.** Kept as it is: whoever switches it on is looking at the box.
