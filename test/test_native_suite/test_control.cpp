@@ -91,3 +91,31 @@ TEST(test_injected_failure_and_return_to_the_real_sensor)
     rig.control.sensor.clear();
     TEST_ASSERT_TRUE(rig.control.sensor.reading().state == SensorState::Ok);
 }
+
+TEST(test_boot_rest_delays_the_first_pulse_without_losing_it)
+{
+    FakeSensor real(TrustedRange{200, 900});
+    real.set(220, 800);
+    Control control(real, TrustedRange{200, 900});
+    control.grow = true;
+    uint32_t onMs = 0;
+    for (uint32_t ms = 0; ms <= 100000; ms += 100)
+        if (control.update(ms).mister) onMs += 100;
+    TEST_ASSERT_EQUAL_UINT32(20000, onMs);
+    TEST_ASSERT_EQUAL_UINT32(20000, control.decision().lastPulseMs);
+}
+
+TEST(test_a_console_mist_is_settled_after_before_the_controller_mists)
+{
+    FakeSensor real(TrustedRange{200, 900});
+    real.set(220, 950);
+    Control control(real, TrustedRange{200, 900});
+    control.grow = true;
+    control.update(0);
+    control.mister.start(40000, 40000);
+    for (uint32_t ms = 40000; ms < 80000; ms += 100) control.update(ms);
+    real.set(220, 800);
+    for (uint32_t ms = 80000; ms < 250000; ms += 100) TEST_ASSERT_FALSE(control.update(ms).mister);
+    for (uint32_t ms = 250000; ms < 270000; ms += 100) control.update(ms);
+    TEST_ASSERT_TRUE(control.requested().mister);
+}

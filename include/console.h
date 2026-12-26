@@ -1,7 +1,8 @@
 #pragma once
 
 // The serial console's commands: one line in, one line of JSON out. To add a verb, write a handler
-// and give it a row in kVerbs (and in docs/console.md).
+// and give it a row in kVerbs (and in docs/console.md; the climate ones are in
+// docs/console-climate.md).
 
 #include <cinttypes>
 #include <cstdarg>
@@ -260,6 +261,222 @@ inline const char* mister(Call& call)
     return request(call, call.control.mister, kMaxMisterS, "seconds must be 1 to 120");
 }
 
+inline const char* fanReasonName(FanReason reason)
+{
+    constexpr const char* kNames[] = {"idle",    "no-grow", "sensor-waiting", "override",
+                                      "cooling", "spread",  "fresh-air"};
+    static_assert(sizeof(kNames) / sizeof(*kNames) ==
+                  static_cast<uint32_t>(FanReason::FreshAir) + 1);
+    return kNames[static_cast<uint8_t>(reason)];
+}
+
+inline const char* misterReasonName(MisterReason reason)
+{
+    constexpr const char* kNames[] = {"no-grow",       "sensor-waiting", "override",
+                                      "pulse",         "test-pulse",     "fallback-pulse",
+                                      "fine",          "settling",       "awaiting-reading",
+                                      "fresh-air",     "fresh-air-turn", "tank-empty",
+                                      "fallback-wait", "dropout"};
+    static_assert(sizeof(kNames) / sizeof(*kNames) ==
+                  static_cast<uint32_t>(MisterReason::Dropout) + 1);
+    return kNames[static_cast<uint8_t>(reason)];
+}
+
+inline const char* freshHoldName(FreshHold hold)
+{
+    constexpr const char* kNames[] = {"none",     "humidity",         "pulse",
+                                      "settling", "awaiting-reading", "override",
+                                      "cooling",  "dropout"};
+    static_assert(sizeof(kNames) / sizeof(*kNames) ==
+                  static_cast<uint32_t>(FreshHold::Dropout) + 1);
+    return kNames[static_cast<uint8_t>(hold)];
+}
+
+inline const char* bandName(Band band)
+{
+    constexpr const char* kNames[] = {"unknown", "fine", "top-up", "dry", "emergency"};
+    static_assert(sizeof(kNames) / sizeof(*kNames) == static_cast<uint32_t>(Band::Emergency) + 1);
+    return kNames[static_cast<uint8_t>(band)];
+}
+
+inline const char* pulseName(PulseKind kind)
+{
+    constexpr const char* kNames[] = {"none", "control", "test", "fallback"};
+    static_assert(sizeof(kNames) / sizeof(*kNames) ==
+                  static_cast<uint32_t>(PulseKind::Fallback) + 1);
+    return kNames[static_cast<uint8_t>(kind)];
+}
+
+// Seconds, or null where it does not apply.
+inline void addSeconds(Reply& reply, const char* key, uint32_t ms)
+{
+    if (ms == Climate::kNever)
+        reply.add(",\"%s\":null", key);
+    else
+        reply.add(",\"%s\":%" PRIu32, key, ms / 1000 + (ms % 1000 != 0));
+}
+
+inline const char* phaseName(SensorPhase phase)
+{
+    constexpr const char* kNames[] = {"waiting", "ok", "holding", "gone"};
+    static_assert(sizeof(kNames) / sizeof(*kNames) == static_cast<uint32_t>(SensorPhase::Gone) + 1);
+    return kNames[static_cast<uint8_t>(phase)];
+}
+
+inline const char* climate(Call& call)
+{
+    if (call.argCount != 0) return "takes no arguments";
+    const ClimateDecision& d = call.control.decision();
+    Reply& reply = call.reply;
+    reply.add(",\"grow\":%s,\"sensor\":\"%s\",\"band\":\"%s\"",
+              call.control.grow ? "true" : "false", phaseName(d.sensor), bandName(d.band));
+    if (d.sensor == SensorPhase::Ok)
+    {
+        addTenths(reply, "humidity", d.humidityTenths);
+        addTenths(reply, "temperature_c", d.temperatureTenths);
+    }
+    addTenths(reply, "target", d.targetTenths);
+    reply.add(",\"fans\":%s,\"fans_reason\":\"%s\",\"mister\":%s,\"mister_reason\":\"%s\"",
+              d.fans ? "true" : "false", fanReasonName(d.fanReason), d.mister ? "true" : "false",
+              misterReasonName(d.misterReason));
+    reply.add(",\"fresh_hold\":\"%s\",\"forced\":%s,\"tank_empty\":%s", freshHoldName(d.freshHold),
+              d.freshForced ? "true" : "false", d.tankSuspected ? "true" : "false");
+    reply.add(",\"streak\":%u", static_cast<unsigned>(d.streakPulses));
+    addSeconds(reply, "streak_s", d.streakMs);
+    addSeconds(reply, "pulse_s", d.pulseLengthMs);
+    addSeconds(reply, "pulse_left_s", d.pulseLeftMs);
+    reply.add(",\"last\":\"%s\"", pulseName(d.lastPulseKind));
+    addSeconds(reply, "last_s", d.lastPulseMs);
+    addSeconds(reply, "last_ago_s", d.lastPulseAgoMs);
+    addSeconds(reply, "check_in_s", d.nextCheckInMs);
+    addSeconds(reply, "fresh_in_s", d.freshDueInMs);
+    addSeconds(reply, "fresh_left_s", d.freshLeftMs);
+    addSeconds(reply, "forced_in_s", d.forcedFreshInMs);
+    addSeconds(reply, "test_in_s", d.testPulseInMs);
+    addSeconds(reply, "fallback_in_s", d.fallbackPulseInMs);
+    addSeconds(reply, "fans_override_s", d.fansOverrideLeftMs);
+    addSeconds(reply, "mister_override_s", d.misterOverrideLeftMs);
+    return nullptr;
+}
+
+inline const char* grow(Call& call)
+{
+    if (call.argCount != 1 || (!is(call.args[0], "on") && !is(call.args[0], "off")))
+        return "expected: on | off";
+    call.control.grow = is(call.args[0], "on");
+    return nullptr;
+}
+
+inline const char* overrideOutput(Call& call)
+{
+    const char* const usage = "expected: fans|mister on <seconds> | off <seconds> | auto";
+    if (call.argCount < 2) return usage;
+    const bool fans = is(call.args[0], "fans");
+    if (!fans && !is(call.args[0], "mister")) return usage;
+    OverrideTimer& timer = fans ? call.control.fansOverride : call.control.misterOverride;
+    if (call.argCount == 2 && is(call.args[1], "auto"))
+    {
+        timer.stop();
+        return nullptr;
+    }
+    const bool on = is(call.args[1], "on");
+    if (call.argCount != 3 || (!on && !is(call.args[1], "off"))) return usage;
+    uint32_t seconds = 0;
+    const int32_t max =
+        Climate::sanitized(call.control.settings, call.control.sensorTopTenths).overrideMax;
+    if (!parseSeconds(call.args[2], static_cast<uint32_t>(max), seconds))
+        return "seconds must be 1 to the override_max setting";
+    timer.start(call.nowMs, on, seconds * 1000);
+    return nullptr;
+}
+
+inline const char* refilled(Call& call)
+{
+    if (call.argCount != 0) return "takes no arguments";
+    call.control.refilled();
+    return nullptr;
+}
+
+inline const char* unitName(SettingUnit unit)
+{
+    constexpr const char* kNames[] = {"%RH", "C", "s", "count", "0/1"};
+    static_assert(sizeof(kNames) / sizeof(*kNames) ==
+                  static_cast<uint32_t>(SettingUnit::Switch) + 1);
+    return kNames[static_cast<uint8_t>(unit)];
+}
+
+inline bool inTenths(SettingUnit unit)
+{
+    return unit == SettingUnit::Humidity || unit == SettingUnit::Temperature;
+}
+
+inline const SettingDef* findSetting(const char* name)
+{
+    for (const SettingDef& def : kSettings)
+        if (is(name, def.name)) return &def;
+    return nullptr;
+}
+
+inline void addSetting(Reply& reply, const SettingDef& def, const char* key, int32_t value)
+{
+    if (inTenths(def.unit))
+        addTenths(reply, key, value);
+    else
+        reply.add(",\"%s\":%" PRId32, key, value);
+}
+
+// All the values, or one setting's row.
+inline const char* settings(Call& call)
+{
+    if (call.argCount > 1) return "expected: [name]";
+    if (call.argCount == 0)
+    {
+        for (const SettingDef& def : kSettings)
+            addSetting(call.reply, def, def.name, call.control.settings.*def.field);
+        return nullptr;
+    }
+    const SettingDef* def = findSetting(call.args[0]);
+    if (def == nullptr) return "unknown setting";
+    call.reply.add(",\"name\":\"%s\",\"unit\":\"%s\"", def->name, unitName(def->unit));
+    addSetting(call.reply, *def, "value", call.control.settings.*def->field);
+    addSetting(call.reply, *def, "default", def->def);
+    addSetting(call.reply, *def, "min", def->min);
+    addSetting(call.reply, *def, "max", def->max);
+    addSetting(call.reply, *def, "step", def->step);
+    return nullptr;
+}
+
+// Takes a value as it is or not at all.
+inline const char* set(Call& call)
+{
+    if (call.argCount == 1 && is(call.args[0], "defaults"))
+    {
+        call.control.settings = ClimateSettings();
+        return nullptr;
+    }
+    if (call.argCount != 2) return "expected: <name> <value> | defaults";
+    const SettingDef* def = findSetting(call.args[0]);
+    if (def == nullptr) return "unknown setting";
+    int32_t value = 0;
+    if (inTenths(def->unit))
+    {
+        if (!parseTenths(call.args[1], value)) return "not a number";
+    }
+    else
+    {
+        uint32_t whole = 0;
+        if (!parseUint(call.args[1], whole)) return "not a number";
+        value = static_cast<int32_t>(whole);
+    }
+    if (value < def->min || value > def->max) return "out of range, see settings <name>";
+    if (value % def->step != 0) return "not a multiple of the step, see settings <name>";
+    ClimateSettings changed = call.control.settings;
+    changed.*def->field = value;
+    const char* error = Climate::conflict(changed, call.control.sensorTopTenths);
+    if (error == nullptr) call.control.settings = changed;
+    return error;
+}
+
 inline const char* inject(Call& call)
 {
     if (call.argCount == 1 && is(call.args[0], "off"))
@@ -319,6 +536,12 @@ constexpr Verb kVerbs[] = {
     {"fans", "fans on <1-600 s> | off", fans},
     {"mister", "mister on <1-120 s> | off", mister},
     {"inject", "inject reading <C> <%RH> [1-600 s] | fail [1-600 s] | off", inject},
+    {"climate", "climate", climate},
+    {"grow", "grow on|off", grow},
+    {"override", "override fans|mister on|off <s> | auto", overrideOutput},
+    {"refilled", "refilled", refilled},
+    {"settings", "settings [name]", settings},
+    {"set", "set <name> <value> | set defaults", set},
     {"reboot", "reboot", reboot},
 };
 

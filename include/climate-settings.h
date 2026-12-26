@@ -1,0 +1,131 @@
+#pragma once
+
+// Every number the control rules use, each defined once in kSettings: the sanitiser, the console
+// and whatever stores or shows them later all read that table.
+
+#include <cstdint>
+
+struct ClimateSettings
+{
+    // % RH and degrees C in tenths, times in seconds.
+    int32_t target;
+    int32_t dryOffset;  // below the target: up to here a top-up
+    int32_t emergencyOffset;
+    int32_t topUpPulse;
+    int32_t dryPulse;
+    int32_t emergencyPulse;
+    int32_t settle;  // from the end of a pulse; a shorter sensor dropout is ignored
+    int32_t spreadDelay;
+    int32_t spread;  // 0 disables the burst
+    int32_t freshRun;
+    int32_t freshInterval;
+    int32_t freshMaxGap;  // without a complete run
+    int32_t cooling;      // 0 or 1
+    int32_t coolingTemp;
+    int32_t coolingHysteresis;
+    int32_t tankPulses;
+    int32_t tankMisting;
+    int32_t tankRise;
+    int32_t testInterval;
+    int32_t fallbackPulse;
+    int32_t fallbackInterval;
+    int32_t overrideMax;
+
+    ClimateSettings();  // the defaults
+};
+
+enum class SettingUnit : uint8_t
+{
+    Humidity,     // % RH, held in tenths
+    Temperature,  // degrees C, held in tenths
+    Seconds,
+    Count,
+    Switch,  // 0 or 1
+};
+
+struct SettingDef
+{
+    const char* name;
+    SettingUnit unit;
+    int32_t ClimateSettings::*field;
+    int32_t def;
+    int32_t min;
+    int32_t max;
+    int32_t step;
+};
+
+// The guard cuts a run at 60 s, so no pulse is longer.
+inline constexpr SettingDef kSettings[] = {
+    {"target", SettingUnit::Humidity, &ClimateSettings::target, 900, 500, 1000, 1},
+    {"dry_offset", SettingUnit::Humidity, &ClimateSettings::dryOffset, 50, 10, 300, 1},
+    {"emergency_offset", SettingUnit::Humidity, &ClimateSettings::emergencyOffset, 150, 20, 400, 1},
+    {"topup_pulse", SettingUnit::Seconds, &ClimateSettings::topUpPulse, 10, 1, 60, 1},
+    {"dry_pulse", SettingUnit::Seconds, &ClimateSettings::dryPulse, 20, 1, 60, 1},
+    {"emergency_pulse", SettingUnit::Seconds, &ClimateSettings::emergencyPulse, 60, 1, 60, 1},
+    // The shortest wait outlasts the latest and longest spread burst.
+    {"settle", SettingUnit::Seconds, &ClimateSettings::settle, 180, 60, 900, 1},
+    {"spread_delay", SettingUnit::Seconds, &ClimateSettings::spreadDelay, 5, 0, 30, 1},
+    {"spread", SettingUnit::Seconds, &ClimateSettings::spread, 5, 0, 30, 1},
+    {"fresh_run", SettingUnit::Seconds, &ClimateSettings::freshRun, 60, 10, 300, 10},
+    {"fresh_interval", SettingUnit::Seconds, &ClimateSettings::freshInterval, 1800, 300, 7200, 60},
+    {"fresh_max_gap", SettingUnit::Seconds, &ClimateSettings::freshMaxGap, 7200, 1800, 14400, 60},
+    {"cooling", SettingUnit::Switch, &ClimateSettings::cooling, 1, 0, 1, 1},
+    {"cooling_temp", SettingUnit::Temperature, &ClimateSettings::coolingTemp, 350, 250, 450, 1},
+    {"cooling_hysteresis", SettingUnit::Temperature, &ClimateSettings::coolingHysteresis, 10, 1,
+     100, 1},
+    {"tank_pulses", SettingUnit::Count, &ClimateSettings::tankPulses, 5, 2, 20, 1},
+    {"tank_misting", SettingUnit::Seconds, &ClimateSettings::tankMisting, 120, 20, 600, 1},
+    {"tank_rise", SettingUnit::Humidity, &ClimateSettings::tankRise, 10, 1, 100, 1},
+    {"test_interval", SettingUnit::Seconds, &ClimateSettings::testInterval, 3600, 600, 14400, 60},
+    {"fallback_pulse", SettingUnit::Seconds, &ClimateSettings::fallbackPulse, 10, 1, 60, 1},
+    // PLAN.md: never more than a pulse every 5 min, never less than one an hour.
+    {"fallback_interval", SettingUnit::Seconds, &ClimateSettings::fallbackInterval, 1200, 300, 3600,
+     1},
+    {"override_max", SettingUnit::Seconds, &ClimateSettings::overrideMax, 14400, 60, 14400, 1},
+};
+
+static_assert(sizeof(ClimateSettings) == sizeof(kSettings) / sizeof(*kSettings) * sizeof(int32_t),
+              "every field needs its row in kSettings");
+
+inline ClimateSettings::ClimateSettings()
+{
+    for (const SettingDef& def : kSettings) this->*def.field = def.def;
+}
+
+namespace Climate
+{
+// Fallback misting, which runs blind, is at most 1/30 of the time: 10 s every 5 min.
+constexpr int32_t kFallbackShare = 30;
+
+inline int32_t clampTo(int32_t value, int32_t low, int32_t high)
+{
+    return value < low ? low : value > high ? high : value;
+}
+
+// The limits between fields. `sensorTop` is the highest humidity the sensor is trusted for.
+// Returns why the settings don't hold together, or nullptr.
+inline const char* conflict(const ClimateSettings& s, uint16_t sensorTop)
+{
+    if (s.target > sensorTop) return "target is above what the sensor can confirm";
+    if (s.dryOffset >= s.emergencyOffset) return "dry_offset must be below emergency_offset";
+    if (s.freshMaxGap < s.freshInterval) return "fresh_max_gap must be at least fresh_interval";
+    if (s.fallbackPulse * kFallbackShare > s.fallbackInterval)
+        return "fallback_pulse may be at most 1/30 of fallback_interval";
+    return nullptr;
+}
+
+inline ClimateSettings sanitized(ClimateSettings s, uint16_t sensorTop)
+{
+    for (const SettingDef& def : kSettings)
+    {
+        const int32_t value = clampTo(s.*def.field, def.min, def.max);
+        s.*def.field = (value + def.step / 2) / def.step * def.step;
+    }
+    if (s.target > sensorTop) s.target = sensorTop;
+    if (s.emergencyOffset <= s.dryOffset) s.emergencyOffset = s.dryOffset + 1;
+    if (s.freshMaxGap < s.freshInterval) s.freshMaxGap = s.freshInterval;
+    if (s.fallbackPulse * kFallbackShare > s.fallbackInterval)
+        s.fallbackPulse = s.fallbackInterval / kFallbackShare;
+    return s;
+}
+}  // namespace Climate
