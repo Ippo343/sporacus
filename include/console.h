@@ -551,31 +551,20 @@ inline const char* grow(Call& call)
                      (is(call.args[0], "off") || is(call.args[0], "stop"));
     const bool finish = call.argCount <= 3 && is(call.args[0], "finish");
     if (!start && !on && !off && !finish) return usage;
-    if (start && (std::strlen(call.args[1]) == 0 || std::strlen(call.args[1]) >= kGrowNameSize))
-        return "name must be 1 to 32 characters";
+    if (start && call.args[1][0] == '\0') return "name must be 1 to 32 characters";
+    if (grows == nullptr) return "no history";
     if (finish)
     {
         const bool replace = call.argCount > 1 && is(call.args[1], "replace");
         const uint32_t at = replace ? 2 : 1;
         if (call.argCount > at + 1) return usage;
-        if (grows == nullptr) return "no history";
         return grows->finish(call.argCount > at ? call.args[at] : "", replace, call.info.now);
     }
-    if (grows != nullptr)
-    {
-        if (start) return grows->start(call.args[1]);
-        if (off) return grows->stop(call.argCount == 2);
-        if (grows->finishing()) return "the grow is being finished";
-        if (!control.grow) return grows->start("");
-        control.faults &= static_cast<uint8_t>(~Condition::kGrowDamaged);
-        return nullptr;
-    }
-    // Without a history there is no diary to keep.
-    if (start && control.grow) return "a grow is already on";
+    if (start) return grows->start(call.args[1]);
+    if (off) return grows->stop(call.argCount == 2);
+    if (grows->finishing()) return "the grow is being finished";
+    if (!control.grow) return grows->start("");
     control.faults &= static_cast<uint8_t>(~Condition::kGrowDamaged);  // somebody has said
-    if (off || !control.grow) control.growInfo = GrowInfo();
-    if (start) std::memcpy(control.growInfo.name, call.args[1], std::strlen(call.args[1]));
-    control.grow = !off;
     return nullptr;
 }
 

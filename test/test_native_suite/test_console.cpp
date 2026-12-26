@@ -4,6 +4,7 @@
 
 #define TEST_SUITE_NAME "test_console"
 #include "../support/registry.h"
+#include "../support/sim-history.h"
 #include "console.h"
 
 namespace
@@ -14,6 +15,7 @@ struct Rig
 {
     FakeSensor real{kRange};
     Control control{real, kRange};
+    SimGrows grows{control};
     uint32_t nowMs = 0;
     Console::Action action = Console::Action::None;
     char out[Console::kReplySize] = {};
@@ -26,9 +28,11 @@ struct Rig
     }
     std::string run(const std::string& line)
     {
-        const Console::DeviceInfo info{"v1", "power-on", 1234, "checksum"};
+        const Console::DeviceInfo info{"v1",    "power-on", 1234, "checksum",      nullptr,
+                                       nullptr, nullptr,    0,    &grows.lifecycle};
         action = Console::handle(line.c_str(), nowMs, control, info, out, sizeof(out));
         control.update(nowMs);
+        grows.loop(nowMs / 1000);
         return out;
     }
     bool ok(const std::string& line) { return has(run(line), "{\"ok\":true"); }
@@ -335,7 +339,8 @@ TEST(test_grow_start_names_it_and_stop_ends_it)
 {
     Rig rig;
     TEST_ASSERT_TRUE(rig.ok("grow start \"test grow \\\"two\\\"\""));
-    assertHas(rig.run("grow"), "\"grow\":true,\"name\":\"test grow \\\"two\\\"\"");
+    assertHas(rig.run("grow"),
+              "\"grow\":true,\"finishing\":false,\"name\":\"test grow \\\"two\\\"\"");
     assertHas(rig.run("grow start other"), "already on");
     TEST_ASSERT_TRUE(rig.rejected("grow start"));
     TEST_ASSERT_TRUE(rig.ok("grow stop"));
