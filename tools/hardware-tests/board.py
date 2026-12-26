@@ -147,9 +147,9 @@ class Board:
                     raise CaseFailed("the board did not come back: %s" % error)
                 self.sleep(0.5)
 
-    def reboot(self):
+    def reboot(self, command="reboot"):
         asked = self.clock()
-        self.ok("reboot")
+        self.ok(command)
         self.close()
         self.sleep(2)
         status = self.wait_for_board()

@@ -286,6 +286,73 @@ def climate_mists_when_dry(board):
           "nothing should be requested: %s" % outputs)
 
 
+def fast_clock(board, factor, humidity):
+    needs_defaults(board)
+    board.ok("inject reading 22 %d" % humidity)
+    board.ok("clock fast %d" % factor)
+
+
+def run_fast(board, control_s, check_each=lambda state: None):
+    """Waits for that much control time, the relays off all along; returns the clock's state."""
+    def done(state):
+        check(state["fast"], "the fast clock ended: %s" % state)
+        check(state["relays"] == {"fans": False, "mister": False}, "a relay is on: %s" % state)
+        outputs = board.ok("outputs")
+        check(not (outputs["fans"]["relay"] or outputs["mister"]["relay"]),
+              "a relay is on: %s" % outputs)
+        check_each(state)
+        return state["control_s"] >= control_s
+
+    return board.wait_until("clock", done, 900, "%d s of control time" % control_s)
+
+
+@case
+def fast_clock_humid_day(board):
+    fast_clock(board, 600, 95)
+    state = run_fast(board, 86400)
+    check(state["pulses"] == 0 and state["mist_s"] == 0, "a humid box was misted: %s" % state)
+    # A minute's run every half hour.
+    check(40 <= state["fresh_runs"] <= 49, "not fresh air about every 30 min: %s" % state)
+    check(state["fan_s"] >= 60 * (state["fresh_runs"] - 1), "the runs were cut short: %s" % state)
+    board.reboot("clock normal")
+
+
+@case
+def fast_clock_dry(board):
+    fast_clock(board, 60, 80)
+
+    def waits(state):
+        # 20 s of mist and 3 min of waiting.
+        check(state["pulses"] <= state["control_s"] // 200 + 1, "pulses too close: %s" % state)
+
+    state = run_fast(board, 700, waits)
+    check(3 <= state["pulses"] <= 5, "expected pulses every 200 s or so: %s" % state)
+    check(19 * (state["pulses"] - 1) <= state["mist_s"] <= 20 * state["pulses"],
+          "pulses not of 20 s: %s" % state)
+    board.reboot("clock normal")
+
+
+@case
+def fast_clock_changes_nothing(board):
+    before = (board.ok("settings"), board.ok("grow")["grow"])
+    fast_clock(board, 60, 80)
+    board.ok("override fans on 600")
+    board.ok("mister on 60")
+    for command in ("set rest 31", "set defaults yes", "grow start x", "inject off",
+                    "history clear yes", "wifi portal"):
+        check(not board.command(command)["ok"], "'%s' was taken on the fast clock" % command)
+    state = run_fast(board, 300)
+    check(state["fan_s"] > 0 and state["mist_s"] > 0, "nothing was simulated: %s" % state)
+    board.reboot("clock normal")
+    after = (board.ok("settings"), board.ok("grow")["grow"])
+    for reply in (before[0], after[0]):
+        reply.pop("id", None)
+    check(after == before, "not as before: %s, was %s" % (after, before))
+    check(not board.ok("clock")["fast"], "still on the fast clock")
+    check(board.ok("sensor")["source"] == "real", "the fake reading survived")
+    outputs_off(board)
+
+
 MALFORMED = (
     b"nonsense\n",
     b"fans on\r\n",

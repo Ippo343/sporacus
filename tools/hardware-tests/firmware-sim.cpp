@@ -66,8 +66,17 @@ struct Firmware
         persistence.restore(control);
     }
 
+    uint32_t lastMs = 0;
+
+    // The real loop comes round every millisecond or so, which the fast clock needs.
+    void catchUp(uint32_t upMs)
+    {
+        while (control.fast.on() && upMs - lastMs > 10) update(lastMs + 10);
+    }
+
     void update(uint32_t upMs)
     {
+        lastMs = upMs;
         if (net.tick(upMs, upMs / 1000).scan) net.scanDone(nullptr, 0);
         control.update(upMs);
         persistence.update(control, {upMs / 1000, net.unixNow(), 0, 0});
@@ -87,6 +96,7 @@ int main()
         const uint32_t nowMs = static_cast<uint32_t>(std::strtoul(step.c_str(), nullptr, 10));
         const uint32_t upMs = nowMs - board->bootMs;
         bool reboot = false;
+        board->catchUp(upMs);
         for (size_t i = step.find(' ') + 1; i + 1 < step.size() && !reboot; i += 2)
         {
             const char byte =
@@ -108,6 +118,7 @@ int main()
             board->update(upMs);
             reboot = action == Console::Action::Reboot;
         }
+        reboot = reboot || board->control.fast.over();
         history.worker.window();
         if (reboot) history.boot();
         if (reboot)
