@@ -377,6 +377,14 @@ inline void addSeconds(Reply& reply, const char* key, uint32_t ms)
         reply.add(",\"%s\":%" PRIu32, key, ms / 1000 + (ms % 1000 != 0));
 }
 
+inline const char* fallbackName(FallbackSource source)
+{
+    constexpr const char* kNames[] = {"timer", "learned", "most", "least"};
+    static_assert(sizeof(kNames) / sizeof(*kNames) ==
+                  static_cast<uint32_t>(FallbackSource::Least) + 1);
+    return kNames[static_cast<uint8_t>(source)];
+}
+
 inline const char* phaseName(SensorPhase phase)
 {
     constexpr const char* kNames[] = {"waiting", "ok", "holding", "gone"};
@@ -415,6 +423,10 @@ inline const char* climate(Call& call)
     addSeconds(reply, "forced_in_s", d.forcedFreshInMs);
     addSeconds(reply, "test_in_s", d.testPulseInMs);
     addSeconds(reply, "fallback_in_s", d.fallbackPulseInMs);
+    addSeconds(reply, "fallback_every_s", d.fallbackEveryMs);
+    reply.add(",\"fallback_from\":\"%s\",\"learned_mist_s\":%" PRIu32 ",\"learned_s\":%" PRIu32,
+              fallbackName(d.fallbackSource), call.control.learner.mistS(),
+              call.control.learner.usableS());
     addSeconds(reply, "fans_override_s", d.fansOverrideLeftMs);
     addSeconds(reply, "mister_override_s", d.misterOverrideLeftMs);
     return nullptr;
@@ -426,6 +438,7 @@ inline Explain::Facts facts(const Control& control, const NetCore* net = nullptr
     if (net != nullptr && net->localSeconds() >= 0) f.clockS = net->localSeconds();
     f.decision = control.decision();
     f.settings = control.settings;
+    f.learnedS = control.learner.usableS();
     f.sensor = control.trusted;
     f.outputs = control.outputs();
     f.console = {control.fans.running(), control.mister.running()};

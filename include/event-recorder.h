@@ -74,19 +74,27 @@ class EventRecorder
 
         const Alerts& alerts = control.alerts;
         // A test fault, unless the thing itself is so.
-        const auto held = [&](Fault fault, bool real, bool isFake)
+        const auto held = [&](Fault fault, bool real, bool isFake, uint16_t value = 0)
         {
             const bool test = !real && alerts.testing(fault);
-            setFault(fault, real || test, isFake || test, send);
+            setFault(fault, real || test, isFake || test, value, send);
         };
         // An injected failure's tail is as fake as it.
+        uint16_t blind = 0;
+        if (d.sensor == SensorPhase::Gone && control.grow)
+        {
+            const uint32_t minutes = (d.fallbackEveryMs + 30000) / 60000;
+            blind = static_cast<uint16_t>(
+                (minutes > 0 ? minutes : 1) |
+                (d.fallbackSource != FallbackSource::Timer ? kEventLearned : 0));
+        }
         held(Fault::SensorFailed, d.sensor == SensorPhase::Gone,
-             fake || (d.sensor == SensorPhase::Gone && alerts.fake(Fault::SensorFailed)));
+             fake || (d.sensor == SensorPhase::Gone && alerts.fake(Fault::SensorFailed)), blind);
         // Misting counted against the tank on fake readings stays fake until the count is gone.
         mTankFake = fake || (mTankFake && (d.streakPulses > 0 || d.tankSuspected));
         held(Fault::TankEmpty, d.tankSuspected, mTankFake || fake);
         for (const Fault fault : {Fault::TooCold, Fault::TooHot, Fault::TooDry})
-            setFault(fault, alerts.active(fault), alerts.fake(fault), send);
+            setFault(fault, alerts.active(fault), alerts.fake(fault), 0, send);
         held(Fault::CrashLoop, (control.faults & Condition::kCrashLoop) != 0, false);
         held(Fault::StorageDamaged, (control.faults & Condition::kDamaged) != 0, false);
     }
@@ -176,7 +184,7 @@ class EventRecorder
     }
 
     template <typename Send>
-    void setFault(Fault fault, bool active, bool fake, Send& send)
+    void setFault(Fault fault, bool active, bool fake, uint16_t value, Send& send)
     {
         const uint8_t bit = static_cast<uint8_t>(1 << static_cast<uint8_t>(fault));
         // What was logged as fake and turns out real is raised again.
@@ -186,7 +194,7 @@ class EventRecorder
         // A fake fault's end is as fake as its start.
         const bool isFake = fake || (!active && (mFakeFaults & bit) != 0);
         send(active ? EventKind::FaultRaised : EventKind::FaultCleared, static_cast<uint8_t>(fault),
-             0, isFake);
+             active ? value : 0, isFake);
         mFaults ^= bit;
         mFakeFaults =
             static_cast<uint8_t>(active && isFake ? mFakeFaults | bit : mFakeFaults & ~bit);

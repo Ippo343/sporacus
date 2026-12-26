@@ -14,7 +14,7 @@ enum class EventKind : uint8_t
     FanRun,         // code: FanReason, 0 = the console; value: seconds on, ending now
     OverrideSet,    // code: Output, plus kOverrideOn; value: seconds
     OverrideEnded,  // code: Output
-    FaultRaised,    // code: Fault
+    FaultRaised,    // code: Fault; SensorFailed: value: the blind pulses, see kEventLearned
     FaultCleared,   // code: Fault
     Setting,        // code: index in kSettings; before, after (a second slot)
     Boot,           // code: the chip's reset reason
@@ -28,6 +28,8 @@ enum class EventKind : uint8_t
 };
 
 constexpr uint8_t kOutageMinutes = 1;
+// A failed sensor's value: minutes between blind pulses, plus this if that was learned.
+constexpr uint16_t kEventLearned = 0x8000;
 
 constexpr uint32_t kWhoSize = 21;  // a first name: 20 bytes and the end
 

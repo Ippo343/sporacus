@@ -28,7 +28,7 @@ if a fake sensor was injected.
 | `fan-run` | 0 console, else `FanReason` (3 override, 4 cooling, 5 spread, 6 fresh air) | the same |
 | `override` | 0 fans, 1 mister; plus 2 if forced on | seconds asked for |
 | `override-end` | 0 fans, 1 mister | |
-| `fault`, `fault-end` | 0 sensor failed, 1 tank empty, 2 too cold, 3 too hot, 4 too dry, 5 crash loop, 6 saved state lost | |
+| `fault`, `fault-end` | 0 sensor failed, 1 tank empty, 2 too cold, 3 too hot, 4 too dry, 5 crash loop, 6 saved state lost | `fault` of a failed sensor during a grow: minutes between blind pulses, plus 32768 if learned; else 0 |
 | `boot` | the chip's reset reason (`esp_reset_reason_t`); it also ends every fault before it | |
 | `clock`, `refilled`, `grow-start`, `grow-finish` | | |
 | `outage` | 0 seconds, 1 minutes | how long the box was off; logged once the clock is known |

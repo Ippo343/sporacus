@@ -174,3 +174,19 @@ TEST(test_a_real_fault_during_its_test_is_logged_as_real)
     TEST_ASSERT_TRUE(raised[0].fake);
     TEST_ASSERT_FALSE(raised[1].fake);
 }
+
+TEST(test_a_failed_sensor_is_logged_with_the_blind_misting_it_means)
+{
+    for (const bool learned : {false, true})
+    {
+        Rig rig;
+        rig.control.grow = true;
+        if (learned) TEST_ASSERT_TRUE(rig.control.learner.restore(900, 86400));
+        rig.step(10);
+        rig.real.fail();
+        rig.step(200);
+        const std::vector<Event> faults = rig.of(EventKind::FaultRaised);
+        TEST_ASSERT_EQUAL_UINT32(1, faults.size());
+        TEST_ASSERT_EQUAL_UINT16(learned ? kEventLearned | 16 : 20, faults[0].value);
+    }
+}
