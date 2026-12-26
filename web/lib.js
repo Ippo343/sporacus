@@ -45,6 +45,7 @@ const Lib = (() => {
         const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(text);
         if (!m) return 0;
         const noon = Date.UTC(+m[1], +m[2] - 1, +m[3], 12) / 1000;
+        if (new Date(noon * 1000).toISOString().slice(0, 10) !== text) return 0;  // 30 February
         const p = parts(noon, zone);
         // Less the zone's offset then.
         return 2 * noon - Date.UTC(p.y, p.m - 1, p.d, p.H, p.M) / 1000;

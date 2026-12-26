@@ -12,6 +12,9 @@ test('dates follow the box zone, also across a clock change', () => {
         assert.equal(Lib.clock(t, zone), '12:00');
     }
     assert.equal(Lib.dateFromInput('nonsense', ''), 0);
+    // Typed where there is no date picker: a day that does not exist is not the next month's.
+    assert.equal(Lib.dateFromInput('2026-02-30', 'Europe/Berlin'), 0);
+    assert.equal(Lib.dateFromInput('2026-13-01', 'Europe/Berlin'), 0);
     assert.doesNotThrow(() => Lib.clock(0, 'Not/AZone'));
     assert.equal(Lib.dateSpan(0, 0, ''), 'Dates unknown');
 });
