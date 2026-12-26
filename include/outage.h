@@ -49,12 +49,15 @@ class OutageWatch
     // A shorter gap after a restart that kept power is the restart itself.
     static constexpr uint32_t kRestartS = 30;
 
-    // `powerLost`: this start followed a loss of power.
-    void begin(bool powerLost, Control& control)
+    // `powerLost`: this start followed a loss of power. `leftFast`: the fast clock ran just
+    // before it and recorded nothing, so the history cannot say how long the box was off: after a
+    // restart that kept power that gap is no outage, and a lost power stays of unknown length.
+    void begin(bool powerLost, Control& control, bool leftFast = false)
     {
         mPowerLost = powerLost;
-        mDone = false;
+        mDone = leftFast;
         control.outage = {powerLost ? OutageState::Unknown : OutageState::None, 0};
+        control.outage.undatable = powerLost && leftFast;
     }
 
     // Every loop. `past` is nullptr until the history has been read; unixS 0 while unknown.

@@ -641,3 +641,21 @@ TEST(downloads_that_do_not_exist_are_refused)
     TEST_ASSERT_EQUAL_STRING("?", web->csv("report", 0).c_str());
     TEST_ASSERT_EQUAL_STRING("?", web->csv("report", 3).c_str());
 }
+
+TEST(test_web_on_the_fast_clock_reads_but_changes_nothing)
+{
+    Web web;
+    web.board.control.startFast(web.board.uptimeS * 1000, 60);
+    for (const char* cmd :
+         {R"({"cmd":"set","name":"rest","value":40})", R"({"cmd":"grow_start","name":"x"})",
+          R"({"cmd":"refilled"})", R"({"cmd":"factory_reset","confirm":"RESET"})",
+          R"({"cmd":"wifi_add","ssid":"a","password":"not-a-secret"})",
+          R"({"cmd":"telegram_off","confirm":true})"})
+        TEST_ASSERT_TRUE_MESSAGE(web.refused(cmd, "fast clock"), cmd);
+    TEST_ASSERT_TRUE(web.ok(R"({"cmd":"settings"})"));
+    const std::string state = web.state();
+    TEST_ASSERT_TRUE(has(state, "Test on a fast clock"));
+    TEST_ASSERT_TRUE(has(state, "\"mister\":{\"on\":false"));
+    TEST_ASSERT_TRUE(web.ok(R"({"cmd":"restart","confirm":true})"));
+    TEST_ASSERT_TRUE(web.restart);
+}

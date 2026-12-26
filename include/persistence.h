@@ -86,6 +86,7 @@ class Persistence
     // Every loop, after Control::update().
     void update(Control& control, const Now& now)
     {
+        if (control.fast.on()) return;
         if (!control.tankFake()) mTank = control.tankSuspected();
         GrowInfo& grow = control.growInfo;
         if (!control.grow)
@@ -134,6 +135,8 @@ class Persistence
     // Writes what has changed. False if a write failed; it is tried again at the next call.
     bool save(const Control& control)
     {
+        // What was so when the fast clock started may still be written, before its first step.
+        if (control.fast.ran()) return true;
         uint8_t data[SavedRecord::kMaxPayload];
         // The state carries the news that the settings were lost: written before the defaults that
         // replace them, and after the values that settle it.

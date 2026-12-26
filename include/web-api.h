@@ -241,6 +241,8 @@ class WebApi
     {
         Control& control = mEnv.control;
         NetCore& net = mEnv.net;
+        if (control.fast.on() && !is(cmd, "restart"))
+            return "test on a fast clock: nothing can be changed until it restarts";
         if (is(cmd, "set")) return set(r);
         if (is(cmd, "override")) return overrideOutput(r);
         if (is(cmd, "refilled"))

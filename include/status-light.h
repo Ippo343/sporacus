@@ -39,8 +39,8 @@ inline Light state(const Control& control, bool accessPoint)
     for (const Fault fault : {Fault::TooCold, Fault::TooHot, Fault::TooDry})
         if (alerts.active(fault)) return Light::Attention;
     if (accessPoint) return Light::AccessPoint;
-    if (control.outputs().mister) return Light::Misting;
-    if (control.outputs().fans) return Light::Fans;
+    if (control.relays().mister) return Light::Misting;
+    if (control.relays().fans) return Light::Fans;
     return control.grow ? Light::Good : Light::NoGrow;
 }
 

@@ -50,6 +50,8 @@ RTC_NOINIT_ATTR CrashLog::Note crashNote;  // outlives a restart that keeps powe
 CrashLog crashes;
 OutageWatch outage;
 uint32_t noteS = 0;
+constexpr char kFastKey[] = "fast";
+bool fastMarked = false;
 constexpr uint32_t kRetryMs = 60000;  // after a failed write: not at every loop
 bool failed = false;
 uint32_t failedMs = 0;
@@ -79,7 +81,9 @@ void Storage::begin(Control& control)
     persistence.restore(control);
     crashes.boot(crashNote, warmReset(), crashed());
     crashNote = crashes.note();
-    outage.begin(powerLost(), control);
+    uint8_t mark = 0;
+    fastMarked = nvs.read(kFastKey, &mark, 1) == 1 && mark != 0;
+    outage.begin(powerLost(), control, fastMarked);
 }
 
 void Storage::update(Control& control, uint64_t uptimeMs)
@@ -96,6 +100,14 @@ void Storage::update(Control& control, uint64_t uptimeMs)
         control.faults |= Condition::kCrashLoop;
     else
         control.faults &= static_cast<uint8_t>(~Condition::kCrashLoop);
+    if (control.fast.on()) return;
+    // By now there is a record again.
+    if (fastMarked && uptimeS >= 2 * spec(Tier::Fine).periodS)
+    {
+        const uint8_t mark = 0;
+        nvs.write(kFastKey, &mark, 1);
+        fastMarked = false;
+    }
 
     const PastTime* past = HistoryTask::past();
     const uint32_t unixS = Net::core().unixNow();
@@ -103,6 +115,12 @@ void Storage::update(Control& control, uint64_t uptimeMs)
     persistence.update(control,
                        {uptimeS, unixS, HistoryTask::boot(),
                         past != nullptr && past->unixS != 0 ? past->unixS + past->poweredS : 0});
+}
+
+void Storage::markFast()
+{
+    const uint8_t mark = 1;
+    if (!nvs.write(kFastKey, &mark, 1)) SerialConsole::print("storage: could not save");
 }
 
 void Storage::save(const Control& control, bool restarting)

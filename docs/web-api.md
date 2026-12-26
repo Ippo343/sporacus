@@ -33,6 +33,7 @@ Reply: `{"type":"reply","id":7,"ok":true,...}` or `{"type":"reply","id":7,"ok":f
 (no `id` if it could not be read). Times are unix seconds, 0 = unknown.
 
 A field of the wrong kind or out of range is refused. A command is `ok` once taken. The diary and reports are written a moment later.
+On God mode's [fast clock](console.md#fast-clock) every command but `restart` is refused.
 
 ## State
 

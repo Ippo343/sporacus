@@ -17,6 +17,8 @@ void begin(Control& control);
 void update(Control& control, uint64_t uptimeMs);
 // Writes what has changed: when the sensor is not being read, and before a restart.
 void save(const Control& control, bool restarting = false);
+// Before the fast clock's first step: the history will have a gap (outage.h).
+void markFast();
 // The NVS blobs that SavedRecord writes, for others with something to keep.
 Store& store();
 // What is saved, for the grow's finishing.

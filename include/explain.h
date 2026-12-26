@@ -93,6 +93,7 @@ struct Facts
     uint32_t learnedS = 0;                   // the usable time the learned misting is from
     bool tooCold = false;                    // the alerts'
     bool tooHot = false;
+    bool fast = false;  // God mode's fast clock
 };
 
 struct Status
@@ -1001,6 +1002,7 @@ inline void status(const Facts& facts, Status& out)
 
     detail::fanLine(facts, s, m, out.fans);
     detail::misterLine(facts, m, out.mister);
+    if (facts.fast) out.why.add("Test on a fast clock: the relays stay off and nothing is saved. ");
 
     if (m.fans != Manual::No || m.mister != Manual::No)
         detail::manualStatus(facts, m, out);
