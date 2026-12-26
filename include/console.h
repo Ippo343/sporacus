@@ -233,6 +233,21 @@ inline const char* status(Call& call)
     call.reply.add(",\"free_heap\":%" PRIu32 ",\"sensor_source\":\"%s\",\"inject_left_s\":%" PRIu32,
                    call.info.freeHeap, call.control.sensor.injected() ? "injected" : "real",
                    wholeSeconds(call.control.sensor.leftMs(call.nowMs)));
+    const uint8_t damaged = call.control.faults & Condition::kDamaged;
+    const Outage& outage = call.control.outage;
+    call.reply.add(",\"crashes\":%" PRIu32
+                   ",\"crash_loop\":%s,\"storage\":\"%s\",\"outage\":\"%s\"",
+                   call.control.recentCrashes,
+                   (call.control.faults & Condition::kCrashLoop) != 0 ? "true" : "false",
+                   damaged == 0                             ? "ok"
+                   : damaged == Condition::kSettingsDamaged ? "settings-lost"
+                   : damaged == Condition::kGrowDamaged     ? "grow-lost"
+                                                            : "all-lost",
+                   outage.state == OutageState::None      ? "none"
+                   : outage.state == OutageState::Unknown ? "unknown"
+                                                          : "known");
+    if (outage.state == OutageState::Known)
+        call.reply.add(",\"outage_s\":%" PRIu32, outage.seconds);
     return nullptr;
 }
 
@@ -462,11 +477,39 @@ inline const char* rules(Call& call)
     return nullptr;
 }
 
+// The grow as it stands; `start` and `stop` change it. `on` starts one without a name.
 inline const char* grow(Call& call)
 {
-    if (call.argCount != 1 || (!is(call.args[0], "on") && !is(call.args[0], "off")))
-        return "expected: on | off";
-    call.control.grow = is(call.args[0], "on");
+    Control& control = call.control;
+    if (call.argCount == 0)
+    {
+        const GrowInfo& info = control.growInfo;
+        call.reply.add(",\"grow\":%s", control.grow ? "true" : "false");
+        if (!control.grow) return nullptr;
+        char name[6 * (kGrowNameSize - 1) + 1];
+        NetConsole::quote(info.name, name);
+        call.reply.add(",\"name\":\"%s\",\"id\":%" PRIu32 ",\"day\":%" PRIu32 ",\"day_exact\":%s",
+                       name, info.id, info.day, info.dayExact ? "true" : "false");
+        if (info.startUnix == 0)
+            call.reply.add(",\"start\":null");
+        else
+            call.reply.add(",\"start\":%" PRIu32, info.startUnix);
+        return nullptr;
+    }
+    const bool start = call.argCount == 2 && is(call.args[0], "start");
+    const bool on = call.argCount == 1 && is(call.args[0], "on");
+    const bool off = call.argCount == 1 && (is(call.args[0], "off") || is(call.args[0], "stop"));
+    if (!start && !on && !off) return "expected: [start <name> | stop | on | off]";
+    if (start)
+    {
+        const size_t length = std::strlen(call.args[1]);
+        if (length == 0 || length >= kGrowNameSize) return "name must be 1 to 32 characters";
+        if (control.grow) return "a grow is already on";
+    }
+    control.faults &= static_cast<uint8_t>(~Condition::kGrowDamaged);  // somebody has said
+    if (off || !control.grow) control.growInfo = GrowInfo();
+    if (start) std::memcpy(control.growInfo.name, call.args[1], std::strlen(call.args[1]));
+    control.grow = !off;
     return nullptr;
 }
 
@@ -552,12 +595,15 @@ inline const char* settings(Call& call)
 // Takes a value as it is or not at all.
 inline const char* set(Call& call)
 {
-    if (call.argCount == 1 && is(call.args[0], "defaults"))
+    const uint8_t cleared = static_cast<uint8_t>(~Condition::kSettingsDamaged);
+    if (call.argCount == 2 && is(call.args[0], "defaults"))
     {
+        if (!is(call.args[1], "yes")) return "expected: defaults yes";
         call.control.settings = ClimateSettings();
+        call.control.faults &= cleared;
         return nullptr;
     }
-    if (call.argCount != 2) return "expected: <name> <value> | defaults";
+    if (call.argCount != 2) return "expected: <name> <value> | defaults yes";
     const SettingDef* def = findSetting(call.args[0]);
     if (def == nullptr) return "unknown setting";
     int32_t value = 0;
@@ -576,8 +622,10 @@ inline const char* set(Call& call)
     ClimateSettings changed = call.control.settings;
     changed.*def->field = value;
     const char* error = Climate::conflict(changed, call.control.sensorTopTenths);
-    if (error == nullptr) call.control.settings = changed;
-    return error;
+    if (error != nullptr) return error;
+    call.control.settings = changed;
+    call.control.faults &= cleared;
+    return nullptr;
 }
 
 inline const char* inject(Call& call)
@@ -655,11 +703,11 @@ constexpr Verb kVerbs[] = {
     {"climate", "climate", climate},
     {"explain", "explain", explain},
     {"rules", "rules [1-7]", rules},
-    {"grow", "grow on|off", grow},
+    {"grow", "grow [start <name>|stop|on|off]", grow},
     {"override", "override fans|mister on|off <s> | auto", overrideOutput},
     {"refilled", "refilled", refilled},
     {"settings", "settings [name]", settings},
-    {"set", "set <name> <value> | set defaults", set},
+    {"set", "set <name> <value> | set defaults yes", set},
     {"history", "history [status] | read <log> [from] | fill <log> <n> | clear yes", history},
     {"wifi", "wifi [add <ssid> [pw] | remove <ssid> | scan [results] | portal | loss <s>|off]",
      network<NetConsole::wifi<Reply>>},

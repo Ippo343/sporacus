@@ -34,6 +34,20 @@ constexpr uint8_t kGrowDamaged = 4;
 constexpr uint8_t kDamaged = kSettingsDamaged | kGrowDamaged;
 }  // namespace Condition
 
+enum class OutageState : uint8_t
+{
+    None,
+    Unknown,  // the power was lost, and there is no clock yet to say for how long
+    Known,
+};
+
+// The latest loss of power, for the alert and the console.
+struct Outage
+{
+    OutageState state = OutageState::None;
+    uint32_t seconds = 0;  // if Known
+};
+
 // Runs for a set time and then stops for good: latched, so a wrapping millis() can't revive it.
 class Countdown
 {
@@ -204,6 +218,8 @@ class Control
     bool grow = false;
     GrowInfo growInfo;   // of the grow that is on; kept by Persistence
     uint8_t faults = 0;  // bits of Condition
+    Outage outage;
+    uint32_t recentCrashes = 0;  // within the last hour
 
    private:
     ClimateController mClimate;

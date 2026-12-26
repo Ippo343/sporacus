@@ -61,7 +61,8 @@ TEST(test_status)
     TEST_ASSERT_EQUAL_STRING(
         "{\"ok\":true,\"cmd\":\"status\",\"version\":\"v1\",\"uptime_ms\":5000,"
         "\"reset_reason\":\"power-on\",\"free_heap\":1234,\"sensor_source\":\"real\","
-        "\"inject_left_s\":0}",
+        "\"inject_left_s\":0,\"crashes\":0,\"crash_loop\":false,\"storage\":\"ok\","
+        "\"outage\":\"none\"}",
         rig.run("status").c_str());
 }
 
@@ -229,7 +230,7 @@ TEST(test_climate_shows_the_decision)
     TEST_ASSERT_TRUE(rig.control.requested().mister);
     TEST_ASSERT_TRUE(rig.ok("grow off"));
     TEST_ASSERT_FALSE(rig.control.requested().mister);
-    TEST_ASSERT_TRUE(rig.rejected("grow"));
+    TEST_ASSERT_TRUE(rig.ok("grow"));
     TEST_ASSERT_TRUE(rig.rejected("grow maybe"));
 }
 
@@ -314,7 +315,8 @@ TEST(test_set_changes_or_rejects_and_never_clamps)
     TEST_ASSERT_EQUAL_INT32(875, rig.control.settings.target);
     TEST_ASSERT_EQUAL_INT32(180, rig.control.settings.settle);
     TEST_ASSERT_EQUAL_INT32(50, rig.control.settings.dryOffset);
-    TEST_ASSERT_TRUE(rig.ok("set defaults"));
+    TEST_ASSERT_TRUE(rig.rejected("set defaults"));
+    TEST_ASSERT_TRUE(rig.ok("set defaults yes"));
     TEST_ASSERT_EQUAL_INT32(900, rig.control.settings.target);
     TEST_ASSERT_EQUAL_INT32(60, rig.control.settings.freshRun);
 }
@@ -327,4 +329,28 @@ TEST(test_set_rejects_more_than_a_thirtieth_of_fallback_misting)
     TEST_ASSERT_TRUE(rig.ok("set fallback_pulse 60"));
     assertHas(rig.run("set fallback_interval 1799"), "1/30");
     TEST_ASSERT_EQUAL_INT32(1800, rig.control.settings.fallbackInterval);
+}
+
+TEST(test_grow_start_names_it_and_stop_ends_it)
+{
+    Rig rig;
+    TEST_ASSERT_TRUE(rig.ok("grow start \"oyster \\\"two\\\"\""));
+    assertHas(rig.run("grow"), "\"grow\":true,\"name\":\"oyster \\\"two\\\"\"");
+    assertHas(rig.run("grow start other"), "already on");
+    TEST_ASSERT_TRUE(rig.rejected("grow start"));
+    TEST_ASSERT_TRUE(rig.ok("grow stop"));
+    assertHas(rig.run("grow"), "\"grow\":false");
+    TEST_ASSERT_TRUE(rig.rejected("grow start 123456789012345678901234567890123"));
+    TEST_ASSERT_TRUE(rig.ok("grow start 12345678901234567890123456789012"));
+}
+
+TEST(test_saying_what_should_be_clears_lost_storage)
+{
+    Rig rig;
+    rig.control.faults = Condition::kDamaged;
+    assertHas(rig.run("status"), "\"storage\":\"all-lost\"");
+    TEST_ASSERT_TRUE(rig.ok("grow stop"));
+    assertHas(rig.run("status"), "\"storage\":\"settings-lost\"");
+    TEST_ASSERT_TRUE(rig.ok("set defaults yes"));
+    assertHas(rig.run("status"), "\"storage\":\"ok\"");
 }
