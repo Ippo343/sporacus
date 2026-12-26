@@ -386,7 +386,7 @@ The status light's look is agreed (see section 2). Colours and brightness on the
 
 Choices the coordinator made without the user, to be confirmed or changed. Each says what the alternative was.
 
-- **The control loop pauses for up to 0.4 s while a flash sector is erased.** The chip can't run code from flash meanwhile.
+- **The control loop pauses for up to 0.4 s while a flash sector is erased (confirmed 2026-12-26).** The chip can't run code from flash meanwhile.
   It happens about 40 times a day, right after a sensor read, and can make a mister run at most 0.4 s longer. The
   alternative is moving much of the firmware into RAM.
 - **A flash sector that won't erase stops only its own tier**, which keeps its older records. The alternative, skipping the sector,
