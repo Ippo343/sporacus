@@ -397,6 +397,22 @@ class Controls(Server):
         outage = [e for e in again.ok("events")["events"] if e["kind"] == "outage"]
         self.assertAlmostEqual(outage[0]["seconds"], 600, delta=60)
 
+    def test_the_apps_restart_restarts_it(self):
+        client = self.client()
+        client.ok("set", name="target", value=86)
+        client.ok("restart", confirm=True)
+        with self.assertRaises((ConnectionError, OSError)):
+            while True:
+                client.receive()
+        again = self.client()
+        self.assertLess(again.next_state()["uptime_s"], 600)  # speed 60
+        rows = again.ok("settings")["settings"]
+        self.assertEqual([row["value"] for row in rows if row["name"] == "target"], [86])
+        # A restart, not a power cut.
+        events = again.ok("events")["events"]
+        self.assertEqual([e["reason"] for e in events if e["kind"] == "boot"][0], 3)
+        self.assertNotIn("outage", [e["kind"] for e in events[:3]])
+
     def test_only_this_page_may_change_it(self):
         here = "127.0.0.1:%d" % self.server.server_port
         for origin in ("http://evil.com", "null", "https://" + here, "http://127.0.0.1:1"):
