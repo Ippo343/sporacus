@@ -23,8 +23,6 @@
 #include "event-record.h"
 #include "sensor-tracker.h"
 
-constexpr uint32_t kFaultCount = static_cast<uint32_t>(Fault::StorageDamaged) + 1;
-
 // What Control knows of the power cut and the clock.
 struct AlertInput
 {

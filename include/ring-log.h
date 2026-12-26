@@ -26,6 +26,17 @@ inline uint16_t crc16(const uint8_t* data, uint32_t size, uint16_t seed = 0xFFFF
     return crc;
 }
 
+inline void put16(uint8_t* to, uint32_t value)
+{
+    to[0] = static_cast<uint8_t>(value);
+    to[1] = static_cast<uint8_t>(value >> 8);
+}
+
+inline uint16_t get16(const uint8_t* from)
+{
+    return static_cast<uint16_t>(from[0] | (from[1] << 8));
+}
+
 inline void put32(uint8_t* to, uint32_t value)
 {
     for (uint32_t i = 0; i < 4; ++i) to[i] = static_cast<uint8_t>(value >> (8 * i));
@@ -192,9 +203,7 @@ class RingLog
         header[3] = mTier;
         put32(header + 4, seq);
         if (floor != 0) put32(header + 8, floor);
-        const uint16_t crc = crc16(header, kHeaderSize - 2);
-        header[14] = static_cast<uint8_t>(crc);
-        header[15] = static_cast<uint8_t>(crc >> 8);
+        put16(header + 14, crc16(header, kHeaderSize - 2));
     }
 
     // 0 for anything that is not a sound header of this log and version.

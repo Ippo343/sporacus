@@ -91,15 +91,10 @@ inline uint16_t checksum(const uint8_t* data, uint32_t size, uint16_t seed)
 
 inline void seal(uint8_t* slot, uint32_t size, uint16_t seed)
 {
-    const uint16_t crc = checksum(slot, size - 2, seed);
-    slot[size - 2] = static_cast<uint8_t>(crc);
-    slot[size - 1] = static_cast<uint8_t>(crc >> 8);
+    put16(slot + size - 2, checksum(slot, size - 2, seed));
 }
 
-inline uint16_t stored(const uint8_t* slot, uint32_t size)
-{
-    return static_cast<uint16_t>(slot[size - 2] | (slot[size - 1] << 8));
-}
+inline uint16_t stored(const uint8_t* slot, uint32_t size) { return get16(slot + size - 2); }
 
 inline bool intact(const uint8_t* slot, uint32_t size, uint16_t seed)
 {

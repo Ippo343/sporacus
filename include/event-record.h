@@ -52,6 +52,8 @@ enum class Fault : uint8_t
     StorageDamaged,  // saved settings or grow that neither copy could give
 };
 
+constexpr uint32_t kFaultCount = static_cast<uint32_t>(Fault::StorageDamaged) + 1;
+
 enum class Output : uint8_t
 {
     Fans,
@@ -92,17 +94,6 @@ inline uint32_t slotsOf(const Event& event)
 {
     if (event.kind != EventKind::Setting) return 1;
     return 2 + whoSlots(static_cast<uint32_t>(strnlen(event.who, kWhoSize - 1)));
-}
-
-inline void put16(uint8_t* to, uint16_t value)
-{
-    to[0] = static_cast<uint8_t>(value);
-    to[1] = static_cast<uint8_t>(value >> 8);
-}
-
-inline uint16_t get16(const uint8_t* from)
-{
-    return static_cast<uint16_t>(from[0] | (from[1] << 8));
 }
 
 // slotsOf(event) slots.

@@ -210,7 +210,7 @@ inline void day(Reply& reply, const DayLine& d)
     if (d.validS == 0)
         reply.add("null");
     else
-        reply.add("%" PRIu32, static_cast<uint32_t>(uint64_t{d.aboveS} * 100 / d.validS));
+        reply.add("%" PRIu32, d.abovePercent());
     reply.add(",%" PRIu32, (d.coveredS + 1800) / 3600);
 }
 
@@ -249,9 +249,8 @@ inline const char* report(const GrowStore& store, uint32_t n, const char* part, 
             detail::day(reply, DayLine::decode(raw));
             reply.add("]");
         }
-        char words[kNoteSize] = {};
-        if (s.finalLength >= kNoteSize || !all.readBody(slot, s.finalAt(), words, s.finalLength))
-            return "flash error";
+        char words[kNoteSize];
+        if (!all.readText(slot, s.finalAt(), s.finalLength, words)) return "flash error";
         text(reply, "final_note", words);
         return nullptr;
     }
@@ -266,12 +265,8 @@ inline const char* report(const GrowStore& store, uint32_t n, const char* part, 
     if (which == 3) reply.add(",\"days_per_item\":%u", static_cast<unsigned>(s.daysPerLine));
 
     uint32_t noteAt = s.notesAt();
-    if (which == 2)
-        for (uint32_t i = 0; i < from && i < s.notes; ++i)
-        {
-            if (!body(noteAt, 8)) return "flash error";
-            noteAt += 8U + get16le(raw + 4);
-        }
+    if (which == 2 && !all.skipNotes(slot, from < s.notes ? from : s.notes, noteAt))
+        return "flash error";
 
     uint32_t i = from;
     reply.add(",\"items\":[");
@@ -283,25 +278,22 @@ inline const char* report(const GrowStore& store, uint32_t n, const char* part, 
             case 0:  // [flush, grams, days since the one before]
                 if (!body(s.flushesAt() + 8 * i, 8)) return "flash error";
                 reply.add("%u,%" PRIu32 ",", raw[0], get32(raw + 4));
-                if (get16le(raw + 2) == 0xFFFF)
+                if (get16(raw + 2) == 0xFFFF)
                     reply.add("null");
                 else
-                    reply.add("%u", get16le(raw + 2));
+                    reply.add("%u", get16(raw + 2));
                 break;
             case 1:  // [date, grams, flush]
                 if (!body(s.pickingsAt() + 8 * i, 8)) return "flash error";
-                reply.add("%" PRIu32 ",%u,%u", get32(raw), get16le(raw + 4), raw[6]);
+                reply.add("%" PRIu32 ",%u,%u", get32(raw), get16(raw + 4), raw[6]);
                 break;
             case 2:  // [date, text]
             {
-                if (!body(noteAt, 8)) return "flash error";
-                const uint32_t length = get16le(raw + 4);
-                char words[kNoteSize] = {};
-                if (length >= kNoteSize || !all.readBody(slot, noteAt + 8, words, length))
-                    return "flash error";
-                reply.add("%" PRIu32 ",", get32(raw));
+                uint32_t unixS = 0;
+                char words[kNoteSize];
+                if (!all.readNote(slot, noteAt, unixS, words)) return "flash error";
+                reply.add("%" PRIu32 ",", unixS);
                 quoted(reply, words);
-                noteAt += 8U + length;
                 break;
             }
             case 3:  // [day, then as `total`]
@@ -323,9 +315,9 @@ inline const char* report(const GrowStore& store, uint32_t n, const char* part, 
                 reply.add("%" PRIu32 ",", get32(raw));
                 detail::settingName(reply, raw[4]);
                 reply.add(",");
-                addValue(reply, raw[4], static_cast<int16_t>(get16le(raw + 6)));
+                addValue(reply, raw[4], static_cast<int16_t>(get16(raw + 6)));
                 reply.add(",");
-                addValue(reply, raw[4], static_cast<int16_t>(get16le(raw + 8)));
+                addValue(reply, raw[4], static_cast<int16_t>(get16(raw + 8)));
                 reply.add(",\"%s\"", sourceName(static_cast<SettingSource>(raw[5])));
                 break;
             default:  // [date, fault, seconds, ongoing]

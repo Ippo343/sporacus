@@ -27,17 +27,6 @@ constexpr uint32_t kMaxLines = 100;
 constexpr uint32_t kMaxChanges = 56;
 constexpr uint32_t kMaxFaults = 64;
 constexpr uint32_t kUnknown = UINT32_MAX;
-constexpr uint32_t kSettingsCount = sizeof(kSettings) / sizeof(*kSettings);
-
-inline uint16_t get16le(const uint8_t* from)
-{
-    return static_cast<uint16_t>(from[0] | from[1] << 8);
-}
-inline void put16le(uint8_t* to, uint32_t value)
-{
-    to[0] = static_cast<uint8_t>(value);
-    to[1] = static_cast<uint8_t>(value >> 8);
-}
 
 // A day, or with more than kMaxLines days, several. Also the totals and the undated time.
 struct DayLine
@@ -74,21 +63,24 @@ struct DayLine
         fansS += other.fansS;
     }
 
+    // Of the time with a reading, at or above the target. validS is not 0.
+    uint32_t abovePercent() const { return static_cast<uint32_t>(uint64_t{aboveS} * 100 / validS); }
+
     void encode(uint8_t* to) const
     {
         const auto average = [&](int64_t sum)
         { return validS == 0 ? 0 : sum / static_cast<int64_t>(validS); };
         std::memset(to, 0, kBytes);
-        put16le(to, day);
+        put16(to, day);
         put32(to + 4, coveredS);
         put32(to + 8, validS);
         const bool any = validS != 0;
-        put16le(to + 12, static_cast<uint16_t>(any ? temperatureMin : 0));
-        put16le(to + 14, static_cast<uint16_t>(average(temperatureSum)));
-        put16le(to + 16, static_cast<uint16_t>(any ? temperatureMax : 0));
-        put16le(to + 18, any ? humidityMin : 0);
-        put16le(to + 20, static_cast<uint16_t>(average(humiditySum)));
-        put16le(to + 22, humidityMax);
+        put16(to + 12, static_cast<uint16_t>(any ? temperatureMin : 0));
+        put16(to + 14, static_cast<uint16_t>(average(temperatureSum)));
+        put16(to + 16, static_cast<uint16_t>(any ? temperatureMax : 0));
+        put16(to + 18, any ? humidityMin : 0);
+        put16(to + 20, static_cast<uint16_t>(average(humiditySum)));
+        put16(to + 22, humidityMax);
         put32(to + 24, aboveS);
         put32(to + 28, misterS);
         put32(to + 32, fansS);
@@ -97,15 +89,15 @@ struct DayLine
     static DayLine decode(const uint8_t* from)
     {
         DayLine line;
-        line.day = get16le(from);
+        line.day = get16(from);
         line.coveredS = get32(from + 4);
         line.validS = get32(from + 8);
-        line.temperatureMin = static_cast<int16_t>(get16le(from + 12));
-        line.temperature = static_cast<int16_t>(get16le(from + 14));
-        line.temperatureMax = static_cast<int16_t>(get16le(from + 16));
-        line.humidityMin = get16le(from + 18);
-        line.humidity = get16le(from + 20);
-        line.humidityMax = get16le(from + 22);
+        line.temperatureMin = static_cast<int16_t>(get16(from + 12));
+        line.temperature = static_cast<int16_t>(get16(from + 14));
+        line.temperatureMax = static_cast<int16_t>(get16(from + 16));
+        line.humidityMin = get16(from + 18);
+        line.humidity = get16(from + 20);
+        line.humidityMax = get16(from + 22);
         line.aboveS = get32(from + 24);
         line.misterS = get32(from + 28);
         line.fansS = get32(from + 32);
@@ -152,7 +144,7 @@ struct ReportSummary
         put32(to + 20, startUnix);
         put32(to + 24, endUnix);
         to[28] = startApprox ? 1 : 0;
-        put16le(to + 30, target);
+        put16(to + 30, target);
         std::memcpy(to + 32, name, 32);
         put32(to + 64, grams);
         uint32_t at = 68;
@@ -160,7 +152,7 @@ struct ReportSummary
              {pickings, flushes, notes, finalLength, lines, daysPerLine, settings, changes, faults,
               changesOmitted, faultsOmitted, noteBytes})
         {
-            put16le(to + at, value);
+            put16(to + at, value);
             at += 2;
         }
     }
@@ -176,7 +168,7 @@ struct ReportSummary
         s.startUnix = get32(from + 20);
         s.endUnix = get32(from + 24);
         s.startApprox = from[28] != 0;
-        s.target = get16le(from + 30);
+        s.target = get16(from + 30);
         std::memcpy(s.name, from + 32, 32);
         s.grams = get32(from + 64);
         uint32_t at = 68;
@@ -184,7 +176,7 @@ struct ReportSummary
                                 &s.daysPerLine, &s.settings, &s.changes, &s.faults,
                                 &s.changesOmitted, &s.faultsOmitted, &s.noteBytes})
         {
-            *value = get16le(from + at);
+            *value = get16(from + at);
             at += 2;
         }
         return s;
@@ -240,7 +232,7 @@ class ReportStore
         uint8_t header[kReportHeader];
         if (!mFlash.read(address(slot), header, sizeof(header))) return false;
         if (std::memcmp(header, "SREP", 4) != 0 || header[4] != kVersion) return false;
-        const uint16_t crc = get16le(header + kReportHeader - 2);
+        const uint16_t crc = get16(header + kReportHeader - 2);
         if (crc16(header, kReportHeader - 2) != crc) return false;
         const uint32_t length = get32(header + 12);
         if (length < ReportSummary::kBytes || length > kReportSize - kReportHeader) return false;
@@ -253,7 +245,7 @@ class ReportStore
             bodyCrc = crc16(chunk, n, bodyCrc);
             at += n;
         }
-        if (bodyCrc != get16le(header + 16)) return false;
+        if (bodyCrc != get16(header + 16)) return false;
         ReportSummary summary;
         if (!readSummary(slot, summary) || summary.size() != length) return false;
         info = {true,
@@ -324,6 +316,31 @@ class ReportStore
         return true;
     }
 
+    // `length` bytes of text at `at` in the body, ended. `to` holds kNoteSize.
+    bool readText(uint32_t slot, uint32_t at, uint32_t length, char* to) const
+    {
+        const bool ok = length < kNoteSize && readBody(slot, at, to, length);
+        to[ok ? length : 0] = '\0';
+        return ok;
+    }
+    // Moves `at`, in the notes section, past `n` notes.
+    bool skipNotes(uint32_t slot, uint32_t n, uint32_t& at) const
+    {
+        for (uint8_t raw[8]; n > 0; --n, at += 8U + get16(raw + 4))
+            if (!readBody(slot, at, raw, sizeof(raw))) return false;
+        return true;
+    }
+    // The note at `at`, which moves on to the next. `to` holds kNoteSize.
+    bool readNote(uint32_t slot, uint32_t& at, uint32_t& unixS, char* to) const
+    {
+        uint8_t raw[8];
+        if (!readBody(slot, at, raw, sizeof(raw)) || !readText(slot, at + 8, get16(raw + 4), to))
+            return false;
+        unixS = get32(raw);
+        at += 8U + get16(raw + 4);
+        return true;
+    }
+
     // Fills an erased slot: put() the body in order, then commit().
     class Writer
     {
@@ -356,8 +373,8 @@ class ReportStore
             uint8_t header[kReportHeader] = {'S', 'R', 'E', 'P', kVersion};
             put32(header + 8, seq);
             put32(header + 12, mLength);
-            put16le(header + 16, mCrc);
-            put16le(header + kReportHeader - 2, crc16(header, kReportHeader - 2));
+            put16(header + 16, mCrc);
+            put16(header + kReportHeader - 2, crc16(header, kReportHeader - 2));
             return mOk && mFlash.program(mStart, header, sizeof(header));
         }
         uint32_t length() const { return mLength + mUsed; }

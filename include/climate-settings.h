@@ -102,6 +102,8 @@ inline constexpr SettingDef kSettings[] = {
     {"light", SettingUnit::Percent, &ClimateSettings::light, 30, 0, 100, 1},
 };
 
+constexpr uint32_t kSettingsCount = sizeof(kSettings) / sizeof(*kSettings);
+
 // What each means, in one line, by the same index.
 inline constexpr const char* kSettingMeanings[] = {
     "target humidity",
