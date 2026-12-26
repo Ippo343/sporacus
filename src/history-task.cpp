@@ -57,6 +57,8 @@ struct Message
         Sample,
         Clock,
         Event,
+        Clear,
+        Fill,
     };
     Kind kind;
     Tier tier;
@@ -64,13 +66,20 @@ struct Message
     uint32_t unixS;
     Sample sample;
     Event event;
+    uint32_t log = 0;
+    uint32_t count = 0;
 };
 
 PartitionFlash flash;
 History history(flash);
 HistoryRecorder recorder;
 EventRecorder events;
+HistoryWorker worker(history);
 QueueHandle_t queue = nullptr;
+SemaphoreHandle_t lock = nullptr;  // around `history` and `worker`; the loop never waits for it
+std::atomic<bool> mounted{false};
+std::atomic<uint32_t> requests{0};  // clears and fills still queued
+std::atomic<bool> working{false};   // worker.working(), for the loop to read without the lock
 TaskHandle_t task = nullptr;
 std::atomic<uint32_t> boot{0};
 std::atomic<uint32_t> dropped{0};
@@ -95,27 +104,93 @@ void mount()
 
 void wait() { ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(kNoWindowMs)); }
 
+class Locked
+{
+   public:
+    Locked() { xSemaphoreTake(lock, portMAX_DELAY); }
+    ~Locked() { xSemaphoreGive(lock); }
+};
+
+void handle(const Message& message)
+{
+    switch (message.kind)
+    {
+        case Message::Kind::Sample:
+            history.append(message.tier, message.uptimeS, message.sample);
+            return;
+        case Message::Kind::Clock:
+            history.clockKnown(message.unixS, message.uptimeS);
+            return;
+        case Message::Kind::Event:
+            history.append(message.event);
+            return;
+        case Message::Kind::Clear:
+            worker.startClear();
+            break;
+        case Message::Kind::Fill:
+            worker.fill(message.log, message.count, message.uptimeS);
+            break;
+    }
+    working = worker.working();  // before the request stops counting
+    --requests;
+}
+
 void run(void*)
 {
     wait();
-    mount();
+    {
+        const Locked locked;
+        mount();
+    }
+    mounted = true;
     for (;;)
     {
         wait();
         // One erase and the records fit in a window. Records never wait on a failing erase.
-        history.prepare();
+        {
+            const Locked locked;
+            worker.window();
+            working = worker.working();
+        }
         Message message;
         while (xQueueReceive(queue, &message, 0) == pdTRUE)
         {
-            if (message.kind == Message::Kind::Clock)
-                history.clockKnown(message.unixS, message.uptimeS);
-            else if (message.kind == Message::Kind::Event)
-                history.append(message.event);
-            else
-                history.append(message.tier, message.uptimeS, message.sample);
+            const Locked locked;
+            handle(message);
         }
     }
 }
+
+bool request(const Message& message)
+{
+    if (task == nullptr) return false;
+    ++requests;
+    if (send(message)) return true;
+    --requests;
+    return false;
+}
+
+class Port : public HistoryPort
+{
+   public:
+    History* acquire() override
+    {
+        return mounted && xSemaphoreTake(lock, 0) == pdTRUE ? &history : nullptr;
+    }
+    void release() override { xSemaphoreGive(lock); }
+    bool clear() override
+    {
+        return request({Message::Kind::Clear, Tier::Fine, 0, 0, Sample(), Event()});
+    }
+    bool fill(uint32_t log, uint32_t count, uint32_t uptimeS) override
+    {
+        return request(
+            {Message::Kind::Fill, Tier::Fine, uptimeS, 0, Sample(), Event(), log, count});
+    }
+    bool working() override { return requests != 0 || ::working; }
+    uint32_t dropped() override { return ::dropped; }
+    uint32_t errors() override { return flash.errors; }
+} devicePort;
 }  // namespace
 
 void HistoryTask::begin(uint8_t resetReason)
@@ -126,7 +201,8 @@ void HistoryTask::begin(uint8_t resetReason)
     if (partition == nullptr || partition->size != FlashLayout::kHistorySize) return;
     flash.partition = partition;
     queue = xQueueCreate(kQueueLength, sizeof(Message));
-    if (queue == nullptr) return;
+    lock = xSemaphoreCreateMutex();
+    if (queue == nullptr || lock == nullptr) return;
     Event boot;
     boot.code = resetReason;
     send({Message::Kind::Event, Tier::Fine, 0, 0, Sample(), boot});
@@ -150,6 +226,8 @@ void HistoryTask::window(bool quiet)
     if (quiet && !was && task != nullptr) xTaskNotifyGive(task);
     was = quiet;
 }
+
+HistoryPort& HistoryTask::port() { return devicePort; }
 
 bool HistoryTask::clockKnown(uint32_t unixS)
 {

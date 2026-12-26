@@ -149,9 +149,9 @@ void pollConsole(uint32_t nowMs)
         Console::Action action = Console::Action::None;
         if (result == LineReader::Result::Line)
         {
-            const Console::DeviceInfo info{VERSION, resetReasonName(esp_reset_reason()),
-                                           ESP.getFreeHeap(),
-                                           Dht11Decoder::errorName(sensor.lastError())};
+            const Console::DeviceInfo info{
+                VERSION, resetReasonName(esp_reset_reason()), ESP.getFreeHeap(),
+                Dht11Decoder::errorName(sensor.lastError()), &HistoryTask::port()};
             action = Console::handle(reader.line(), nowMs, control, info, reply, sizeof(reply));
         }
         else

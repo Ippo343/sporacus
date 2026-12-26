@@ -14,6 +14,7 @@
 #include <cstdint>
 
 #include "control.h"
+#include "history-port.h"
 
 namespace HistoryTask
 {
@@ -28,6 +29,8 @@ void update(uint64_t uptimeMs, const Control& control);
 void window(bool quiet);
 // For the clock source to come. False if it could not be queued.
 bool clockKnown(uint32_t unixS);
+// For the console, and for finishing a grow: clear(), then wait until not working().
+HistoryPort& port();
 // One log line.
 void printStatus();
 }  // namespace HistoryTask

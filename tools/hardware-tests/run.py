@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 from board import Board, CaseFailed, HarnessError, choose_port
-from cases import CASES, polarity
+from cases import CASES, ERASES, polarity
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PYSERIAL_HINT = ("pyserial is missing: run this with PlatformIO's Python, "
@@ -154,12 +154,15 @@ def overridden(climate):
     return any(climate["%s_override_s" % name] is not None for name in ("fans", "mister"))
 
 
-def run_cases(board, cases, allow_mister, out):
+def run_cases(board, cases, allow_mister, out, allow_erase=False):
     """Returns (name, "PASS" | "FAIL" | "SKIP", detail) for each case."""
     results = []
     for name, function, needs_mister in cases:
         if needs_mister and not allow_mister:
             results.append((name, "SKIP", "needs --allow-mister (water in the tank)"))
+            continue
+        if name in ERASES and not allow_erase:
+            results.append((name, "SKIP", "needs --allow-erase (wipes the history)"))
             continue
         out("running %s" % name)
         verdict, detail, clean = "PASS", "", True
@@ -197,6 +200,8 @@ def main(argv, ports=list_ports, opener=open_serial, out=print, ask=input, uploa
     parser.add_argument("--list", action="store_true", help="list the cases and stop")
     parser.add_argument("--allow-mister", action="store_true",
                         help="run cases that switch the mister on: it must not run dry")
+    parser.add_argument("--allow-erase", action="store_true",
+                        help="run cases that wipe the recorded history")
     parser.add_argument("--upload", action="store_true", help="flash the firmware first")
     parser.add_argument("--force", action="store_true", help="run even if it ends an active grow")
     parser.add_argument("--polarity", action="store_true", help="guided relay polarity check")
@@ -204,7 +209,8 @@ def main(argv, ports=list_ports, opener=open_serial, out=print, ask=input, uploa
 
     if args.list:
         for name, _, needs_mister in CASES:
-            out(name + ("  (--allow-mister)" if needs_mister else ""))
+            out(name + ("  (--allow-mister)" if needs_mister else "")
+                + ("  (--allow-erase)" if name in ERASES else ""))
         return 0
     unknown = set(args.cases) - {name for name, _, _ in CASES}
     if unknown:
@@ -257,7 +263,7 @@ def main(argv, ports=list_ports, opener=open_serial, out=print, ask=input, uploa
             finally:
                 clean = switch_everything_off(board, out)
             return code if clean else 1
-        return summarise(run_cases(board, chosen, args.allow_mister, out), out)
+        return summarise(run_cases(board, chosen, args.allow_mister, out, args.allow_erase), out)
     except KeyboardInterrupt:
         out("interrupted")
         if ours:

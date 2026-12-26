@@ -12,6 +12,7 @@
 
 #include "control.h"
 #include "explain.h"
+#include "history-console.h"
 
 namespace Console
 {
@@ -31,6 +32,7 @@ struct DeviceInfo
     const char* resetReason;
     uint32_t freeHeap;
     const char* sensorError;  // why the real sensor's last read failed
+    HistoryPort* history = nullptr;
 };
 
 // What the caller has to do, after sending the reply.
@@ -66,6 +68,7 @@ class Reply
         mBuffer[0] = '\0';
     }
     bool overflow() const { return mOverflow; }
+    uint32_t left() const { return mSize - mLength; }
 
    private:
     char* const mBuffer;
@@ -575,6 +578,12 @@ inline const char* inject(Call& call)
     return nullptr;
 }
 
+inline const char* history(Call& call)
+{
+    return HistoryConsole::run(call.args, call.argCount, call.nowMs / 1000, call.info.history,
+                               call.reply);
+}
+
 inline const char* banner(Call& call)
 {
     if (call.argCount != 0) return "takes no arguments";
@@ -611,6 +620,7 @@ constexpr Verb kVerbs[] = {
     {"refilled", "refilled", refilled},
     {"settings", "settings [name]", settings},
     {"set", "set <name> <value> | set defaults", set},
+    {"history", "history [status] | read <log> [from] | fill <log> <n> | clear yes", history},
     {"reboot", "reboot", reboot},
 };
 
