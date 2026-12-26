@@ -321,7 +321,7 @@ Flashing new firmware over USB leaves the history intact as long as this layout 
 
 **Limits**
 
-- Two tasks at a time at most, touching different files; each gets its own worktree, because `/prep-pr` checks out commits while testing.
+- One task at a time (since 2026-12-26, to stretch the usage limit; it was two). Each gets its own worktree, because `/prep-pr` checks out commits while testing.
 - If a subagent can't start its own reviewer, the coordinator starts it and passes the findings back.
 
 **Changes to andromeda's rules**
@@ -361,12 +361,12 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 
 1. Repository, `AGENTS.md`, adapted `/prep-pr`, build and test setup. **Done 2026-12-26.**
 2. Board bring-up, in two tasks: (a) relays, output guard, sensor, **done 2026-12-26**; (b) God mode console and board test harness, **done 2026-12-26**. Pins: sensor GPIO4, fans GPIO5, mister GPIO6.
-3. The rest of the software, two tasks at a time. A round starts when what it needs has been merged:
+3. The rest of the software, one task at a time, going through the rounds in order. A task starts when what it needs has been merged:
 
    | Round | Lane A: control | Lane B: platform |
    |---|---|---|
    | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**running**), then events and clearing |
-   | 2 | Simulator and explanation texts (**running**) | WiFi, access point, clock |
+   | 2 | Explanation texts, then simulator (**paused, work saved**) | WiFi, access point, clock |
    | 3 | Saved settings, grow state, power-cut recovery | Faults, Telegram alerts, status light |
    | 4 | Grow lifecycle: diary, harvests, reports; learned misting | Web server and its data interface |
    | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups |
