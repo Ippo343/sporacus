@@ -44,8 +44,8 @@ class NvsStore : public Store
     static constexpr char kNamespace[] = "state";
 };
 
-NvsStore store;
-Persistence persistence(store);
+NvsStore nvs;
+Persistence persistence(nvs);
 RTC_NOINIT_ATTR CrashLog::Note crashNote;  // outlives a restart that keeps power
 CrashLog crashes;
 OutageWatch outage;
@@ -67,6 +67,8 @@ bool powerLost()
     return reason == ESP_RST_POWERON || reason == ESP_RST_BROWNOUT || reason == ESP_RST_PWR_GLITCH;
 }
 }  // namespace
+
+Store& Storage::store() { return nvs; }
 
 bool Storage::warmReset() { return crashed() || esp_reset_reason() == ESP_RST_SW; }
 

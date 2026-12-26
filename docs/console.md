@@ -24,7 +24,7 @@ blank line gets no reply. Lines over 159 characters and non-ASCII bytes are reje
 The climate controller's commands (`climate`, `explain`, `rules`, `grow`, `override`, `refilled`, `settings`,
 `set`) are in
 [`console-climate.md`](console-climate.md), `alerts` and `light` in [`console-alerts.md`](console-alerts.md), and
-`history` in [`console-history.md`](console-history.md).
+`history` in [`console-history.md`](console-history.md), `telegram` in [`console-telegram.md`](console-telegram.md).
 
 The network and clock commands (`wifi`, `name`, `time`, `timezone`) are in [`console-wifi.md`](console-wifi.md).
 

@@ -16,6 +16,7 @@
 #include "history-console.h"
 #include "line-reader.h"
 #include "net-console.h"
+#include "telegram-console.h"
 
 namespace Console
 {
@@ -37,6 +38,8 @@ struct DeviceInfo
     const char* sensorError;  // why the real sensor's last read failed
     HistoryPort* history = nullptr;
     NetCore* net = nullptr;
+    Telegram* telegram = nullptr;
+    uint32_t random = 0;  // for a connecting code
 };
 
 // What the caller has to do, after sending the reply.
@@ -683,6 +686,13 @@ inline const char* light(Call& call)
                                call.reply);
 }
 
+inline const char* telegram(Call& call)
+{
+    if (call.info.telegram == nullptr) return "no telegram";
+    return TelegramConsole::telegram(call.args, call.argCount, call.nowMs, call.info.random,
+                                     *call.info.telegram, call.reply);
+}
+
 template <auto Run>
 inline const char* network(Call& call)
 {
@@ -734,6 +744,7 @@ constexpr Verb kVerbs[] = {
     {"name", "name [new]", network<NetConsole::name<Reply>>},
     {"time", "time [set <unix>]", network<NetConsole::time<Reply>>},
     {"timezone", "timezone [zone]", network<NetConsole::timezone<Reply>>},
+    {"telegram", "telegram [token <t> | code | test | off]", telegram},
     {"reboot", "reboot", reboot},
 };
 
