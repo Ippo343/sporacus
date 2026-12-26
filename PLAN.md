@@ -323,7 +323,7 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 ## 8. Build order (proposed)
 
 1. Repository, `AGENTS.md`, adapted `/prep-pr`, build and test setup. **Done 2026-12-26.**
-2. Board bring-up, in two tasks: (a) relays, output guard, sensor, **done 2026-12-26**; (b) God mode console, **done 2026-12-26**, and board test harness. Pins: sensor GPIO4, fans GPIO5, mister GPIO6.
+2. Board bring-up, in two tasks: (a) relays, output guard, sensor, **done 2026-12-26**; (b) God mode console and board test harness, **done 2026-12-26**. Pins: sensor GPIO4, fans GPIO5, mister GPIO6.
 3. In two tasks: (a) control logic; (b) simulator, learned misting, and the explanation texts.
 4. In two tasks: (a) saved settings, grow state and power-cut recovery; (b) history store.
 5. WiFi, access point, web server.
