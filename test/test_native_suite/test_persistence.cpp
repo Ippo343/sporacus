@@ -474,6 +474,21 @@ TEST(test_outage_counts_two_cuts_before_the_clock_is_back_once)
     TEST_ASSERT_EQUAL_UINT32(500, outageAt(flash, boot, kUnix + 4500 + 7, 7).seconds);
 }
 
+// Without a clock the hole stays undated, so a further restart must still know of it.
+TEST(test_outage_the_fast_clocks_mark_stays_until_the_clock_is_known)
+{
+    MemStore store;
+    TEST_ASSERT_TRUE(FastMark(store).set());
+    FastMark mark(store);
+    TEST_ASSERT_TRUE(mark.load());
+    mark.update(0, 3600);
+    TEST_ASSERT_TRUE(FastMark(store).load());
+    mark.update(kUnix, 5);  // no record yet
+    TEST_ASSERT_TRUE(FastMark(store).load());
+    mark.update(kUnix, 10);
+    TEST_ASSERT_FALSE(FastMark(store).load());
+}
+
 TEST(test_outage_of_a_box_that_never_had_a_clock_stays_unknown)
 {
     FakeFlash flash{kBytes};
