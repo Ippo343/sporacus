@@ -346,7 +346,7 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 
    | Round | Lane A: control | Lane B: platform |
    |---|---|---|
-   | 1 | Control logic, then its board tests (**running**) | History store: three tiers and events |
+   | 1 | Control logic, then its board tests (**running**) | History store: three tiers (**running**), then events and clearing |
    | 2 | Simulator and explanation texts | WiFi, access point, clock |
    | 3 | Saved settings, grow state, power-cut recovery | Faults and Telegram alerts |
    | 4 | Grow lifecycle: diary, harvests, reports; learned misting | Web server and its data interface |
