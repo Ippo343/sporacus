@@ -9,6 +9,7 @@
 #include "climate-controller.h"
 #include "event-record.h"
 #include "fake-sensor.h"
+#include "mist-learner.h"
 #include "output-guard.h"
 #include "sensor.h"
 
@@ -186,7 +187,9 @@ class Control
         misterOverride.update(nowMs);
         lightPreview.update(nowMs);
 
+        const ClimateSettings limits = Climate::sanitized(settings, sensorTopTenths);
         ClimateInput in;
+        in.fallbackIntervalMs = learner.intervalMs(limits.fallbackPulse * 1000U);
         in.nowMs = nowMs;
         in.reading = sensor.reading();
         in.readingAgeMs = nowMs - in.reading.timeMs;
@@ -203,12 +206,12 @@ class Control
         // Fake readings say nothing about the real tank, nor does what was counted on them.
         mTankFake =
             sensor.injected() || (mTankFake && (mDecision.streakPulses > 0 || tankSuspected()));
-        const ClimateSettings limits = Climate::sanitized(settings, sensorTopTenths);
         mGuard.setMisterLimits(limits.misterMaxRun * 1000U, limits.misterRest * 1000U);
 
         mRequested =
             joinRequests({mDecision.fans, mDecision.mister}, {fans.running(), mister.running()});
         mOutputs = mGuard.update(nowMs, mRequested);
+        learn(nowMs, in, limits.settle * 1000U);
         updateAlerts(nowMs);
         return mOutputs;
     }
@@ -266,8 +269,28 @@ class Control
     uint32_t recentCrashes = 0;  // within the last hour
     Alerts alerts;
     Author author;
+    MistLearner learner;  // saved and cleared by Persistence
 
    private:
+    // Only time in which the controller alone ran the box, by a sensor it could believe.
+    void learn(uint32_t nowMs, const ClimateInput& in, uint32_t settleMs)
+    {
+        // Fans forced on dry the box, forced off they keep it wet: both change what it mists.
+        const bool manual = in.mister.mode != Override::Auto || mister.running() ||
+                            in.fans.mode != Override::Auto || fans.running();
+        // What these did to the box lasts a while.
+        if (manual || sensor.injected() || mDecision.sensor == SensorPhase::Gone)
+            mUnsettled.start(nowMs, settleMs);
+        mUnsettled.update(nowMs);
+        // The alert holds on while sensor noise makes the suspicion flap.
+        const bool tank = mDecision.tankSuspected ||
+                          (alerts.active(Fault::TankEmpty) && !alerts.fake(Fault::TankEmpty));
+        const bool counts = in.growActive && mDecision.sensor == SensorPhase::Ok && !tank &&
+                            !mUnsettled.running() &&
+                            mDecision.misterReason != MisterReason::FallbackPulse;
+        learner.update(nowMs, counts, mOutputs.mister);
+    }
+
     void updateAlerts(uint32_t nowMs)
     {
         AlertInput in;
@@ -289,6 +312,7 @@ class Control
     }
 
     ClimateController mClimate;
+    Countdown mUnsettled;
     ClimateDecision mDecision;
     bool mRefilled = false;
     uint32_t mRefills = 0;

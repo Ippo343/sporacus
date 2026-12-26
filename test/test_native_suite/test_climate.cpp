@@ -1539,3 +1539,52 @@ static void randomisedRun(bool changeSettings)
 TEST(test_climate_randomised_run) { randomisedRun(false); }
 
 TEST(test_climate_randomised_run_with_changing_settings) { randomisedRun(true); }
+
+TEST(test_climate_a_learned_interval_is_bounded_as_an_average_whatever_the_pulse)
+{
+    const struct
+    {
+        uint32_t learnedMs;
+        uint32_t everyMs;
+        FallbackSource source;
+    } cases[] = {{0, 1200000, FallbackSource::Timer},
+                 {1000, 600000, FallbackSource::Most},
+                 {975000, 975000, FallbackSource::Learned},
+                 {UINT32_MAX, 7200000, FallbackSource::Least}};
+    for (const auto& c : cases)
+    {
+        Rig rig(950);
+        rig.in.settings.fallbackPulse = 20;
+        rig.in.fallbackIntervalMs = c.learnedMs;
+        rig.sensor(SensorState::Failed);
+        rig.wait(1);
+        TEST_ASSERT_EQUAL_UINT32(c.everyMs, rig.d.fallbackEveryMs);
+        TEST_ASSERT_TRUE(rig.d.fallbackSource == c.source);
+        TEST_ASSERT_EQUAL_UINT32(c.everyMs / 1000, rig.nextPulse(10000));
+    }
+}
+
+TEST(test_climate_after_a_restart_the_first_blind_pulse_waits_half_an_interval)
+{
+    for (const uint32_t learnedMs : {0U, 3600000U, 300000U})
+    {
+        ClimateController controller;
+        controller.resume(false);
+        ClimateInput in;
+        in.growActive = true;
+        in.fallbackIntervalMs = learnedMs;
+        in.reading.state = SensorState::Failed;
+        uint32_t second = 0;
+        for (; second < 10000; ++second)
+        {
+            in.nowMs = second * 1000;
+            if (controller.update(in).mister) break;
+        }
+        // Never sooner than the ceiling allows, so restarts can't break it.
+        TEST_ASSERT_UINT32_WITHIN(1,
+                                  learnedMs == 0         ? 600
+                                  : learnedMs == 3600000 ? 600
+                                                         : 300,
+                                  second);
+    }
+}

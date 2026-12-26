@@ -34,7 +34,7 @@ struct ClimateInput
     SensorReading reading;
     uint32_t readingAgeMs = 0;  // on the same clock as nowMs
     ClimateSettings settings;
-    uint32_t fallbackIntervalMs = 0;  // the next task will pass a learned one
+    uint32_t fallbackIntervalMs = 0;  // learned, unbounded; 0: the fixed timer
     uint16_t sensorTopTenths = 1000;  // the highest humidity the sensor is trusted for
     bool growActive = false;
     ManualOverride fans;
@@ -104,6 +104,15 @@ enum class PulseKind : uint8_t
     Fallback,
 };
 
+// Where the interval of the blind pulses comes from.
+enum class FallbackSource : uint8_t
+{
+    Timer,    // the fallback_interval setting
+    Learned,  // as much as before
+    Most,     // more was learned than it may mist blind
+    Least,    // less was learned than it mists blind
+};
+
 // Durations are from the update that made it; kNever means it does not apply.
 struct ClimateDecision
 {
@@ -133,6 +142,8 @@ struct ClimateDecision
     uint32_t forcedFreshInMs = Climate::kNever;
     uint32_t testPulseInMs = Climate::kNever;
     uint32_t fallbackPulseInMs = Climate::kNever;
+    uint32_t fallbackEveryMs = 0;  // between blind pulses, should the sensor fail now
+    FallbackSource fallbackSource = FallbackSource::Timer;
 
     bool tankSuspected = false;
     uint8_t streakPulses = 0;
@@ -180,6 +191,19 @@ class ClimateController
                                    ? static_cast<uint16_t>(s.target - in.reading.humidityTenths)
                                    : 0;
         if (ok) d.band = bandOf(below, s);
+        // The ceiling binds hand-set values too, the floor only what was learned.
+        const uint32_t mostMs = s.fallbackPulse * 1000U * Climate::kFallbackShare;
+        const uint32_t leastMs = s.fallbackPulse * 1000U * Climate::kFallbackLeastShare;
+        const uint32_t learnedMs = in.fallbackIntervalMs;
+        if (learnedMs == 0)
+            d.fallbackEveryMs = max(s.fallbackInterval * 1000U, mostMs);
+        else
+        {
+            d.fallbackEveryMs = min(max(learnedMs, mostMs), leastMs);
+            d.fallbackSource = learnedMs < mostMs    ? FallbackSource::Most
+                               : learnedMs > leastMs ? FallbackSource::Least
+                                                     : FallbackSource::Learned;
+        }
 
         // Misting that was not asked for here: the console's.
         const bool foreign = in.misterOn && !mAsked;
@@ -213,13 +237,11 @@ class ClimateController
         const uint32_t intervalMs = s.freshInterval * 1000U;
         const uint32_t maxGapMs = s.freshMaxGap * 1000U;
         const uint32_t testMs = s.testInterval * 1000U;
-        const SettingDef& bounds = fallbackBounds();
-        // The ceiling on fallback misting binds a learned interval too.
-        const uint32_t fallbackMs =
-            max(in.fallbackIntervalMs == 0
-                    ? s.fallbackInterval * 1000U
-                    : min(max(in.fallbackIntervalMs, bounds.min * 1000U), bounds.max * 1000U),
-                max(s.fallbackPulse * 1000U * Climate::kFallbackShare, mFallbackGapMs));
+        const uint32_t fallbackMs = max(d.fallbackEveryMs, mFallbackGapMs);
+        // After a restart nobody knows when it last misted: half an interval, on average, but no
+        // more than half the timer's, or cuts would keep a long one from ever ending.
+        const uint32_t dueMs =
+            mHalfOwed ? max(min(fallbackMs / 2, s.fallbackInterval * 500U), mostMs) : fallbackMs;
 
         if (in.refilled) clearTank();
         // After a real failure the box settles first, and the readings before it say nothing
@@ -322,7 +344,7 @@ class ClimateController
                     mBaselineTenths = in.reading.humidityTenths;
                 if (due) mPulseSinceDue = true;
             }
-            else if (gone && mSinceManualMs >= settleMs && mSincePulseStartMs >= fallbackMs &&
+            else if (gone && mSinceManualMs >= settleMs && mSincePulseStartMs >= dueMs &&
                      (!mSuspected || testDue))
             {
                 startPulse(PulseKind::Fallback, s.fallbackPulse);
@@ -423,7 +445,7 @@ class ClimateController
             const uint32_t busyMs = max(max(remaining(settleMs, mSincePulseMs), d.freshLeftMs),
                                         remaining(settleMs, mSinceManualMs));
             d.fallbackPulseInMs =
-                max(remaining(fallbackMs, mSincePulseStartMs),
+                max(remaining(dueMs, mSincePulseStartMs),
                     mSuspected ? max(remaining(testMs, mSinceTestMs), busyMs) : busyMs);
         }
         if (in.mister.mode != Override::Auto)
@@ -453,13 +475,6 @@ class ClimateController
         return below <= s.emergencyOffset ? Band::Dry : Band::Emergency;
     }
 
-    static const SettingDef& fallbackBounds()
-    {
-        for (const SettingDef& def : kSettings)
-            if (def.field == &ClimateSettings::fallbackInterval) return def;
-        return kSettings[0];
-    }
-
     static void applyOverrides(const ClimateInput& in, ClimateDecision& d)
     {
         if (in.fans.mode != Override::Auto)
@@ -486,6 +501,7 @@ class ClimateController
         const bool suspected = resumed && mSuspected;
         *this = ClimateController();
         if (resumed) mSinceFreshMs = UINT32_MAX;
+        mHalfOwed = resumed;
         if (suspected)
         {
             mSuspected = true;
@@ -535,6 +551,7 @@ class ClimateController
         mLengthMs = seconds * 1000U;
         mRanMs = mWaitedMs = 0;
         mSincePulseStartMs = 0;
+        mHalfOwed = false;
         mFallbackGapMs = kind == PulseKind::Fallback ? mLengthMs * Climate::kFallbackShare : 0;
         if (mSuspected) mSinceTestMs = 0;
     }
@@ -578,6 +595,7 @@ class ClimateController
     uint32_t mLastMs = 0;
     bool mActive = false;
     bool mResume = false;
+    bool mHalfOwed = false;  // no pulse since the restart
     SensorTracker mSensor;
 
     PulseKind mPulse = PulseKind::None;
