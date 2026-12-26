@@ -1,4 +1,4 @@
-:root{--bg:#101311;--card:#1a1f1b;--line:#323a34;--ink:#f2f4f0;--mut:#aab4ac;--blue:#3987e5;--btn:#1c69b8;--org:#d95926;--blue-t:#7db4f2;--green:#2e7d32;--green-t:#7ccf82;--warn:#f0b25f;--field:#262c28;--edge:#47514a;--red-t:#ff9a92;--yellow:#f2d24b;--alarm:#f4564a;--red:#b3372f}
+:root{--bg:#101311;--card:#1a1f1b;--line:#323a34;--ink:#f2f4f0;--mut:#aab4ac;--blue:#3987e5;--btn:#1c69b8;--org:#d95926;--org-t:#f0875a;--blue-t:#7db4f2;--green:#2e7d32;--green-t:#7ccf82;--warn:#f0b25f;--field:#262c28;--edge:#47514a;--red-t:#ff9a92;--yellow:#f2d24b;--alarm:#f4564a;--red:#b3372f}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{background:var(--bg);color-scheme:dark}
@@ -94,6 +94,9 @@ body.stale .machine{animation:none}
 .chart .grid{stroke:var(--line);fill:none}
 .chart .target{stroke:var(--warn);stroke-dasharray:4 4}
 .chart .line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.chart.dual .ytick{fill:var(--blue-t)}
+.chart.dual .right{fill:var(--org-t)}
+.chart .tick{stroke:var(--org)}
 .chart .hum{stroke:var(--blue)}
 .chart .tmp{stroke:var(--org)}
 .chart .band.hum{fill:var(--blue);fill-opacity:.3;stroke:none}

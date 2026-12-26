@@ -88,12 +88,14 @@
         };
     }
 
-    // Humidity of the last hour: what the box kept, then what it says while we watch.
+    // Humidity (left axis) and temperature (right) of the last hour: what the box kept, then what it
+    // says while we watch.
     function miniChart() {
-        const svg = s('svg', { role: 'img', 'aria-label': 'Humidity over the last hour', viewBox: '0 0 326 124', class: 'chart' });
+        const svg = s('svg', { role: 'img', 'aria-label': 'Humidity and temperature over the last hour', viewBox: '0 0 326 124', class: 'chart dual' });
         const key = h('span');
-        const el = UI.card(null, UI.heading('Humidity, last hour', UI.link('#history', 'History', { class: 'more' })), svg,
-            h('div', { class: 'key' }, h('span', { class: 'dash' }), key));
+        const el = UI.card(null, UI.heading('Last hour', UI.link('#history', 'History', { class: 'more' })),
+            h('div', { class: 'key' }, h('span', { class: 'swatch blue' }), 'Humidity % (left)', h('span', { class: 'swatch orange' }), 'Temperature °C (right)'),
+            svg, h('div', { class: 'key' }, h('span', { class: 'dash' }), key));
         let points = null, loading = false, last = 0, drawn = '';
         const known = () => app.state.time !== 0;
         const now = () => app.state.time || app.state.uptime_s;
@@ -103,7 +105,7 @@
             try {
                 const reply = await app.history({ span: 3600, points: 120 }, 4);
                 const clock = known();
-                points = Lib.placePoints(reply.points, reply.bucket, clock).map(p => ({ x: p.x, h: p.h, gap: p.gap, clock }));
+                points = Lib.placePoints(reply.points, reply.bucket, clock).map(p => ({ x: p.x, h: p.h, t: p.t, gap: p.gap, clock }));
                 last = 0;
             } catch (e) { points = points || []; }
             loading = false;
@@ -115,10 +117,20 @@
             const end = now(), start = end - 3600;
             const list = (points || []).filter(p => p.x >= start && p.clock === known());
             const axis = Lib.humidityAxis(list.map(p => p.h).filter(v => v !== null));
-            UI.fill(svg, ...Charts.frame({ axis, ticks: [axis.low, 80, 90], height: 104, trusted: state.sensor, target }));
-            const y = Lib.scale(axis.low, axis.high, 112, 8), x = Lib.scale(start, end, 30, 322);
-            svg.append(s('path', { class: 'line hum', d: Lib.path(list.map(p => [x(p.x), p.h === null ? null : y(p.h), p.gap])) }));
-            if (!list.length && points) svg.append(s('text', { x: 176, y: 76, 'text-anchor': 'middle' }, 'No readings yet'));
+            const temp = Lib.temperatureAxis(list.map(p => p.t).filter(v => v !== null));
+            const right = 300;
+            UI.fill(svg, ...Charts.frame({ axis, ticks: [axis.low, 80, 90], height: 104, trusted: state.sensor, target, right }));
+            const x = Lib.scale(start, end, 30, right);
+            const line = (field, cls, a) => {
+                const y = Lib.scale(a.low, a.high, 112, 8);
+                return s('path', { class: 'line ' + cls, d: Lib.path(list.map(p => [x(p.x), p[field] === null ? null : y(p[field]), p.gap])) });
+            };
+            const tempY = Lib.scale(temp.low, temp.high, 112, 8);
+            for (const v of [temp.low, (temp.low + temp.high) / 2, temp.high])
+                svg.append(s('path', { class: 'tick', d: 'M' + right + ' ' + tempY(v) + 'h3' }),
+                    s('text', { class: 'right', x: right + 6, y: tempY(v) + 4 }, String(v)));
+            svg.append(line('t', 'tmp', temp), line('h', 'hum', axis));
+            if (!list.length && points) svg.append(s('text', { x: 165, y: 76, 'text-anchor': 'middle' }, 'No readings yet'));
             text(key, target === undefined ? 'Your target' : 'Your target, ' + Lib.number(target) + '%');
         }
         return {
@@ -127,7 +139,7 @@
                 if (points && now() - last >= 15) {
                     last = now();
                     const prev = points[points.length - 1];
-                    points.push({ x: now(), h: state.sensor.humidity, gap: !prev || now() - prev.x > 90, clock: known() });
+                    points.push({ x: now(), h: state.sensor.humidity, t: state.sensor.temperature_c, gap: !prev || now() - prev.x > 90, clock: known() });
                     points = points.filter(p => p.x >= now() - 3600);
                     drawn = '';
                 }
