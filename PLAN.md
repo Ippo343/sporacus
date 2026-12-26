@@ -17,7 +17,7 @@ An ESP32-S3-Zero that keeps a fruiting box humid and ventilated, records what ha
 | Status light | Colour LED built into the board (GPIO21) | No extra part |
 
 **Out of scope:** OTA updates, heating (separate mat with its own probe and controller), CO2 sensing, a colonisation
-mode, venting for high humidity (the DHT11 can't be trusted there), a web app password, inbound Telegram commands.
+mode, venting for high humidity (the DHT11 can't be trusted there), a web app password, controlling the box from Telegram.
 
 ## 2. Features
 
@@ -168,6 +168,9 @@ So nobody has to remember the rules, and friends can look them up instead of ask
 - Telegram: one message at the start, a **reminder every hour** while it lasts, one when it clears, with sound at any hour.
   One chat, which can be a group.
 - Only during a grow. Without one, the app still shows a failed sensor.
+- **Nice to have, low priority (2026-12-26):** `/status` in Telegram answers with the live status text and readings. Read-only, and
+  only in the connected chat; everyone else is ignored. The box asks Telegram for new messages, so the router needs no change.
+  Built after the alerts, and dropped if it gets in their way.
 - No "too humid" alert, for the same reason there is no humidity venting.
 - Known gap: with no power or no WiFi the box can't send anything. Messages queue until WiFi returns.
 
