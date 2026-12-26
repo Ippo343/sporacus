@@ -28,10 +28,10 @@
 #include "fake-flash.h"
 #include "history-recorder.h"
 #include "http-conditional.h"
+#include "keeper.h"
 #include "mem-store.h"
-#include "outage.h"
-#include "persistence.h"
 #include "sim-sensor.h"
+#include "telegram-commands.h"
 #include "web-csv.h"
 #include "web-hub.h"
 #include "web-state.h"
@@ -66,6 +66,7 @@ struct World
     // What the board keeps in flash and this model does not.
     WifiNetworks networks;
     std::string name, zone;
+    CrashLog::Note crashNote{};  // in the board's RTC memory
 };
 
 class Sim : public HistoryPort
@@ -76,13 +77,12 @@ class Sim : public HistoryPort
     {
         mHistory.mount(0);
         mGrows.window(false);
-        mPersistence.restore(mControl);
+        mKeeper.begin(mControl, mWorld.crashNote, false, false, powerLost);
         mTelegram.load(mStore);
         mNet.networks = world.networks;
         if (!world.name.empty()) mNet.setName(world.name.c_str());
         if (!world.zone.empty()) mNet.setZone(world.zone.c_str());
         mPast = pastTime(mHistory);
-        mOutage.begin(powerLost, mControl);
         Event started;
         started.code = powerLost ? 1 : 3;  // ESP_RST_POWERON, ESP_RST_SW
         mHistory.append(started);
@@ -106,7 +106,7 @@ class Sim : public HistoryPort
         mBox.room = which == "dry" ? AirState{30, 21} : AirState{55, 21};
         mWorld.unixMs =
             1000ULL * (unixNow - scenario.hours * 3600 - (which == "reports" ? 6 * 86400 : 0));
-        mPersistence.restore(mControl);
+        mKeeper.begin(mControl, mWorld.crashNote, false, false, false);
         mTelegram.load(mStore);
         if (which != "wifi-setup")
         {
@@ -358,11 +358,10 @@ class Sim : public HistoryPort
         mElement.step(seconds, mBox.air);
         radio();
         mControl.update(millis());
-        mOutage.update(mControl, &mPast, mNet.unixNow(), uptimeS());
-        mPersistence.update(mControl, {uptimeS(), mNet.unixNow(), mHistory.boot(),
-                                       mPast.unixS != 0 ? mPast.unixS + mPast.poweredS : 0});
+        mKeeper.update(mControl, uptimeS(), mNet.unixNow(), mHistory.boot(), &mPast);
         mGrowsDo.update();
-        mPersistence.save(mControl);  // writes only what changed, as the board at a quiet moment
+        mKeeper.persistence.save(
+            mControl);  // writes only what changed, as the board at a quiet moment
         mTelegram.save(mStore);
         mRecorder.update(mMs, mControl.sensor.reading(), mControl.sensor.injected(),
                          mControl.outputs().fans, mControl.outputs().mister,
@@ -419,13 +418,8 @@ class Sim : public HistoryPort
     // code was asked for.
     void telegram()
     {
-        const AlertText::Facts facts{mControl.alerts, mControl.settings, mNet.localSeconds()};
         TelegramWire::Job job;
-        const auto silent = [](const Telegram::Command&, uint32_t, Explain::Text&)
-        { return false; };
-        const bool online = mNet.status().connected;
-        const auto blank = [](Explain::Text&) {};
-        if (!mTelegram.next(millis(), online, mNet.unixNow(), facts, job, silent, blank)) return;
+        if (!TelegramCommands::next(mTelegram, mControl, mNet, millis(), job)) return;
         TelegramWire::Result result;
         result.net = TelegramWire::Result::Net::Replied;
         result.epoch = job.epoch;
@@ -484,11 +478,10 @@ class Sim : public HistoryPort
     HistoryWorker mWorker{mHistory};
     GrowStore mGrows{mFlash, mHistory, mWorker};
     PastTime mPast;
-    OutageWatch mOutage;
     SimDht11 mSensor{mElement};
     Control mControl{mSensor, Dht11Decoder::kTrustedRange};
-    Persistence mPersistence{mStore};
-    GrowLifecycle mGrowsDo{mControl, mPersistence, *this};
+    Keeper mKeeper{mStore};
+    GrowLifecycle mGrowsDo{mControl, mKeeper.persistence, *this};
     NetCore mNet;
     Telegram mTelegram;
     HistoryRecorder mRecorder;

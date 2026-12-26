@@ -5,8 +5,8 @@
 #define TEST_SUITE_NAME "test_persistence"
 #include "../support/history-fixture.h"
 #include "../support/registry.h"
-#include "crash-log.h"
 #include "event-recorder.h"
+#include "keeper.h"
 #include "mem-store.h"
 #include "outage.h"
 #include "persistence.h"
@@ -607,4 +607,25 @@ TEST(test_persistence_an_absurd_learned_amount_is_none)
     Board board(store);
     TEST_ASSERT_EQUAL_UINT32(0, board.control.learner.usableS());
     TEST_ASSERT_EQUAL_UINT32(0, board.persistence.reserved.learnedMistS);
+}
+
+TEST(test_keeper_keeps_the_crash_note_up_to_date)
+{
+    MemStore store;
+    CrashLog::Note note{};
+    FakeSensor real({200, 900});
+    Control control(real, {200, 900});
+    // Three crashes, each right after the last one's start: the note is written at once.
+    for (uint32_t i = 0; i < CrashLog::kCrashes; ++i)
+        Keeper(store).begin(control, note, true, true, false);
+    Keeper keeper(store);
+    keeper.begin(control, note, true, false, false);
+    keeper.update(control, 1, 0, 0, nullptr);
+    TEST_ASSERT_EQUAL_UINT32(CrashLog::kCrashes, control.recentCrashes);
+    // An hour of running ages them out of it too.
+    keeper.update(control, CrashLog::kWindowS, 0, 0, nullptr);
+    Keeper later(store);
+    later.begin(control, note, true, false, false);
+    later.update(control, 1, 0, 0, nullptr);
+    TEST_ASSERT_EQUAL_UINT32(0, control.recentCrashes);
 }

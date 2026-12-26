@@ -458,4 +458,17 @@ inline bool answer(Telegram::Command& command, Control& control, int32_t clockS,
             "/help - this list, also as /start");
     return true;
 }
+
+// The loop's turn of the chat: the next job, worded from the box as it is now.
+inline bool next(Telegram& telegram, Control& control, const NetCore& net, uint32_t nowMs,
+                 TelegramWire::Job& job)
+{
+    const ClimateSettings limits = Climate::sanitized(control.settings, control.sensorTopTenths);
+    const AlertText::Facts facts{control.alerts, limits, net.localSeconds()};
+    return telegram.next(
+        nowMs, net.status().connected, net.unixNow(), facts, job,
+        [&](Telegram::Command& command, uint32_t part, Explain::Text& out)
+        { return answer(command, control, net.localSeconds(), part, out); },
+        [&](Explain::Text& out) { live(control, net.localSeconds(), out); });
+}
 }  // namespace TelegramCommands
