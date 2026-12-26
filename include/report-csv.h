@@ -132,9 +132,14 @@ class ReportCsv
             }
             const uint32_t left = line.length() - cursor.offset;
             uint32_t n = left < size - used ? left : size - used;
-            // Not in the middle of a character.
-            while (n < left && n > 0 && (line.data()[cursor.offset + n] & 0xC0) == 0x80) --n;
-            if (n == 0) break;
+            // Not in the middle of a character, unless not one fits: 0 would be taken for the end.
+            uint32_t whole = n;
+            while (whole < left && whole > 0 && (line.data()[cursor.offset + whole] & 0xC0) == 0x80)
+                --whole;
+            if (whole != 0)
+                n = whole;
+            else if (used != 0)
+                break;
             std::memcpy(out + used, line.data() + cursor.offset, n);
             used += n;
             cursor.offset += n;

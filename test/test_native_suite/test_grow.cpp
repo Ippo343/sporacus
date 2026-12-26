@@ -7,6 +7,7 @@
 #define TEST_SUITE_NAME "test_grow"
 #include "../support/grow-rig.h"
 #include "../support/registry.h"
+#include "web-csv.h"
 
 using namespace GrowRig;
 
@@ -224,6 +225,22 @@ TEST(test_grow_a_deleted_reports_number_is_not_given_again)
     TEST_ASSERT_TRUE(b.run());
     TEST_ASSERT_EQUAL_UINT32(kUnknown, b.grows_.reports().find(2));
     TEST_ASSERT_EQUAL_UINT32(3, b.grows_.reports().newestSeq());
+}
+
+// A download may be asked for a few bytes at a time: a character split over two is not the end.
+TEST(test_grow_a_report_download_in_tiny_pieces_is_whole)
+{
+    Rig rig;
+    Board& b = *rig.board;
+    fillGrow(b);
+    TEST_ASSERT_NULL(b.lifecycle.finish("", false, b.now()));
+    TEST_ASSERT_TRUE(b.run());
+    CsvDownload download;
+    TEST_ASSERT_TRUE(download.open(b, "report", 1));
+    std::string all;
+    char byte[1];
+    while (download.read(byte, 1) == 1) all += byte[0];
+    TEST_ASSERT_EQUAL_STRING(b.csv(1).c_str(), all.c_str());
 }
 
 TEST(test_grow_finishing_survives_a_cut_at_every_write)
