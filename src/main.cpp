@@ -237,7 +237,7 @@ void loop()
     const uint64_t uptimeMs = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
     Storage::update(control, uptimeMs);
     growNow = {static_cast<uint32_t>(uptimeMs / 1000), Net::core().unixNow(), HistoryTask::boot()};
-    grows.update();
+    grows.update(growNow.uptimeS);
     HistoryTask::update(uptimeMs, control);
     const bool quiet = sensor.idleFor(millis(), HistoryTask::kWindowMs);
     HistoryTask::window(quiet);

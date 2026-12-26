@@ -97,10 +97,17 @@ class GrowStore
         {
             mDiary.mount();
             mReports.mount();
+            mTrim = mReports.count() > kMaxReports;
             mMounted = true;
             return;
         }
         if (!erased) erased = mDiary.prepare();
+        // Eleven at mount: a grow ended, or was cut off, before the oldest went.
+        if (mTrim && !erased)
+        {
+            mTrim = false;
+            if (mReports.count() > kMaxReports) erased = true, mReports.erase(mReports.next(0));
+        }
         if (mClearDiary && mDiary.clear()) mClearDiary = false;
         if (mEditing && !mClearDiary) apply();
         if (mClockOffset != 0 && mDiary.clockKnown(mClockBoot, mClockOffset)) mClockOffset = 0;
@@ -182,6 +189,7 @@ class GrowStore
     bool mCleared = false;
     DiaryOp mOp;
     bool mMounted = false;
+    bool mTrim = false;
     bool mEditing = false;
     bool mClearDiary = false;
     const char* mEditError = nullptr;

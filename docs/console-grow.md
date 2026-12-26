@@ -37,7 +37,9 @@ number given with the picking wins.
 
 Misting and fans stop at once. The report is written and read back, and only then are the readings, events and
 diary cleared and the grow ended; a power cut resumes where it was. If the report cannot be written, finishing is
-given up and the grow (with misting and fans) goes on. Settings, WiFi and Telegram stay.
+given up and the grow (with misting and fans) goes on. So it is after 5 minutes without a history (flash layout,
+memory); if the report is already written and that is saved, the grow ends instead, readings and events not yet cleared stay,
+and the diary is emptied once there is a history again. Settings, WiFi and Telegram stay.
 
 ## Reports
 

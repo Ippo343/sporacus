@@ -165,6 +165,8 @@ class ClimateController
         mResume = true;
         mSuspected = tankSuspected;
     }
+    // A resume that no grow has taken up yet is dropped, so the next one starts clean.
+    void forgetTank() { mResume = mSuspected = false; }
     bool tankSuspected() const { return mSuspected; }
 
     ClimateDecision update(const ClimateInput& in)

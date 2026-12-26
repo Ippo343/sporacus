@@ -61,7 +61,7 @@ struct SimGrows
         for (uint32_t i = 0; i < 2; ++i)
         {
             persistence.update(control, {uptimeS, 0, history.history.boot(), 0});
-            lifecycle.update();
+            lifecycle.update(uptimeS);
             persistence.save(control);
             history.window();
         }

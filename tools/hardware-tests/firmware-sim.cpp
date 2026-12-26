@@ -53,7 +53,7 @@ struct Firmware
         if (net.tick(upMs, upMs / 1000).scan) net.scanDone(nullptr, 0);
         control.update(upMs);
         persistence.update(control, {upMs / 1000, net.unixNow(), history.history.boot(), 0});
-        lifecycle.update();
+        lifecycle.update(upMs / 1000);
         persistence.save(control);
     }
 };

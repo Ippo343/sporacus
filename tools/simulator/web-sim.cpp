@@ -359,7 +359,7 @@ class Sim : public HistoryPort
         radio();
         mControl.update(millis());
         mKeeper.update(mControl, uptimeS(), mNet.unixNow(), mHistory.boot(), &mPast);
-        mGrowsDo.update();
+        mGrowsDo.update(uptimeS());
         mKeeper.persistence.save(
             mControl);  // writes only what changed, as the board at a quiet moment
         mTelegram.save(mStore);
