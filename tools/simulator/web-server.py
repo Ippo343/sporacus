@@ -3,6 +3,7 @@ behind HTTP and a WebSocket on 127.0.0.1, speaking docs/web-api.md, and at /sim 
 changes the simulated box (control.html). Standard library only; needs g++ on the PATH.
 
     python tools/simulator/web-server.py [scenario] [--speed 60] [--port 8080] [--static <web folder>]
+                                         [--telegram]
 """
 
 import argparse
@@ -12,6 +13,9 @@ import http.server
 import importlib.util
 import json
 import os
+import re
+import socket
+import ssl
 import struct
 import subprocess
 import sys
@@ -24,6 +28,9 @@ SOURCE = os.path.join(ROOT, "tools", "simulator", "web-sim.cpp")
 PROGRAM = os.path.join(ROOT, ".pio", "web-sim.exe" if os.name == "nt" else "web-sim")
 SCENARIOS = ("normal", "dry", "tank", "dead-sensor", "no-grow", "reports", "wifi-setup")
 MAX_MESSAGE = 1023  # WebApi::kMessageSize less its end
+TELEGRAM_HOST = "api.telegram.org"
+TELEGRAM_SPEED = 60  # the most with real Telegram: the hourly reminders are in the box's time
+MAX_REPLY = 64 * 1024  # TelegramWire::kMaxReply
 TICK_S = 0.1
 CONTROL = os.path.join(ROOT, "tools", "simulator", "control.html")
 # What /sim/set takes: one of the words, or a number in the range.
@@ -62,12 +69,97 @@ def build():
                    check=True)
 
 
+def complete(reply):
+    """Whether an HTTP reply is all there; one without a length ends with the connection."""
+    head, found, body = reply.partition(b"\r\n\r\n")
+    if not found:
+        return False
+    head = head.lower()
+    if b"transfer-encoding: chunked" in head:
+        return body.endswith(b"0\r\n\r\n")
+    length = re.search(rb"\ncontent-length: *(\d+)", head)
+    return length is not None and len(body) >= int(length[1])
+
+
+class Wire:
+    """One job's connection to Telegram, on its own thread: the firmware's request out, the raw
+    reply back for the firmware to read. The request holds the token: nothing of it is printed."""
+
+    def __init__(self, sim, line, fake_port):
+        _, self.ident, seconds, request = line.split(" ")
+        self.sim = sim
+        self.fake_port = fake_port  # tests only: plain TCP to 127.0.0.1
+        self.dropped = False
+        self.connection = None
+        threading.Thread(target=self.run, args=(int(seconds), bytes.fromhex(request)),
+                         daemon=True).start()
+
+    def connect(self):
+        if self.fake_port is not None:
+            return socket.create_connection(("127.0.0.1", self.fake_port), 10)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # checks the certificate and name
+        context.load_default_certs()
+        plain = socket.create_connection((TELEGRAM_HOST, 443), 10)
+        try:
+            return context.wrap_socket(plain, server_hostname=TELEGRAM_HOST)
+        except BaseException:
+            plain.close()
+            raise
+
+    def run(self, seconds, request):
+        opened, reply, failure = "fail", b"", None
+        try:
+            with self.connect() as self.connection:
+                if self.dropped:
+                    return
+                opened = "ok"
+                deadline = time.monotonic() + seconds
+                self.connection.settimeout(seconds)
+                self.connection.sendall(request)
+                while not complete(reply) and len(reply) <= MAX_REPLY:
+                    self.connection.settimeout(max(deadline - time.monotonic(), 0.001))
+                    piece = self.connection.recv(4096)
+                    if not piece:
+                        break
+                    reply += piece
+        except ssl.SSLCertVerificationError as error:
+            opened = "date" if error.verify_code in (9, 10) else "fail"  # not yet, or expired
+            failure = "certificate refused"
+        except Exception as error:  # its text may hold anything: the kind only
+            failure = type(error).__name__
+        if self.dropped:
+            return
+        if failure is None and not complete(reply):
+            failure = "connection closed"
+        status = reply[9:12]
+        if failure is None and status != b"200" and status.isdigit():
+            failure = "HTTP " + status.decode()
+        if failure is not None:
+            print("Telegram: request failed (%s)" % failure, flush=True)
+        try:
+            self.sim.command("tgr %s %s %s" % (self.ident, opened, reply.hex() or "-"))
+        except (OSError, RuntimeError, ValueError):
+            pass  # stopped
+
+    def drop(self):
+        """The board restarted or stops: whatever comes is for nobody."""
+        self.dropped = True
+        try:
+            self.connection.shutdown(socket.SHUT_RDWR)
+        except (AttributeError, OSError):
+            pass
+
+
 class Sim:
     """The one simulator process. A command and its answer are exchanged under the lock."""
 
-    def __init__(self, scenario, speed):
-        self.process = subprocess.Popen([PROGRAM, scenario, str(int(time.time())), str(speed)],
-                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    def __init__(self, scenario, speed, telegram=False, fake_port=None):
+        self.telegram = telegram
+        self.fake_port = fake_port
+        self.wire = None
+        self.process = subprocess.Popen(
+            [PROGRAM, scenario, str(int(time.time())), str(speed)] + ["telegram"] * telegram,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.lock = threading.Lock()
         self.clients = {}
         self.next_id = 1
@@ -94,7 +186,11 @@ class Sim:
                     for ident, client in list(self.clients.items()):
                         if to in ("*", str(ident)):
                             client.send(message.encode("utf-8"))
+                elif line.startswith("tg "):
+                    self.wire = Wire(self, line, self.fake_port)
                 elif line == "restart":
+                    if self.wire:
+                        self.wire.drop()
                     for client in list(self.clients.values()):
                         client.close()
                 else:
@@ -114,6 +210,8 @@ class Sim:
 
     def stop(self):
         with self.lock:
+            if self.wire:
+                self.wire.drop()
             self.process.kill()
             self.process.wait()
             self.process.stdin.close()
@@ -211,6 +309,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise ValueError
             except (ValueError, TypeError, AttributeError, RecursionError):
                 self.reply(400, b"no such control or value")
+                return
+            if self.server.sim.telegram and changes.get("speed", 0) > TELEGRAM_SPEED:
+                self.reply(400, b"at most 60x with real Telegram")
                 return
             self.close_connection = False
             for key, value in changes.items():
@@ -341,10 +442,13 @@ class Server(http.server.ThreadingHTTPServer):
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "web")
 
 
-def serve(scenario, speed=1, port=0, static=None):
-    """A running server and its simulator, for the tests; port 0 takes a free one."""
+def serve(scenario, speed=1, port=0, static=None, telegram=False, fake_port=None):
+    """A running server and its simulator, for the tests; port 0 takes a free one. telegram: the
+    jobs really go to Telegram, or for the tests to a fake at fake_port on 127.0.0.1."""
+    if telegram and speed > TELEGRAM_SPEED:
+        raise ValueError("at most %dx with real Telegram" % TELEGRAM_SPEED)
     build()
-    sim = Sim(scenario, speed)
+    sim = Sim(scenario, speed, telegram, fake_port)
     server = Server(port, sim, static or WEB)
     for run in (server.serve_forever, sim.tick):
         threading.Thread(target=run, daemon=True).start()
@@ -363,8 +467,14 @@ def main():
     parser.add_argument("--speed", type=int, default=1, help="simulated seconds per second")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--static", help="the app's sources, instead of web/")
+    parser.add_argument("--telegram", action="store_true",
+                        help="really send to Telegram, with the bot token typed into the app")
     args = parser.parse_args()
-    server = serve(args.scenario, args.speed, args.port, args.static)
+    if args.telegram and args.speed > TELEGRAM_SPEED:
+        parser.error("at most --speed %d with --telegram" % TELEGRAM_SPEED)
+    server = serve(args.scenario, args.speed, args.port, args.static, args.telegram)
+    if args.telegram:
+        print("Telegram is real: messages go out to %s." % TELEGRAM_HOST)
     print("http://127.0.0.1:%d  (ws://127.0.0.1:%d/ws), Ctrl+C to stop" %
           (server.server_port, server.server_port))
     print("control page: http://127.0.0.1:%d/sim" % server.server_port, flush=True)

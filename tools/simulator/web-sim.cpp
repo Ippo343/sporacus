@@ -1,6 +1,7 @@
 // The firmware's core behind the app's interface, on the box model: the program behind
 // web-server.py (see README.md). The core is the firmware's own; only the box, the radio,
-// Telegram's answers and the flash are made up.
+// Telegram's answers and the flash are made up. With "telegram" the answers are real: the jobs go
+// out through web-server.py, on the real clock.
 //
 // In, one command a line:        Out, any number of lines, then "."
 //   tick <ms>                      send <client|*> <json>      advances the box
@@ -12,10 +13,14 @@
 //   csv <what> <report>            csv <hex> ..., or no
 //   origin <host> <origin|->       ok | no
 //   sim <what> <value>             state <json>, after `restart` for a power cut
+//   tgr <job> ok|fail|date <hex>   what came of a job
+// and with "telegram", before any ".": tg <job> <seconds> <hex request>
 
+#include <chrono>
 #include <cinttypes>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <deque>
 #include <iostream>
 #include <memory>
@@ -40,6 +45,37 @@ namespace
 {
 constexpr uint64_t kHourMs = 3600000;
 
+// Telegram's clock when it is real: the box's may run faster.
+uint32_t steadyMs()
+{
+    using namespace std::chrono;
+    return static_cast<uint32_t>(
+        duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
+}
+
+// What web-server.py got over the wire, for the firmware's own exchange() to read.
+class Replay : public TelegramWire::Transport
+{
+   public:
+    Replay(const std::string& opened, const std::string& reply) : mOpened(opened), mReply(reply) {}
+    Open open(uint32_t) override
+    {
+        return mOpened == "ok" ? Open::Ok : mOpened == "date" ? Open::BadDate : Open::Failed;
+    }
+    bool write(const char*, uint32_t) override { return true; }
+    uint32_t read(char* to, uint32_t size) override
+    {
+        const uint32_t n = static_cast<uint32_t>(mReply.copy(to, size, mAt));
+        mAt += n;
+        return n;
+    }
+    void close() override {}
+
+   private:
+    const std::string mOpened, mReply;
+    size_t mAt = 0;
+};
+
 struct Scenario
 {
     const char* name;
@@ -63,6 +99,8 @@ struct World
     uint32_t speed = 1;
     bool wifiLost = false;
     const char* sensor = "auto";  // as chosen on the control page
+    bool realTelegram = false;
+    uint32_t jobs = 0;  // given out, so that no reply from before a restart is taken
     // What the board keeps in flash and this model does not.
     WifiNetworks networks;
     std::string name, zone;
@@ -205,7 +243,11 @@ class Sim : public HistoryPort
             client = mQueue.front().first;
             std::string text = mQueue.front().second;
             mQueue.pop_front();
-            const WebApi::Action action = mApi.handle(client, &text[0], now);
+            WebApi::Now at = now;
+            // The code runs out on Telegram's clock.
+            if (mWorld.realTelegram && text.find("telegram_code") != std::string::npos)
+                at.nowMs = steadyMs();
+            const WebApi::Action action = mApi.handle(client, &text[0], at);
             if (!mApi.busy()) reply(client);
             if (action == WebApi::Action::Restart)
             {
@@ -297,14 +339,30 @@ class Sim : public HistoryPort
             "\"air_humidity\":%.1f,\"air_temperature\":%.1f,\"sensor\":\"%s\",\"range\":\"%s\","
             "\"sensor_humidity\":%.1f,\"sensor_temperature\":%.1f,\"mister\":%s,\"fans\":%s,"
             "\"tank_s\":%.0f,\"tank_full_s\":%.0f,\"room_humidity\":%.1f,"
-            "\"room_temperature\":%.1f,\"speed\":%u,\"wifi\":%s,\"uptime_s\":%u}\n",
+            "\"room_temperature\":%.1f,\"speed\":%u,\"wifi\":%s,\"uptime_s\":%u,"
+            "\"telegram_real\":%s}\n",
             mWorld.sensor, held.humidity, held.temperature, mBox.air.humidity, mBox.air.temperature,
             state, range, r.humidityTenths / 10.0, r.temperatureTenths / 10.0,
             mControl.outputs().mister ? "true" : "false",
             mControl.outputs().fans ? "true" : "false", mBox.tankLeftSeconds,
             mBox.constants.tankSeconds, mBox.room.humidity, mBox.room.temperature,
             static_cast<unsigned>(mWorld.speed), mWorld.wifiLost ? "false" : "true",
-            static_cast<unsigned>(uptimeS()));
+            static_cast<unsigned>(uptimeS()), mWorld.realTelegram ? "true" : "false");
+    }
+
+    // What came of a job; one from before a restart is dropped.
+    void telegramReply(uint32_t job, const std::string& opened, const std::string& reply)
+    {
+        if (job != mJobId) return;
+        mJobId = 0;
+        Replay transport(opened, reply);
+        static char request[TelegramWire::kRequestSize];
+        static char body[TelegramWire::kBodySize];
+        mTelegram.done(TelegramWire::exchange(transport, mJob, request, body), steadyMs(),
+                       mControl.alerts);
+        mPush.changed();
+        loop(10);
+        serve();
     }
 
     void csv(const char* what, uint32_t report)
@@ -344,9 +402,18 @@ class Sim : public HistoryPort
     void state()
     {
         static char text[WebState::kSize];
-        mState.build({mControl, mNet, &mTelegram, mGrowsDo, "sim"}, millis(), growNow(), text,
+        Telegram* const onBoxClock = mWorld.realTelegram ? nullptr : &mTelegram;
+        mState.build({mControl, mNet, onBoxClock, mGrowsDo, "sim"}, millis(), growNow(), text,
                      sizeof(text));
-        std::printf("send * %s\n", text);
+        std::string out = text;
+        if (mWorld.realTelegram)  // in place of the closing "null}"
+        {
+            char part[256];
+            Explain::Text telegram(part);
+            TelegramConsole::telegram(nullptr, 0, steadyMs(), 0, mTelegram, telegram);
+            out.replace(out.rfind("null}"), 5, std::string("{\"ok\":true") + part + "}}");
+        }
+        std::printf("send * %s\n", out.c_str());
     }
 
     void loop(uint32_t stepMs)
@@ -369,7 +436,36 @@ class Sim : public HistoryPort
                          { mHistory.append(tier, startS, sample); });
         mEvents.update(mMs, mControl, [&](const Event& event) { mHistory.append(event); });
         mGrows.window(mWorker.window());
-        telegram();
+        if (mWorld.realTelegram)
+            realTelegram();
+        else
+            telegram();
+    }
+
+    // As TelegramTask::update and TelegramCommands::next, but on the real clock.
+    void realTelegram()
+    {
+        const ClimateSettings limits =
+            Climate::sanitized(mControl.settings, mControl.sensorTopTenths);
+        const AlertText::Facts facts{mControl.alerts, limits, mNet.localSeconds()};
+        const uint32_t unixS = mNet.unixNow() != 0 ? static_cast<uint32_t>(std::time(nullptr)) : 0;
+        TelegramWire::Job job;
+        if (!mTelegram.next(
+                steadyMs(), mNet.status().connected, unixS, facts, job,
+                [&](Telegram::Command& command, uint32_t part, Explain::Text& out) {
+                    return TelegramCommands::answer(command, mControl, mNet.localSeconds(), part,
+                                                    out);
+                },
+                [&](Explain::Text& out)
+                { TelegramCommands::live(mControl, mNet.localSeconds(), out); }))
+            return;
+        mJob = job;
+        mJobId = ++mWorld.jobs;
+        char request[TelegramWire::kRequestSize];
+        const uint32_t length = TelegramWire::request(job, request, sizeof(request));
+        std::printf("tg %u %u ", mJobId, job.waitS + TelegramWire::kReplySeconds);
+        for (uint32_t i = 0; i < length; ++i) std::printf("%02x", static_cast<uint8_t>(request[i]));
+        std::puts("");
     }
 
     // The network core, with a radio that joins any password but "wrong-password".
@@ -484,6 +580,8 @@ class Sim : public HistoryPort
     GrowLifecycle mGrowsDo{mControl, mKeeper.persistence, *this};
     NetCore mNet;
     Telegram mTelegram;
+    TelegramWire::Job mJob;  // the one that is out
+    uint32_t mJobId = 0;     // 0: none
     HistoryRecorder mRecorder;
     EventRecorder mEvents;
     WebClients mClients;
@@ -512,8 +610,8 @@ void restart(World& world, std::unique_ptr<Sim>& sim, uint32_t offSeconds)
         world.element.step(1, world.box.air);
         world.unixMs += 1000;
     }
+    std::puts("restart");  // first: the new board's jobs come after it
     sim = std::make_unique<Sim>(world, powerLost);
-    std::puts("restart");
 }
 
 std::string unhex(const std::string& hex)
@@ -525,7 +623,7 @@ std::string unhex(const std::string& hex)
 }
 }  // namespace
 
-// web-sim <scenario> <unix now> [speed]
+// web-sim <scenario> <unix now> [speed] [telegram]
 int main(int argc, char** argv)
 {
     const Scenario* scenario = nullptr;
@@ -539,6 +637,7 @@ int main(int argc, char** argv)
     const uint32_t speed = argc > 3 ? static_cast<uint32_t>(std::strtoul(argv[3], nullptr, 10)) : 1;
     const auto world = std::make_unique<World>();
     world->speed = speed;
+    world->realTelegram = argc > 4 && std::strcmp(argv[4], "telegram") == 0;
     auto sim = std::make_unique<Sim>(*world, *scenario,
                                      static_cast<uint32_t>(std::strtoul(argv[2], nullptr, 10)));
     std::puts("ready");
@@ -556,6 +655,8 @@ int main(int argc, char** argv)
             std::puts(sim->connect(id, b.c_str(), c == "-" ? "" : c.c_str()) ? "ok" : "no");
         else if (verb == "msg")
             sim->message(id, unhex(b));
+        else if (verb == "tgr")
+            sim->telegramReply(id, b, unhex(c));
         else if (verb == "gone")
             sim->gone(id);
         else if (verb == "host")
