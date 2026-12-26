@@ -460,3 +460,23 @@ TEST(test_outage_of_a_box_that_never_had_a_clock_stays_unknown)
     runBoot(flash, boot, 100, 0, 0);
     TEST_ASSERT_TRUE(outageAt(flash, boot, kUnix, 5).state == OutageState::Unknown);
 }
+
+TEST(test_persistence_a_told_alert_is_not_announced_again_after_a_restart)
+{
+    MemStore store;
+    AlertMessage m;
+    {
+        Board board(store);
+        startGrow(board, "oyster");
+        board.real.fail();
+        for (uint32_t s = 11; s < 400; ++s) board.step(s);
+        TEST_ASSERT_TRUE(board.control.alerts.next(m));
+        board.control.alerts.sent(m);
+        TEST_ASSERT_TRUE(board.save());
+    }
+    Board board(store);
+    board.real.fail();
+    for (uint32_t s = 0; s < 400; ++s) board.step(s);
+    TEST_ASSERT_TRUE(board.control.alerts.active(Fault::SensorFailed));
+    TEST_ASSERT_FALSE(board.control.alerts.next(m));
+}

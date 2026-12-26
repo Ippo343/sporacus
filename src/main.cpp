@@ -12,6 +12,7 @@
 #include "dht11.h"
 #include "flash-layout.h"
 #include "history-task.h"
+#include "led.h"
 #include "line-reader.h"
 #include "net.h"
 #include "relays.h"
@@ -183,6 +184,7 @@ void setup()
     Relays::begin();  // first, so nothing can delay it
     SerialConsole::begin();
     enableLoopWDT();  // the core feeds it between loop() calls
+    Led::begin();
     sensor.begin(millis());
     Storage::begin(control);  // before the first loop(), so that nothing restored is a change
     HistoryTask::begin(static_cast<uint8_t>(esp_reset_reason()));
@@ -209,6 +211,7 @@ void loop()
     HistoryTask::window(quiet);
     Net::update(nowMs, quiet);
     if (quiet) Storage::save(control);
+    Led::update(nowMs, control, Net::core().status().accessPoint, sensor.idleFor(millis(), 1));
     printSensor(nowMs);
     if (rebootPending && nowMs - rebootAskedMs >= kRebootDelayMs)
     {

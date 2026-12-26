@@ -69,6 +69,10 @@ struct Stats
     uint64_t closestBlindStartsMs = kNone;
     uint64_t mistInFreshMs = 0;  // mister on during a fresh-air run of the controller's
 
+    // With every message delivered as soon as it is owed.
+    uint32_t alertStarts[kFaultCount] = {};
+    uint32_t messages[kFaultCount][5] = {};  // by AlertMessage::Kind
+
     double averageHumidity() const { return growMs ? humiditySum * kStepMs / growMs : 0; }
     double share(uint64_t ms) const { return growMs ? 100.0 * ms / growMs : 0; }
     double perDaySeconds(uint64_t ms) const { return growMs ? ms / 1000.0 * kDay / growMs : 0; }
@@ -126,6 +130,7 @@ class Simulation
             control, {static_cast<uint32_t>((timeMs - mBootMs) / 1000), unixS(), 0, 0});
         if (timeMs % kSaveMs == 0) board->persistence.save(control);
         record(out);
+        deliver();
         world(out.fans, out.mister);
     }
 
@@ -136,6 +141,23 @@ class Simulation
         box.step(seconds, fans, mister);
         element.step(seconds, box.air);
         timeMs += kStepMs;
+    }
+
+    void deliver()
+    {
+        Alerts& alerts = board->control.alerts;
+        for (uint32_t i = 0; i < kFaultCount; ++i)
+        {
+            const bool active = alerts.active(static_cast<Fault>(i));
+            if (active && !mAlerting[i]) ++stats.alertStarts[i];
+            mAlerting[i] = active;
+        }
+        AlertMessage m;
+        while (alerts.next(m))
+        {
+            ++stats.messages[static_cast<uint8_t>(m.fault)][static_cast<uint8_t>(m.kind)];
+            alerts.sent(m);
+        }
     }
 
     // As the controller reads it.
@@ -221,6 +243,7 @@ class Simulation
 
     const uint32_t mStartMs;
     uint64_t mBootMs = 0;
+    bool mAlerting[kFaultCount] = {};
     bool mMister = false;
     bool mFans = false;
     bool mBlind = false;

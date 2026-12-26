@@ -33,6 +33,11 @@ struct ClimateSettings
     int32_t overrideMax;
     int32_t misterMaxRun;  // OutputGuard's run limit and rest
     int32_t misterRest;
+    int32_t coldLimit;  // the alerts'; the limits themselves are fine
+    int32_t hotLimit;
+    int32_t dryLimit;
+    int32_t dryTime;
+    int32_t light;  // the status light's brightness in percent
 
     ClimateSettings();  // the defaults
 };
@@ -44,6 +49,7 @@ enum class SettingUnit : uint8_t
     Seconds,
     Count,
     Switch,  // 0 or 1
+    Percent,
 };
 
 struct SettingDef
@@ -89,6 +95,11 @@ inline constexpr SettingDef kSettings[] = {
     // OutputGuard has its own absolute limits of 120 s and 10 s.
     {"max_run", SettingUnit::Seconds, &ClimateSettings::misterMaxRun, 60, 10, 120, 1},
     {"rest", SettingUnit::Seconds, &ClimateSettings::misterRest, 30, 10, 600, 1},
+    {"cold_limit", SettingUnit::Temperature, &ClimateSettings::coldLimit, 250, 50, 350, 1},
+    {"hot_limit", SettingUnit::Temperature, &ClimateSettings::hotLimit, 300, 150, 450, 1},
+    {"dry_limit", SettingUnit::Humidity, &ClimateSettings::dryLimit, 750, 300, 900, 1},
+    {"dry_time", SettingUnit::Seconds, &ClimateSettings::dryTime, 1800, 300, 14400, 60},
+    {"light", SettingUnit::Percent, &ClimateSettings::light, 30, 0, 100, 1},
 };
 
 static_assert(sizeof(ClimateSettings) == sizeof(kSettings) / sizeof(*kSettings) * sizeof(int32_t),
@@ -118,6 +129,7 @@ inline const char* conflict(const ClimateSettings& s, uint16_t sensorTop)
     if (s.freshMaxGap < s.freshInterval) return "fresh_max_gap must be at least fresh_interval";
     if (s.fallbackPulse * kFallbackShare > s.fallbackInterval)
         return "fallback_pulse may be at most 1/30 of fallback_interval";
+    if (s.coldLimit >= s.hotLimit) return "cold_limit must be below hot_limit";
     for (const int32_t pulse : {s.topUpPulse, s.dryPulse, s.emergencyPulse, s.fallbackPulse})
         if (pulse > s.misterMaxRun) return "a pulse may be no longer than max_run";
     return nullptr;
@@ -133,6 +145,7 @@ inline ClimateSettings sanitized(ClimateSettings s, uint16_t sensorTop)
     if (s.target > sensorTop) s.target = sensorTop;
     if (s.emergencyOffset <= s.dryOffset) s.emergencyOffset = s.dryOffset + 1;
     if (s.freshMaxGap < s.freshInterval) s.freshMaxGap = s.freshInterval;
+    if (s.hotLimit <= s.coldLimit) s.hotLimit = s.coldLimit + 1;
     if (s.fallbackPulse * kFallbackShare > s.fallbackInterval)
         s.fallbackPulse = s.fallbackInterval / kFallbackShare;
     for (int32_t ClimateSettings::*pulse :

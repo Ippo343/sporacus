@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "alert-console.h"
 #include "control.h"
 #include "explain.h"
 #include "history-console.h"
@@ -422,6 +423,9 @@ inline Explain::Facts facts(const Control& control, const NetCore* net = nullptr
     f.sensor = control.trusted;
     f.outputs = control.outputs();
     f.console = {control.fans.running(), control.mister.running()};
+    const Alerts& alerts = control.alerts;
+    f.tooCold = alerts.active(Fault::TooCold) && !alerts.fake(Fault::TooCold);
+    f.tooHot = alerts.active(Fault::TooHot) && !alerts.fake(Fault::TooHot);
     return f;
 }
 
@@ -546,9 +550,9 @@ inline const char* refilled(Call& call)
 
 inline const char* unitName(SettingUnit unit)
 {
-    constexpr const char* kNames[] = {"%RH", "C", "s", "count", "0/1"};
+    constexpr const char* kNames[] = {"%RH", "C", "s", "count", "0/1", "%"};
     static_assert(sizeof(kNames) / sizeof(*kNames) ==
-                  static_cast<uint32_t>(SettingUnit::Switch) + 1);
+                  static_cast<uint32_t>(SettingUnit::Percent) + 1);
     return kNames[static_cast<uint8_t>(unit)];
 }
 
@@ -666,6 +670,19 @@ inline const char* history(Call& call)
                                call.reply);
 }
 
+inline const char* alerts(Call& call)
+{
+    const int32_t clockS = call.info.net == nullptr ? -1 : call.info.net->localSeconds();
+    return AlertConsole::alerts(call.args, call.argCount, call.control, clockS, call.reply);
+}
+
+inline const char* light(Call& call)
+{
+    const bool accessPoint = call.info.net != nullptr && call.info.net->status().accessPoint;
+    return AlertConsole::light(call.args, call.argCount, call.nowMs, call.control, accessPoint,
+                               call.reply);
+}
+
 template <auto Run>
 inline const char* network(Call& call)
 {
@@ -700,6 +717,8 @@ constexpr Verb kVerbs[] = {
     {"outputs", "outputs", outputs},
     {"fans", "fans on <1-600 s> | off", fans},
     {"mister", "mister on <1-120 s> | off", mister},
+    {"alerts", "alerts [<fault> | test <fault> [s] | test off]", alerts},
+    {"light", "light [<state> [1-30 s] | auto]", light},
     {"inject", "inject reading <C> <%RH> [1-600 s] | fail [1-600 s] | off", inject},
     {"climate", "climate", climate},
     {"explain", "explain", explain},

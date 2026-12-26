@@ -38,6 +38,10 @@ class EventRecorder
             mSettings = control.settings;
             mGrow = control.grow;
             mRefills = control.refills();
+            // Nor is an alert from before a restart.
+            for (const Fault fault : {Fault::TooCold, Fault::TooHot, Fault::TooDry})
+                if (control.alerts.active(fault))
+                    mFaults = static_cast<uint8_t>(mFaults | (1 << static_cast<uint8_t>(fault)));
         }
         mStarted = true;
 
@@ -67,12 +71,23 @@ class EventRecorder
         run(mMister, EventKind::MistPulse, out.mister, newMist,
             d.mister ? static_cast<uint8_t>(d.misterReason) : 0, uptimeMs, fake, send);
 
-        setFault(Fault::SensorFailed, d.sensor == SensorPhase::Gone, fake, send);
+        const Alerts& alerts = control.alerts;
+        // A test fault, unless the thing itself is so.
+        const auto held = [&](Fault fault, bool real, bool isFake)
+        {
+            const bool test = !real && alerts.testing(fault);
+            setFault(fault, real || test, isFake || test, send);
+        };
+        // An injected failure's tail is as fake as it.
+        held(Fault::SensorFailed, d.sensor == SensorPhase::Gone,
+             fake || (d.sensor == SensorPhase::Gone && alerts.fake(Fault::SensorFailed)));
         // Misting counted against the tank on fake readings stays fake until the count is gone.
         mTankFake = fake || (mTankFake && (d.streakPulses > 0 || d.tankSuspected));
-        setFault(Fault::TankEmpty, d.tankSuspected, mTankFake || fake, send);
-        setFault(Fault::CrashLoop, (control.faults & Condition::kCrashLoop) != 0, false, send);
-        setFault(Fault::StorageDamaged, (control.faults & Condition::kDamaged) != 0, false, send);
+        held(Fault::TankEmpty, d.tankSuspected, mTankFake || fake);
+        for (const Fault fault : {Fault::TooCold, Fault::TooHot, Fault::TooDry})
+            setFault(fault, alerts.active(fault), alerts.fake(fault), send);
+        held(Fault::CrashLoop, (control.faults & Condition::kCrashLoop) != 0, false);
+        held(Fault::StorageDamaged, (control.faults & Condition::kDamaged) != 0, false);
     }
 
    private:
@@ -156,6 +171,9 @@ class EventRecorder
     void setFault(Fault fault, bool active, bool fake, Send& send)
     {
         const uint8_t bit = static_cast<uint8_t>(1 << static_cast<uint8_t>(fault));
+        // What was logged as fake and turns out real is raised again.
+        const bool forReal = active && !fake && (mFakeFaults & bit) != 0;
+        if (forReal) mFaults &= static_cast<uint8_t>(~bit);
         if (active == ((mFaults & bit) != 0)) return;
         // A fake fault's end is as fake as its start.
         const bool isFake = fake || (!active && (mFakeFaults & bit) != 0);

@@ -128,7 +128,7 @@ class Persistence
     static constexpr uint32_t kSettingCount = sizeof(kSettings) / sizeof(*kSettings);
     static constexpr uint32_t kSettingBytes = 5;  // index in kSettings, value
     static_assert(kSettingCount * kSettingBytes <= SavedRecord::kMaxPayload);
-    static constexpr uint32_t kStateBytes = 23 + kGrowNameSize - 1;
+    static constexpr uint32_t kStateBytes = 24 + kGrowNameSize - 1;
 
     static constexpr uint8_t kGrow = 1;
     static constexpr uint8_t kTank = 2;
@@ -166,7 +166,7 @@ class Persistence
     }
 
     // Flags, damage, last grow id, start (unix, boot, uptime), name, learned misting, finish
-    // stage. Only append: a shorter record reads as zeros beyond its end.
+    // stage, alerts told. Only append: a shorter record reads as zeros beyond its end.
     uint32_t encodeState(const Control& control, uint8_t* to) const
     {
         const GrowInfo& grow = control.growInfo;
@@ -181,6 +181,7 @@ class Persistence
         std::memcpy(to + 18, grow.name, kGrowNameSize - 1);
         put32(to + 18 + kGrowNameSize - 1, reserved.learnedFallbackS);
         to[22 + kGrowNameSize - 1] = reserved.finishStage;
+        to[23 + kGrowNameSize - 1] = control.alerts.told();
         return kStateBytes;
     }
 
@@ -195,6 +196,7 @@ class Persistence
         reserved.learnedFallbackS = get32(all + 18 + kGrowNameSize - 1);
         reserved.finishStage = all[22 + kGrowNameSize - 1];
         if (!control.grow) return;
+        control.alerts.restore(all[23 + kGrowNameSize - 1]);
         GrowInfo& grow = control.growInfo;
         grow.id = mLastId;
         grow.startApprox = (all[0] & kApprox) != 0;

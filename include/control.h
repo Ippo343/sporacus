@@ -5,6 +5,7 @@
 
 #include <cstdint>
 
+#include "alerts.h"
 #include "climate-controller.h"
 #include "fake-sensor.h"
 #include "output-guard.h"
@@ -23,6 +24,18 @@ struct GrowInfo
     // For what the app shows; not saved.
     uint32_t day = 1;
     bool dayExact = false;  // false: this day or a later one
+};
+
+// What the status light shows, topmost first.
+enum class Light : uint8_t
+{
+    Fault,
+    Attention,
+    AccessPoint,
+    Misting,
+    Fans,
+    NoGrow,
+    Good,
 };
 
 // Faults the climate controller knows nothing about.
@@ -45,7 +58,8 @@ enum class OutageState : uint8_t
 struct Outage
 {
     OutageState state = OutageState::None;
-    uint32_t seconds = 0;  // if Known
+    uint32_t seconds = 0;    // if Known
+    bool undatable = false;  // Unknown, and nothing will ever say
 };
 
 // Runs for a set time and then stops for good: latched, so a wrapping millis() can't revive it.
@@ -160,6 +174,7 @@ class Control
         mister.update(nowMs);
         fansOverride.update(nowMs);
         misterOverride.update(nowMs);
+        lightPreview.update(nowMs);
 
         ClimateInput in;
         in.nowMs = nowMs;
@@ -183,6 +198,7 @@ class Control
         mRequested =
             joinRequests({mDecision.fans, mDecision.mister}, {fans.running(), mister.running()});
         mOutputs = mGuard.update(nowMs, mRequested);
+        updateAlerts(nowMs);
         return mOutputs;
     }
 
@@ -214,14 +230,37 @@ class Control
     Countdown mister;
     OverrideTimer fansOverride;
     OverrideTimer misterOverride;
+    Countdown lightPreview;
+    Light previewLight = Light::Good;
     ClimateSettings settings;
     bool grow = false;
     GrowInfo growInfo;   // of the grow that is on; kept by Persistence
     uint8_t faults = 0;  // bits of Condition
     Outage outage;
     uint32_t recentCrashes = 0;  // within the last hour
+    Alerts alerts;
 
    private:
+    void updateAlerts(uint32_t nowMs)
+    {
+        AlertInput in;
+        in.nowMs = nowMs;
+        in.sensor = mDecision.sensor;
+        in.temperatureTenths = mDecision.temperatureTenths;
+        in.humidityTenths = mDecision.humidityTenths;
+        in.tankSuspected = mDecision.tankSuspected;
+        in.refills = mRefills;
+        in.grow = grow;
+        in.crashLoop = (faults & Condition::kCrashLoop) != 0;
+        in.damaged = (faults & Condition::kDamaged) != 0;
+        in.injected = sensor.injected();
+        in.tankFake = mTankFake;
+        in.outageKnown = outage.state == OutageState::Known;
+        in.outageUndatable = outage.state == OutageState::Unknown && outage.undatable;
+        in.outageS = outage.seconds;
+        alerts.update(in, Climate::sanitized(settings, sensorTopTenths));
+    }
+
     ClimateController mClimate;
     ClimateDecision mDecision;
     bool mRefilled = false;
