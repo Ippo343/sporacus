@@ -49,7 +49,7 @@
                     }
                     out.push(UI.action(tg.code ? 'New code' : 'Get a code', () => send('telegram_code'), { class: tg.code ? '' : 'green' }));
                 } else {
-                    out.push(h('div', { class: 'row last' }, h('div', { class: 'grow1' }, h('div', null, 'Commands from the chat'), h('div', { class: 'small' }, '/status, /settings and /set')),
+                    out.push(h('div', { class: 'row last' }, h('div', { class: 'grow1' }, h('div', null, 'Commands from the chat'), h('div', { class: 'small' }, '/status, /settings, /set and /live. Off also ends a live status.')),
                         UI.toggle('Commands from the chat', tg.commands, on => send('telegram_commands', { on }))),
                     UI.action('Send a test message', () => send('telegram_test', {}, 'Test message on its way.')));
                 }
