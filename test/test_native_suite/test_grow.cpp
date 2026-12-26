@@ -205,6 +205,27 @@ TEST(test_grow_a_bad_history_sector_holds_nothing_else_up)
     }
 }
 
+TEST(test_grow_a_deleted_reports_number_is_not_given_again)
+{
+    Rig rig;
+    Board& b = *rig.board;
+    for (uint32_t i = 0; i < 2; ++i)
+    {
+        TEST_ASSERT_NULL(b.lifecycle.start("a"));
+        b.idle();
+        TEST_ASSERT_NULL(b.lifecycle.finish("", false, b.now()));
+        TEST_ASSERT_TRUE(b.run());
+    }
+    TEST_ASSERT_NULL(b.grows_.remove(2));
+    b.idle();
+    TEST_ASSERT_NULL(b.lifecycle.start("b"));
+    b.idle();
+    TEST_ASSERT_NULL(b.lifecycle.finish("", false, b.now()));
+    TEST_ASSERT_TRUE(b.run());
+    TEST_ASSERT_EQUAL_UINT32(kUnknown, b.grows_.reports().find(2));
+    TEST_ASSERT_EQUAL_UINT32(3, b.grows_.reports().newestSeq());
+}
+
 TEST(test_grow_finishing_survives_a_cut_at_every_write)
 {
     Media start;

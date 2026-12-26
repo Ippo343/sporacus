@@ -500,7 +500,10 @@ class ReportBuilder
             put16le(raw + 10, 0);
             out.put(raw, 12);
         }
-        if (out.length() != s.size() || !out.commit(mStore.newestSeq() + 1)) return Result::Failed;
+        // At least the grow's id, which only goes up: a deleted report's number stays unused.
+        const uint32_t next = mStore.newestSeq() + 1;
+        const uint32_t seq = next > mFacts.growId ? next : mFacts.growId;
+        if (out.length() != s.size() || !out.commit(seq)) return Result::Failed;
         // Read back from flash: only this lets anything be cleared.
         if (!mStore.scan(mSlot) || findReport(mStore, mFacts) != mSlot) return Result::Failed;
         return Result::Done;
