@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <esp_partition.h>
 #include <esp_system.h>
+#include <esp_timer.h>
 
 #include <cinttypes>
 #include <cstdlib>
@@ -10,6 +11,7 @@
 #include "control.h"
 #include "dht11.h"
 #include "flash-layout.h"
+#include "history-task.h"
 #include "line-reader.h"
 #include "relays.h"
 #include "serial-console.h"
@@ -85,6 +87,7 @@ void printBanner()
     SerialConsole::print("reset reason: %s", resetReasonName(esp_reset_reason()));
     SerialConsole::print("free heap: %" PRIu32 " bytes", ESP.getFreeHeap());
     printHistoryPartition();
+    HistoryTask::printStatus();
     SerialConsole::print("console: type help");
 }
 
@@ -175,6 +178,7 @@ void setup()
     SerialConsole::begin();
     enableLoopWDT();  // the core feeds it between loop() calls
     sensor.begin(millis());
+    HistoryTask::begin();
 }
 
 void loop()
@@ -188,7 +192,12 @@ void loop()
 
     const uint32_t nowMs = millis();
     pollConsole(nowMs);
-    Relays::write(control.update(nowMs));
+    const GuardResult outputs = control.update(nowMs);
+    Relays::write(outputs);
+    HistoryTask::update(static_cast<uint64_t>(esp_timer_get_time()) / 1000,
+                        control.sensor.reading(), control.sensor.injected(), outputs.fans,
+                        outputs.mister);
+    HistoryTask::window(sensor.idleFor(millis(), HistoryTask::kWindowMs));
     printSensor(nowMs);
     if (rebootPending && nowMs - rebootAskedMs >= kRebootDelayMs) ESP.restart();
 

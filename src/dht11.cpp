@@ -25,6 +25,11 @@ void Dht11::begin(uint32_t nowMs)
     mReadMs = nowMs;           // the sensor needs a moment after power-up
 }
 
+bool Dht11::idleFor(uint32_t nowMs, uint32_t ms) const
+{
+    return mStep == Step::Idle && nowMs - mReadMs + ms <= kReadIntervalMs;
+}
+
 void Dht11::update(uint32_t nowMs)
 {
     mHealth.tick(nowMs);
