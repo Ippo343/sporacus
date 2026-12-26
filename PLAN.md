@@ -401,7 +401,7 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
    |---|---|---|
    | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**done 2026-12-26**), then events and clearing (**done 2026-12-26**) |
    | 2 | Explanation texts (**done 2026-12-26**), then simulator (**done 2026-12-26**) | WiFi, access point, clock (**done 2026-12-26**) |
-   | 3 | Saved settings, grow state, power-cut recovery (**done 2026-12-26**) | Faults and status light (**done 2026-12-26**); Telegram alerts (**running**); Telegram commands |
+   | 3 | Saved settings, grow state, power-cut recovery (**done 2026-12-26**) | Faults and status light (**done 2026-12-26**); Telegram alerts (**done 2026-12-26**); Telegram commands (**running**) |
    | 4 | Grow lifecycle: diary, harvests, reports; learned misting | Web server and its data interface |
    | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups |
 
@@ -438,6 +438,8 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
 - **Alerts wait a little before starting and ending:** temperature must be out of range for 5 min to raise one and back for 10 min to clear it, so a
   reading that wobbles around a limit doesn't send a stream of messages.
 - **Status light brightness:** 30 % by default. Switched off, faults still show at 10 %.
+- **A Telegram message may arrive twice, but is not dropped** when the connection breaks halfway through sending.
+- **The connecting code** has 6 digits, lasts 10 min and allows 5 wrong tries.
 
 ### Simulator findings, for the user to decide
 
