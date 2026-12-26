@@ -27,7 +27,7 @@ Otherwise search: headers `include/<topic>.h`, implementations `src/<topic>.cpp`
 - Fixed-width integers: `int32_t`/`uint32_t`/…, never bare `int`/`long`/`unsigned` (`long` is 64-bit on some test
   hosts). `char` is for text only. `int main` in tests and library signatures are the exceptions.
 - Nothing after `setup()` blocks: no blocking loop, no waiting for network or flash, and no `delay()` beyond the
-  one-tick yield that ends `loop()`.
+  one-tick yield that ends `loop()`. The one exception: a history sector erase stalls it for up to 0.4 s.
 
 ## How the work gets done
 

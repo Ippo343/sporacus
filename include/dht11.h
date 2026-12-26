@@ -18,6 +18,8 @@ class Dht11 : public SensorSource
     void begin(uint32_t nowMs);
     void update(uint32_t nowMs) override;
     const SensorReading& reading() const override { return mHealth.reading(); }
+    // No read is running, and none starts for `ms`.
+    bool idleFor(uint32_t nowMs, uint32_t ms) const;
     // Why the most recent read failed, or None.
     Dht11Decoder::Error lastError() const { return mError; }
 
