@@ -1,7 +1,7 @@
 'use strict';
 // Connection, shared data and the router. A page is {title(), sub(), back?, nav, el, update?, data?, reload?}.
 const App = (() => {
-    const app = { state: null, stateAt: 0, connected: false, settings: null, defs: {}, diary: null, pages: {} };
+    const app = { state: null, stateAt: 0, connected: false, settings: null, defs: {}, diary: null, reports: null, pages: {} };
     let page = null, offlineTimer, staleTimer, fresh = false;
     const seen = {};
 
@@ -40,6 +40,7 @@ const App = (() => {
     }
     app.loadSettings = shared('settings', async () => (await Lib.pages(app.send, 'settings', {}, 'settings', 'from')).settings);
     app.loadDiary = shared('diary', () => Lib.pages(app.send, 'diary', {}, 'entries', 'after'));
+    app.loadReports = shared('reports', () => app.send('reports'));
     const emit = (what, error) => { if (page && page.data) page.data(what, error); header(); };
 
     function changed(key, value) {
@@ -67,6 +68,8 @@ const App = (() => {
         if (first && !state.net.zone) app.useZone().catch(() => {});
         const grow = state.grow;
         if (changed('rev', state.settings_rev)) app.loadSettings();
+        // Finishing too: replacing the oldest of a full set leaves the count as it was.
+        if (changed('reports', [state.reports, grow.finishing].join())) app.loadReports();
         if (changed('grow', [grow.on, grow.start, grow.grams, grow.flush, grow.finishing].join())) app.loadDiary();
         if (changed('net', [state.net.state, state.net.saved, state.net.ap, state.net.network].join())) emit('net');
         if (first && page && page.reload) page.reload();
@@ -97,7 +100,7 @@ const App = (() => {
         clearInterval(offlineTimer);
     }
 
-    const NAV = [['Status', 'status'], ['History', 'history'], ['Settings', 'settings']];
+    const NAV = [['Status', 'status'], ['History', 'history'], ['Grow', 'grow'], ['Settings', 'settings']];
     function header() {
         if (!page) return;
         UI.text(document.getElementById('title'), page.title());
@@ -122,7 +125,7 @@ const App = (() => {
         UI.fill(nav, NAV.map(([label, id]) => UI.link('#' + id,
             [UI.icon(id), label], { 'aria-current': id === page.nav ? 'page' : null })));
         UI.fill(document.getElementById('main'), page.el);
-        if (page.data) for (const what of ['settings', 'diary', 'net']) if (what === 'net' || app[what]) page.data(what);
+        if (page.data) for (const what of ['settings', 'diary', 'reports', 'net']) if (what === 'net' || app[what]) page.data(what);
         if (page.update) page.update(app.state);
         header();
         window.scrollTo(0, 0);

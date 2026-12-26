@@ -27,11 +27,29 @@ const Lib = (() => {
         return p.d + ' ' + MONTHS[p.m - 1] + (year ? ' ' + p.y : '');
     };
     const dateTime = (t, zone) => { const p = parts(t, zone); return p.d + ' ' + MONTHS[p.m - 1].slice(0, 3) + ' ' + p.y + ', ' + clock(t, zone); };
+    function dateSpan(start, end, zone) {
+        if (!start && !end) return 'Dates unknown';
+        if (!start) return 'Ended ' + longDay(end, zone);
+        if (!end) return 'Started ' + longDay(start, zone);
+        const sameYear = parts(start, zone).y === parts(end, zone).y;
+        return longDay(start, zone, !sameYear) + ' to ' + longDay(end, zone);
+    }
     // For a list: the time if today, else the day.
     function when(t, now, zone) {
         const a = parts(t, zone), b = parts(now || t, zone);
         return a.y === b.y && a.m === b.m && a.d === b.d ? clock(t, zone) : day(t, zone);
     }
+    // yyyy-mm-dd of a time, and back again as noon of that day (no zone can shift it to another).
+    const inputDate = (t, zone) => { const p = parts(t, zone); return p.y + '-' + pad(p.m) + '-' + pad(p.d); };
+    function dateFromInput(text, zone) {
+        const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(text);
+        if (!m) return 0;
+        const noon = Date.UTC(+m[1], +m[2] - 1, +m[3], 12) / 1000;
+        const p = parts(noon, zone);
+        // Less the zone's offset then.
+        return 2 * noon - Date.UTC(p.y, p.m - 1, p.d, p.H, p.M) / 1000;
+    }
+
     function duration(s) {
         s = Math.round(s);
         if (s < 120 && s % 60 !== 0) return s + ' sec';
@@ -44,12 +62,21 @@ const Lib = (() => {
         return out.join(' ') || '0 sec';
     }
     const ago = s => s < 60 ? 'just now' : duration(s - s % 60) + ' ago';
+    // "5 h 40" of a total.
+    function hours(s) {
+        if (s < 3600) return Math.round(s / 60) + ' min';
+        const min = Math.round(s / 60), h = Math.floor(min / 60), m = min % 60;
+        return h >= 24 || !m ? Math.round(s / 3600) + ' h' : h + ' h ' + pad(m);
+    }
     const grams = g => g.toLocaleString('en-GB') + ' g';
     const number = v => String(Math.round(v * 10) / 10);
     const capital = s => s.charAt(0).toUpperCase() + s.slice(1);
     const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
     const flushName = n => ORDINALS[n - 1] ? ORDINALS[n - 1] + ' flush' : 'flush ' + n;
     const signal = rssi => rssi >= -60 ? 'Good' : rssi >= -75 ? 'Fair' : 'Weak';
+    const bytes = s => new TextEncoder().encode(s).length;
+    // The box refuses control characters, line breaks included.
+    const oneLine = s => s.replace(/[\x00-\x1f\x7f]+/g, ' ').trim();
 
     // A setting's value as shown.
     function setting(def, value) {
@@ -306,9 +333,10 @@ const Lib = (() => {
     }
 
     return {
-        MONTHS, parts, clock, day, longDay, dateTime, when, duration, ago, grams, number, capital,
-        flushName, signal, setting, stepped, faultName, FAULTS, chartAges, listed, eventText,
-        placePoints, scale, path, humidityAxis, temperatureAxis, nearest, backoff, pages, Client
+        MONTHS, parts, clock, day, longDay, dateTime, dateSpan, when, inputDate, dateFromInput,
+        duration, ago, hours, grams, number, capital, flushName, signal, bytes, oneLine, setting, stepped,
+        faultName, FAULTS, chartAges, listed, eventText, placePoints, scale, path, humidityAxis, temperatureAxis,
+        nearest, backoff, pages, Client
     };
 })();
 if (typeof module !== 'undefined') module.exports = Lib;

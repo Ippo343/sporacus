@@ -6,16 +6,29 @@ const Lib = require('../../web/lib.js');
 test('dates follow the box zone, also across a clock change', () => {
     assert.equal(Lib.clock(1798269833, 'Europe/Berlin'), '08:23');
     assert.equal(Lib.longDay(1798269833, 'Europe/Berlin'), '26 December 2026');
+    for (const zone of ['Europe/Berlin', 'America/New_York', 'Pacific/Auckland']) {
+        const t = Lib.dateFromInput('2026-07-01', zone);
+        assert.equal(Lib.inputDate(t, zone), '2026-07-01');
+        assert.equal(Lib.clock(t, zone), '12:00');
+    }
+    assert.equal(Lib.dateFromInput('nonsense', ''), 0);
     assert.doesNotThrow(() => Lib.clock(0, 'Not/AZone'));
+    assert.equal(Lib.dateSpan(0, 0, ''), 'Dates unknown');
 });
 
 test('durations and settings', () => {
     assert.equal(Lib.duration(10), '10 sec');
     assert.equal(Lib.duration(180), '3 min');
     assert.equal(Lib.duration(5400), '1 h 30 min');
+    assert.equal(Lib.hours(20400), '5 h 40');
     assert.equal(Lib.setting({ unit: 's' }, 60), '60 sec');
     assert.equal(Lib.setting({ unit: '%RH' }, 87.5), '87.5%');
     assert.equal(Lib.setting({ unit: '0/1' }, 0), 'Off');
+});
+
+test('typed text becomes one line, totals round over the hour', () => {
+    assert.equal(Lib.oneLine(' a\nb\r\n\tc '), 'a b c');
+    assert.equal(Lib.hours(7180), '2 h');
 });
 
 test('without a clock only the newest boot is placed', () => {

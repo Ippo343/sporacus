@@ -1,7 +1,7 @@
 'use strict';
 // The front page and "How Sporacus decides".
 (() => {
-    const { h, s, text, fill, icon } = UI;
+    const { h, s, text, show, fill, icon } = UI;
 
     const dayName = grow => 'Day ' + grow.day + (grow.day_exact ? '' : ' or later');
     function growLine() {
@@ -13,6 +13,7 @@
             : app.diary ? ', ' + (picked ? '' : 'waiting for the ') + Lib.flushName(grow.flush) : '');
     }
     const app = App;
+    app.dayName = dayName;
 
     const DURATIONS = {
         fans: { on: [60, 300, 900], off: [900, 3600, 14400] },
@@ -139,6 +140,8 @@
     app.pages.status = () => {
         const banners = h('div', { class: 'stack' });
         const hum = reading('Humidity', 'blue'), temp = reading('Temperature', 'orange');
+        const startCard = UI.card(null, UI.heading('Start a grow'), UI.muted('Fans and mister stay off until you do.'),
+            UI.link('#grow', 'Start a grow', { class: 'btn green' }));
         const say = h('h2', { class: 'say' }), why = h('div', { class: 'why' }), next = h('div', { class: 'muted' });
         const explain = UI.card({ class: 'explain' }, h('div', null, say, why, next),
             UI.link('#rules', ['How Sporacus decides', icon('go', 18)], { class: 'rulelink' }));
@@ -154,7 +157,7 @@
         }
         const page = {
             nav: 'status',
-            el: [banners, h('div', { class: 'grid2 gap12' }, hum.el, temp.el), explain, mini.el, fans.el, mister.el],
+            el: [banners, h('div', { class: 'grid2 gap12' }, hum.el, temp.el), startCard, explain, mini.el, fans.el, mister.el],
             title: () => app.state.grow.on && app.state.grow.name || 'Sporacus',
             sub: growLine,
             reload: () => mini.load(),
@@ -179,6 +182,7 @@
                     const t = sensor.temperature_c;
                     temp.set(String(Math.round(t)), ' °C', t > limit('hot_limit') ? 'Too hot' : t < limit('cold_limit') ? 'Too cold' : grow.on ? 'Normal' : '');
                 }
+                show(startCard, !grow.on);
                 text(say, state.status.say);
                 text(why, state.status.why);
                 text(next, state.status.next);
