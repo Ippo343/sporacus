@@ -287,7 +287,8 @@ class Sim : public HistoryPort
         const auto silent = [](const Telegram::Command&, uint32_t, Explain::Text&)
         { return false; };
         const bool online = mNet.status().connected;
-        if (!mTelegram.next(millis(), online, mNet.unixNow(), facts, job, silent)) return;
+        const auto blank = [](Explain::Text&) {};
+        if (!mTelegram.next(millis(), online, mNet.unixNow(), facts, job, silent, blank)) return;
         TelegramWire::Result result;
         result.net = TelegramWire::Result::Net::Replied;
         result.epoch = job.epoch;

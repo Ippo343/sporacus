@@ -47,7 +47,8 @@ const char* telegram(const char* const* args, uint32_t count, uint32_t nowMs, ui
     if (tg.code(nowMs) != nullptr)
         reply.add(",\"code\":\"%s\",\"code_s\":%" PRIu32, tg.code(nowMs),
                   (tg.codeLeftMs(nowMs) + 999) / 1000);
-    reply.add(",\"commands\":%s", tg.commands() ? "true" : "false");
+    reply.add(",\"commands\":%s,\"live\":%s", tg.commands() ? "true" : "false",
+              tg.live() ? "true" : "false");
     reply.add(",\"test_pending\":%s,\"last_status\":%u", tg.testPending() ? "true" : "false",
               static_cast<unsigned>(tg.lastStatus()));
     return nullptr;

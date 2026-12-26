@@ -48,7 +48,7 @@ Sent once a second and soon after any command, unasked. `{"type":"state", ...}`:
 | `grow` | `on`, `finishing` (+`stage`, `step`), `error`; if on: `name`, `day`, `day_exact`, `start`, `flush`, `grams` |
 | `reports`, `settings_rev` | number of reports; goes up when a setting changes (ask for `settings` again) |
 | `net` | `state` connected/connecting/offline, `ap`, `network`, `ip`, `rssi`, `clock` unknown/phone/ntp, `saved`, `name`, `host`, `zone` |
-| `telegram` | null without Telegram, else `ok` (always true), `state`, `token` (whether one is saved), `bot`, `chat`, `code`+`code_s` while connecting, `commands`, `test_pending`, `last_status` |
+| `telegram` | null without Telegram, else `ok` (always true), `state`, `token` (whether one is saved), `bot`, `chat`, `code`+`code_s` while connecting, `commands`, `live` (a status message is being updated), `test_pending`, `last_status` |
 
 ## Reads
 

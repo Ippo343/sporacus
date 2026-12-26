@@ -56,7 +56,9 @@ struct Server : TelegramWire::Transport
     std::string scripted;  // the next reply, instead of the usual one
     std::vector<Message> updates;
     std::vector<std::string> requests;
-    std::vector<std::string> sent;  // the bodies of the sendMessage calls that were confirmed
+    std::vector<std::string> sent;   // the bodies of the sendMessage calls that were confirmed
+    std::vector<std::string> edits;  // every editMessageText body
+    int64_t messageId = 5000000000;  // of the next message: past 32 bits
     std::string pending;
     std::string menu;
     size_t at = 0;
@@ -87,7 +89,14 @@ struct Server : TelegramWire::Transport
         else if (request.find("/sendMessage ") != std::string::npos)
         {
             sent.push_back(request.substr(request.find("\r\n\r\n") + 4));
-            pending = http(200, "{\"ok\":true,\"result\":{\"message_id\":5}}");
+            pending =
+                http(200, "{\"ok\":true,\"result\":{\"message_id\":" + std::to_string(messageId++) +
+                              "}}");
+        }
+        else if (request.find("/editMessageText ") != std::string::npos)
+        {
+            edits.push_back(request.substr(request.find("\r\n\r\n") + 4));
+            pending = http(200, "{\"ok\":true,\"result\":{}}");
         }
         else
         {
@@ -144,6 +153,7 @@ struct Rig
     MemStore store;
     bool online = true;
     bool clock = true;
+    int32_t clockS = 43200;  // local time of day
     uint32_t nowMs = 1000;
     uint32_t random = 123456;
     char out[TelegramWire::kRequestSize];
@@ -166,9 +176,11 @@ struct Rig
     // What the loop asks for next.
     bool take(TelegramWire::Job& job)
     {
-        const auto answer = [&](const Telegram::Command& c, uint32_t part, Explain::Text& text)
-        { return TelegramCommands::answer(c, control, 43200, part, text); };
-        return tg.next(nowMs, online, unix(), facts(), job, answer);
+        const auto answer = [&](Telegram::Command& c, uint32_t part, Explain::Text& text)
+        { return TelegramCommands::answer(c, control, clockS, part, text); };
+        const auto status = [&](Explain::Text& text)
+        { TelegramCommands::live(control, clockS, text); };
+        return tg.next(nowMs, online, unix(), facts(), job, answer, status);
     }
     // One loop: at most one job, answered at once. Returns it.
     bool step(TelegramWire::Job* seen = nullptr)
@@ -1193,4 +1205,315 @@ TEST(test_telegram_loads_a_record_from_before_commands_and_keeps_them_off_throug
     old.setCommands(false);
     old.off();
     TEST_ASSERT_FALSE(old.commands());
+}
+
+namespace
+{
+const std::string kFirst = "\"message_id\":5000000001,";  // after the greeting
+
+bool live(Chat& c) { return has(c.console("telegram"), "\"live\":true"); }
+// A connected box with a running live status.
+void start(Chat& c)
+{
+    c.ask("/live", 10);
+    TEST_ASSERT_TRUE(live(c));
+    c.server.sent.clear();
+}
+std::string refusal(const std::string& why)
+{
+    return http(400,
+                "{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: " + why + "\"}");
+}
+// The next edit is answered with `reply`.
+void onEdit(Chat& c, const std::string& reply)
+{
+    const size_t before = c.server.edits.size();
+    TelegramWire::Job job;
+    for (uint32_t i = 0; i < 120; ++i)
+    {
+        c.nowMs += 1000;
+        if (!c.take(job)) continue;
+        const bool edit = job.kind == TelegramWire::Job::Kind::Edit;
+        if (edit) c.server.scripted = reply;
+        c.tg.done(TelegramWire::exchange(c.server, job, c.out, c.body), c.nowMs, c.alerts);
+        if (edit) return;
+    }
+    TEST_ASSERT_TRUE_MESSAGE(c.server.edits.size() > before, "no edit");
+}
+}  // namespace
+
+TEST(test_telegram_live_posts_silently_and_edits_once_a_minute)
+{
+    Chat c;
+    TEST_ASSERT_FALSE(live(c));
+    const std::string first = c.ask("/live", 10);
+    for (const char* part : {"Humidity 89%", "Grow test grow, day 5", "No problems.",
+                             "Updated 12:00", "\"disable_notification\":true"})
+        TEST_ASSERT_TRUE_MESSAGE(has(first, part), first.c_str());
+    TEST_ASSERT_EQUAL_UINT32(1, c.server.sent.size());
+    TEST_ASSERT_TRUE(live(c));
+    c.box(600);
+    TEST_ASSERT_TRUE(c.server.edits.size() >= 9 && c.server.edits.size() <= 10);
+    TEST_ASSERT_TRUE(has(c.server.edits.back(), kFirst));
+    TEST_ASSERT_TRUE(has(c.server.edits.back(), std::to_string(kGroup)));
+    TEST_ASSERT_TRUE(has(c.server.edits.back(), "Updated 12:00"));
+    TEST_ASSERT_EQUAL_UINT32(1, c.server.sent.size());
+    TEST_ASSERT_TRUE(has(c.ask("/help"), "/live off"));
+    TEST_ASSERT_TRUE(has(c.server.menu, "\"command\":\"live\""));
+}
+
+TEST(test_telegram_live_without_a_grow_or_a_time_of_day)
+{
+    Chat c;
+    c.control.grow = false;
+    c.clockS = Explain::kNoClock;
+    const std::string first = c.ask("/live", 10);
+    TEST_ASSERT_TRUE_MESSAGE(has(first, "No grow."), first.c_str());
+    TEST_ASSERT_FALSE(has(first, "Updated"));
+}
+
+TEST(test_telegram_live_stops_and_starts_afresh)
+{
+    Chat c;
+    TEST_ASSERT_TRUE(has(c.ask("/live off"), "No live status"));
+    TEST_ASSERT_TRUE(has(c.ask("/live soon"), "/live off"));
+    start(c);
+    c.box(90);
+    c.ask("/live", 10);
+    c.server.edits.clear();
+    c.box(200);
+    TEST_ASSERT_TRUE(!c.server.edits.empty());
+    for (const std::string& e : c.server.edits) TEST_ASSERT_FALSE(has(e, kFirst));
+    TEST_ASSERT_TRUE(has(c.ask("/live off"), "stopped"));
+    TEST_ASSERT_FALSE(live(c));
+    c.server.edits.clear();
+    c.box(200);
+    TEST_ASSERT_EQUAL_UINT32(0, c.server.edits.size());
+}
+
+TEST(test_telegram_live_never_goes_before_an_alert_or_an_answer)
+{
+    Chat c;
+    start(c);
+    c.box(120);
+    c.tg.test();  // waits its turn like an alert
+    c.heat(true);
+    TelegramWire::Job job;
+    uint32_t alerts = 0;
+    for (uint32_t i = 0; i < 1200 && alerts == 0; ++i)
+    {
+        c.nowMs += 1000;
+        c.in.nowMs = c.nowMs;
+        c.alerts.update(c.in, c.settings);
+        AlertMessage waiting;
+        const bool pending = c.alerts.next(waiting);
+        if (!c.step(&job)) continue;
+        if (pending) TEST_ASSERT_TRUE(job.kind != TelegramWire::Job::Kind::Edit);
+        alerts = c.count("Too hot!");
+    }
+    TEST_ASSERT_EQUAL_UINT32(1, alerts);
+    c.run(5);
+    c.server.sent.clear();
+    c.server.post(kGroup, message(c, "/settings"));
+    const size_t edits = c.server.edits.size();
+    for (uint32_t i = 0; i < 40 && c.count("Change one") == 0; ++i) c.run(1);
+    TEST_ASSERT_TRUE(c.count("Change one") == 1);
+    TEST_ASSERT_TRUE(c.server.edits.size() <= edits + 1);  // none between the parts
+}
+
+TEST(test_telegram_live_an_unanswered_edit_holds_nothing_back)
+{
+    Chat c;
+    start(c);
+    c.box(90);
+    for (const std::string& reply : {std::string("junk\r\n\r\n"), failure(502)})
+    {
+        onEdit(c, reply);
+        const size_t before = c.server.requests.size();
+        c.run(1);
+        TEST_ASSERT_EQUAL_UINT32(before + 1, c.server.requests.size());  // no back-off
+    }
+    TEST_ASSERT_TRUE(live(c));
+}
+
+TEST(test_telegram_live_carries_on_after_a_restart_and_saves_only_changes)
+{
+    Chat c;
+    start(c);
+    c.reboot();
+    const uint32_t writes = c.store.writes;
+    c.server.edits.clear();
+    c.box(300);
+    TEST_ASSERT_TRUE(c.server.edits.size() >= 5);
+    TEST_ASSERT_TRUE(has(c.server.edits.back(), kFirst));
+    TEST_ASSERT_EQUAL_UINT32(0, c.server.sent.size());
+    TEST_ASSERT_FALSE(c.tg.dirty());
+    TEST_ASSERT_EQUAL_UINT32(writes, c.store.writes);
+}
+
+TEST(test_telegram_live_makes_one_edit_when_wifi_returns)
+{
+    Chat c;
+    start(c);
+    c.online = false;
+    c.box(3600);
+    c.server.edits.clear();
+    c.online = true;
+    c.box(30);
+    TEST_ASSERT_EQUAL_UINT32(1, c.server.edits.size());
+}
+
+TEST(test_telegram_live_ends_quietly_once_the_message_is_gone)
+{
+    for (const std::string& reply :
+         {refusal("message to edit not found"), refusal("message can't be edited"), failure(403)})
+    {
+        Chat c;
+        start(c);
+        onEdit(c, reply);
+        TEST_ASSERT_FALSE(live(c));
+        TEST_ASSERT_TRUE(c.tg.dirty());
+        c.server.edits.clear();
+        c.box(300);
+        TEST_ASSERT_EQUAL_UINT32(0, c.server.edits.size());
+        TEST_ASSERT_EQUAL_UINT32(0, c.server.sent.size());
+    }
+}
+
+TEST(test_telegram_live_takes_not_modified_as_done)
+{
+    Chat c;
+    start(c);
+    onEdit(c, refusal("message is not modified: specified new message content is the same"));
+    TEST_ASSERT_TRUE(live(c));
+    c.server.edits.clear();
+    c.box(70);
+    TEST_ASSERT_EQUAL_UINT32(1, c.server.edits.size());
+}
+
+TEST(test_telegram_live_waits_as_telegram_asks)
+{
+    Chat c;
+    start(c);
+    onEdit(c, failure(429, "\"retry_after\":200"));
+    const size_t before = c.server.requests.size();
+    c.tg.test();
+    c.box(190);
+    TEST_ASSERT_EQUAL_UINT32(before, c.server.requests.size());
+    c.server.edits.clear();
+    c.box(20);
+    TEST_ASSERT_EQUAL_UINT32(1, c.count("TEST"));
+    TEST_ASSERT_EQUAL_UINT32(1, c.server.edits.size());  // one, not one per minute missed
+}
+
+TEST(test_telegram_live_ends_when_its_chat_goes)
+{
+    {
+        Chat c;  // the group gets a new id, learnt from an edit
+        start(c);
+        onEdit(c, failure(400, "\"migrate_to_chat_id\":-100777"));
+        TEST_ASSERT_EQUAL_INT64(-100777, c.tg.chat());
+        TEST_ASSERT_FALSE(live(c));
+        c.server.edits.clear();
+        c.box(200);
+        TEST_ASSERT_EQUAL_UINT32(0, c.server.edits.size() + c.server.sent.size());
+    }
+    {
+        Chat c;  // and from the service message
+        start(c);
+        c.server.post(kGroup, "\"message\":{" + chatJson(kGroup) + ",\"date\":" +
+                                  std::to_string(c.unix()) + ",\"migrate_to_chat_id\":-100777}");
+        c.box(30);
+        TEST_ASSERT_FALSE(live(c));
+    }
+    {
+        Chat c;  // another chat
+        start(c);
+        c.server.say(555, "/connect " + c.code(), c.unix());
+        c.box(30);
+        TEST_ASSERT_EQUAL_INT64(555, c.tg.chat());
+        TEST_ASSERT_FALSE(live(c));
+    }
+    {
+        Chat c;  // another bot
+        start(c);
+        c.tg.setToken(("987:" + kSecretPart).c_str());
+        TEST_ASSERT_FALSE(live(c));
+    }
+    {
+        Chat c;  // disconnected
+        start(c);
+        c.tg.off();
+        TEST_ASSERT_FALSE(live(c));
+    }
+    {
+        Chat c;  // nobody could stop it
+        start(c);
+        c.tg.setCommands(false);
+        TEST_ASSERT_FALSE(live(c));
+        c.server.edits.clear();
+        c.box(200);
+        TEST_ASSERT_EQUAL_UINT32(0, c.server.edits.size());
+    }
+}
+
+TEST(test_telegram_live_stays_off_if_commands_go_off_while_it_is_being_posted)
+{
+    Chat c;
+    c.server.post(kGroup, message(c, "/live"));
+    TelegramWire::Job job;
+    for (uint32_t i = 0; i < 20 && job.kind != TelegramWire::Job::Kind::Send; ++i)
+    {
+        c.nowMs += 1000;
+        if (!c.take(job)) continue;
+        if (job.kind == TelegramWire::Job::Kind::Send) c.tg.setCommands(false);
+        c.tg.done(TelegramWire::exchange(c.server, job, c.out, c.body), c.nowMs, c.alerts);
+    }
+    TEST_ASSERT_EQUAL_UINT32(1, c.server.sent.size());
+    TEST_ASSERT_FALSE(live(c));
+}
+
+TEST(test_telegram_live_survives_a_power_cut_at_every_write)
+{
+    for (uint32_t cut = 0; cut < 2; ++cut)
+        for (uint32_t torn = 0; torn < MemStore::kTorn; ++torn)
+        {
+            Chat c;
+            start(c);
+            TEST_ASSERT_TRUE(c.tg.save(c.store));
+            c.ask("/live off");
+            c.store.writesLeft = cut;
+            c.store.torn = static_cast<MemStore::Torn>(torn);
+            TEST_ASSERT_FALSE(c.tg.save(c.store));
+            c.store.powerOn();
+            c.tg.~Telegram();
+            new (&c.tg) Telegram();
+            TEST_ASSERT_TRUE(c.tg.load(c.store));
+            TEST_ASSERT_EQUAL_INT64(kGroup, c.tg.chat());
+            // The old value or the new one: still editing that message, or stopped.
+            const bool running = live(c);
+            c.server.edits.clear();
+            c.box(90);
+            TEST_ASSERT_TRUE(running != c.server.edits.empty());
+            for (const std::string& e : c.server.edits) TEST_ASSERT_TRUE(has(e, kFirst));
+        }
+}
+
+TEST(test_telegram_live_is_off_in_a_record_from_before_it)
+{
+    Chat c;
+    start(c);
+    TEST_ASSERT_TRUE(c.tg.save(c.store));
+    SavedRecord record{"tga", "tgb"};
+    uint8_t data[SavedRecord::kMaxPayload];
+    uint32_t size = 0;
+    bool redundant = false;
+    TEST_ASSERT_TRUE(record.load(c.store, data, size, redundant) == SavedRecord::Load::Ok);
+    TEST_ASSERT_TRUE(record.save(c.store, data, size - 8));
+    c.tg.~Telegram();
+    new (&c.tg) Telegram();
+    TEST_ASSERT_TRUE(c.tg.load(c.store));
+    TEST_ASSERT_TRUE(c.tg.commands());
+    TEST_ASSERT_EQUAL_INT64(kGroup, c.tg.chat());
+    TEST_ASSERT_FALSE(live(c));
 }
