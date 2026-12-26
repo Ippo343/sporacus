@@ -1,0 +1,136 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const Lib = require('../../web/lib.js');
+
+test('dates follow the box zone, also across a clock change', () => {
+    assert.equal(Lib.clock(1798269833, 'Europe/Berlin'), '08:23');
+    assert.doesNotThrow(() => Lib.clock(0, 'Not/AZone'));
+});
+
+test('durations and settings', () => {
+    assert.equal(Lib.duration(10), '10 sec');
+    assert.equal(Lib.duration(180), '3 min');
+    assert.equal(Lib.duration(5400), '1 h 30 min');
+    assert.equal(Lib.setting({ unit: 's' }, 60), '60 sec');
+    assert.equal(Lib.setting({ unit: '%RH' }, 87.5), '87.5%');
+    assert.equal(Lib.setting({ unit: '0/1' }, 0), 'Off');
+});
+
+test('without a clock only the newest boot is placed', () => {
+    const points = Lib.placePoints([point(0, 900), point(0, 960), point(0, 60), point(0, 120)], 60, false);
+    assert.deepEqual(points.map(p => p.x), [60, 120]);
+    assert.equal(points[0].gap, true);
+});
+
+test('steps stay within the limits and on the grid', () => {
+    const pulse = { unit: 's', step: 1, min: 1, max: 120 };
+    assert.equal(Lib.stepped(pulse, 20, 1), 25);
+    assert.equal(Lib.stepped(pulse, 20, -1), 19);
+    assert.equal(Lib.stepped(pulse, 1, -1), 1);
+    assert.equal(Lib.stepped(pulse, 120, 1), 120);
+    assert.equal(Lib.stepped({ unit: 's', step: 60, min: 300, max: 7200 }, 1800, 1), 2100);
+    assert.equal(Lib.stepped({ unit: '%RH', step: 0.1, min: 50, max: 100 }, 90, -1), 89);
+    assert.equal(Lib.stepped({ unit: '%RH', step: 0.1, min: 50, max: 100 }, 87.5, 1), 88);
+});
+
+const point = (time, up, h = 900, flags = 0) => [time, up, 200, 200, 200, h, h, h, 0, 0, flags];
+
+test('chart points: gaps, undated stretches, no clock', () => {
+    const dated = Lib.placePoints([point(1000, 10), point(1060, 70), point(1500, 510), point(1560, 570, null, 1)], 60, true);
+    assert.deepEqual(dated.map(p => p.gap), [true, false, true, true]);
+    assert.equal(dated[3].h, null);
+    const mixed = Lib.placePoints([point(0, 5), point(1000, 100), point(0, 5), point(2000, 60)], 60, true);
+    assert.deepEqual(mixed.map(p => p.x), [940, 1000, 1060, 2000]);
+    assert.deepEqual(mixed.map(p => p.undated), [true, false, true, false]);
+    assert.deepEqual(Lib.placePoints([point(0, 10), point(0, 70)], 60, false).map(p => p.x), [10, 70]);
+    assert.deepEqual(Lib.placePoints([], 60, true), []);
+});
+
+test('paths break at missing values', () => {
+    assert.equal(Lib.path([[0, 1], [1, 2], [2, null], [3, 4]]), 'M0.0 1.0h0.01L1.0 2.0M3.0 4.0h0.01');
+    assert.equal(Lib.path([]), '');
+    assert.deepEqual(Lib.humidityAxis([]), { low: 60, high: 100 });
+    assert.deepEqual(Lib.humidityAxis([43]), { low: 40, high: 100 });
+});
+
+test('pages follow next', async () => {
+    const asked = [];
+    const all = await Lib.pages(async (cmd, fields) => {
+        asked.push(fields);
+        return fields.from ? { items: [3], next: null } : { items: [1, 2], next: 2 };
+    }, 'report', { n: 1 }, 'items', 'from');
+    assert.deepEqual(all.items, [1, 2, 3]);
+    assert.deepEqual(asked, [{ n: 1 }, { n: 1, from: 2 }]);
+});
+
+function rig() {
+    const sockets = [], timers = new Map(), states = [];
+    let id = 0;
+    const client = new Lib.Client({
+        makeSocket: () => {
+            const s = { sent: [], send(t) { this.sent.push(JSON.parse(t)); }, close() { this.closed = true; } };
+            sockets.push(s);
+            return s;
+        },
+        setTimer: (f, ms) => { timers.set(++id, { f, ms }); return id; },
+        clearTimer: t => timers.delete(t),
+        onState: m => states.push(m)
+    });
+    const fire = ms => { for (const [key, t] of timers) if (t.ms === ms) { timers.delete(key); t.f(); return true; } return false; };
+    const say = (s, m) => s.onmessage({ data: JSON.stringify(m) });
+    return { client, sockets, timers, states, fire, say };
+}
+
+test('one request at a time, each with a timeout', async () => {
+    const { client, sockets, states, say } = rig();
+    client.connect();
+    const s = sockets[0];
+    s.onopen();
+    const first = client.send('a', {}), second = client.send('b', {});
+    assert.equal(s.sent.length, 1);
+    say(s, { type: 'state' });
+    say(s, { type: 'reply', id: 999, ok: true });
+    assert.equal(s.sent.length, 1);
+    say(s, { type: 'reply', id: s.sent[0].id, ok: false, error: 'why' });
+    await assert.rejects(first, /why/);
+    assert.equal(s.sent.length, 2);
+    assert.equal(states.length, 1);
+    second.catch(() => {});
+});
+
+test('a lost socket fails what waits, backs off, and keeps nothing for later', async () => {
+    const { client, sockets, timers, fire } = rig();
+    client.timeout = 5000;
+    client.connect();
+    sockets[0].onopen();
+    const sent = client.send('grow_abandon', { confirm: true }), queued = client.send('b', {});
+    sockets[0].onclose();
+    await assert.rejects(sent, /Lost/);
+    await assert.rejects(queued, /Lost/);
+    await assert.rejects(client.send('restart', {}), /No connection/);
+    assert.ok(fire(1000));
+    sockets[1].onclose();
+    assert.ok([...timers.values()].some(t => t.ms === 2000));
+    fire(2000);
+    sockets[2].onopen();
+    assert.equal(sockets[2].sent.length, 0);
+    assert.equal(Lib.backoff(20), 15000);
+});
+
+test('a silent socket is dropped, a late reply is ignored', async () => {
+    const { client, sockets, fire, say } = rig();
+    client.timeout = 5000;
+    client.connect();
+    sockets[0].onopen();
+    const slow = client.send('a', {});
+    assert.ok(fire(5000));
+    await assert.rejects(slow, /in time/);
+    const next = client.send('b', {});
+    say(sockets[0], { type: 'reply', id: sockets[0].sent[0].id, ok: true });
+    say(sockets[0], { type: 'reply', id: sockets[0].sent[1].id, ok: true, n: 1 });
+    assert.equal((await next).n, 1);
+    assert.ok(fire(10000));
+    assert.ok(sockets[0].closed);
+    assert.equal(client.open, false);
+});

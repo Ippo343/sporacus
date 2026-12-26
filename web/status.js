@@ -1,0 +1,240 @@
+'use strict';
+// The front page and "How Sporacus decides".
+(() => {
+    const { h, s, text, fill, icon } = UI;
+
+    const dayName = grow => 'Day ' + grow.day + (grow.day_exact ? '' : ' or later');
+    function growLine() {
+        const grow = app.state.grow;
+        if (grow.finishing) return 'Finishing the grow';
+        if (!grow.on) return 'No grow in progress';
+        const picked = app.diary && app.diary.flushes.some(f => f[0] === grow.flush);
+        return dayName(grow) + (grow.grams === 0 ? ', waiting for the first flush'
+            : app.diary ? ', ' + (picked ? '' : 'waiting for the ') + Lib.flushName(grow.flush) : '');
+    }
+    const app = App;
+
+    const DURATIONS = {
+        fans: { on: [60, 300, 900], off: [900, 3600, 14400] },
+        mister: { on: [10, 20, 60], off: [900, 3600, 14400] }
+    };
+    function override(output) {
+        let mode = 'on', seconds = 0;
+        const fans = output === 'fans';
+        UI.sheet(fans ? 'Override the fans' : 'Override the mister', done => {
+            const body = h('div', { class: 'stack' });
+            const error = UI.errorLine();
+            const max = app.defs.override_max ? app.defs.override_max.value : 14400;
+            const draw = () => {
+                let list = DURATIONS[output][mode].filter(v => v <= max);
+                if (!list.length) list = [max];
+                if (!list.includes(seconds)) seconds = list[0];
+                const pick = (label, on, tap) => UI.button(label, () => { tap(); draw(); body.querySelector('[aria-pressed="true"][data-k="' + label + '"]').focus(); },
+                    { class: on ? 'blue' : '', 'aria-pressed': String(on), 'data-k': label });
+                const run = app.defs.max_run;
+                fill(body,
+                    h('div', { class: 'grid2' }, ['on', 'off'].map(m => pick(Lib.capital(m), mode === m, () => { mode = m; seconds = 0; }))),
+                    h('div', { class: 'grid3' }, list.map(v => pick(output === 'mister' && v < 120 ? v + ' sec' : Lib.duration(v), seconds === v, () => { seconds = v; }))),
+                    UI.muted(mode === 'off' ? (fans ? 'No fresh air during this time.' : 'No misting during this time.')
+                        : fans ? 'Humidity will drop while they run.' : 'Safety limit: ' + (run ? Lib.duration(run.value) : 'a short run') + ' at a time.'),
+                    error,
+                    h('div', { class: 'split' }, UI.button('Cancel', done), UI.action('Start', async () => {
+                        try {
+                            await app.send('override', { output, mode, seconds });
+                            done();
+                        } catch (e) { error.textContent = e.message; }
+                    }, { class: 'green' })));
+            };
+            draw();
+            return body;
+        });
+    }
+
+    function reading(name, color) {
+        const value = h('span'), unit = h('span', { class: 'unit' }), sub = h('div', { class: 'small' });
+        const big = h('div', { class: 'big' }, value, unit);
+        return {
+            el: UI.card({ class: 'reading' }, h('div', { class: 'label' }, h('span', { class: 'dot ' + color }), name), big, sub),
+            set(v, u, note) {
+                text(value, v); text(unit, u); text(sub, note);
+                big.classList.toggle('words', v.length > 3);
+            }
+        };
+    }
+    function machine(output, iconName) {
+        const name = output === 'fans' ? 'Fans' : 'Mister';
+        const title = h('div', { class: 'strong' }), why = h('div', { class: 'small' });
+        let overridden = false;
+        const button = UI.action('Override', async () => {
+            if (overridden) await app.cmd('override', { output, mode: 'auto' });
+            else override(output);
+        }, { class: 'tight' });
+        return {
+            el: UI.card({ class: 'machine' }, h('div', { class: output }, icon(iconName, 30)), h('div', { class: 'grow1' }, title, why), button),
+            set(state) {
+                const o = state[output];
+                const paused = output === 'mister' && state.status.tank_empty && !o.on;
+                overridden = !!o.override;
+                text(title, name + ': ' + (paused ? 'paused' : o.on ? 'on' : 'off'));
+                text(why, state.status[output]);
+                text(button, overridden ? 'Back to auto' : 'Override');
+                button.setAttribute('aria-label', (overridden ? 'Back to automatic: ' : 'Override the ') + name.toLowerCase());
+            }
+        };
+    }
+
+    // Humidity of the last hour: what the box kept, then what it says while we watch.
+    function miniChart() {
+        const svg = s('svg', { role: 'img', 'aria-label': 'Humidity over the last hour', viewBox: '0 0 326 124', class: 'chart' });
+        const key = h('span');
+        const el = UI.card(null, UI.heading('Humidity, last hour'), svg,
+            h('div', { class: 'key' }, h('span', { class: 'dash' }), key));
+        let points = null, loading = false, last = 0;
+        const known = () => app.state.time !== 0;
+        const now = () => app.state.time || app.state.uptime_s;
+        async function load() {
+            if (loading) return;
+            loading = true;
+            try {
+                const reply = await app.send('history', { span: 3600, points: 120 }, 15000);
+                const rows = reply.points.slice();
+                let more = reply;
+                for (let i = 0; more.next && i < 4; ++i) {
+                    more = await app.send('history', { span: 3600, points: 120, tier: reply.tier, from: reply.from, to: reply.to, next: more.next }, 15000);
+                    rows.push(...more.points);
+                }
+                const clock = known();
+                points = Lib.placePoints(rows, reply.bucket, clock).map(p => ({ x: p.x, h: p.h, gap: p.gap, clock }));
+                last = 0;
+            } catch (e) { points = points || []; }
+            loading = false;
+            draw();
+        }
+        function draw() {
+            const state = app.state;
+            const target = app.defs.target && app.defs.target.value;
+            const end = now(), start = end - 3600;
+            const list = (points || []).filter(p => p.x >= start && p.clock === known());
+            const axis = Lib.humidityAxis(list.map(p => p.h).filter(v => v !== null));
+            UI.fill(svg, ...Charts.frame({ axis, ticks: [axis.low, 80, 90], height: 104, trusted: state.sensor, target }));
+            const y = Lib.scale(axis.low, axis.high, 112, 8), x = Lib.scale(start, end, 30, 322);
+            svg.append(s('path', { class: 'line hum', d: Lib.path(list.map(p => [x(p.x), p.h === null ? null : y(p.h), p.gap])) }));
+            if (!list.length && points) svg.append(s('text', { x: 176, y: 76, 'text-anchor': 'middle' }, 'No readings yet'));
+            text(key, target === undefined ? 'Your target' : 'Your target, ' + Lib.number(target) + '%');
+        }
+        return {
+            el, load, draw,
+            update(state) {
+                if (points && now() - last >= 15) {
+                    last = now();
+                    const prev = points[points.length - 1];
+                    points.push({ x: now(), h: state.sensor.humidity, gap: !prev || now() - prev.x > 90, clock: known() });
+                    points = points.filter(p => p.x >= now() - 3600);
+                }
+                draw();
+            }
+        };
+    }
+
+    app.pages.status = () => {
+        const banners = h('div', { class: 'stack' });
+        const hum = reading('Humidity', 'blue'), temp = reading('Temperature', 'orange');
+        const say = h('h2', { class: 'say' }), why = h('div', { class: 'why' }), next = h('div', { class: 'muted' });
+        const explain = UI.card({ class: 'explain' }, h('div', null, say, why, next),
+            UI.link('#rules', ['How Sporacus decides', icon('go', 18)], { class: 'rulelink' }));
+        const mini = miniChart();
+        const fans = machine('fans', 'fan'), mister = machine('mister', 'mist');
+        let shown = '';
+
+        function banner(b) {
+            return h('section', { class: 'alert', role: 'alert' },
+                h('div', { class: 'row-top' }, icon('warn', 26),
+                    h('div', null, h('h2', null, b.title + (b.fake ? ' (test)' : '')), b.text ? h('div', null, b.text) : null)),
+                b.fault === 'tank' && !b.fake ? UI.action('I refilled it', () => app.cmd('refilled'), { class: 'green' }) : null);
+        }
+        const page = {
+            nav: 'status',
+            el: [banners, h('div', { class: 'grid2 gap12' }, hum.el, temp.el), explain, mini.el, fans.el, mister.el],
+            title: () => app.state.grow.on && app.state.grow.name || 'Sporacus',
+            sub: growLine,
+            reload: () => mini.load(),
+            data(what) { if (what === 'settings') page.update(app.state); },
+            update(state) {
+                const sensor = state.sensor, grow = state.grow;
+                const signature = JSON.stringify(state.banners);
+                if (signature !== shown) { shown = signature; fill(banners, state.banners.map(banner)); }
+                const target = app.defs.target ? app.defs.target.value : null;
+                if (sensor.state !== 'ok') {
+                    hum.set('–', '', sensor.state === 'failed' ? 'Sensor not answering' : 'Waiting for the sensor');
+                    temp.set('–', '', sensor.state === 'failed' ? 'Sensor not answering' : 'Waiting for the sensor');
+                } else {
+                    if (sensor.range === 'above') hum.set('Over ' + Lib.number(sensor.trusted_max), '%', 'Out of sensor range, which is fine');
+                    else if (sensor.range === 'below') hum.set('Under ' + Lib.number(sensor.trusted_min), '%', 'Out of sensor range: very dry');
+                    else {
+                        const words = { fine: 'At or above your', 'top-up': 'Just under your', dry: 'Below your', emergency: 'Far below your' }[state.status.band];
+                        hum.set(String(Math.round(sensor.humidity)), '%', words && target !== null ? words + ' ' + Lib.number(target) + '% target' : '');
+                    }
+                    // Against the limits themselves: the alert only comes after minutes.
+                    const limit = name => app.defs[name] && app.defs[name].value;
+                    const t = sensor.temperature_c;
+                    temp.set(String(Math.round(t)), ' °C', t > limit('hot_limit') ? 'Too hot' : t < limit('cold_limit') ? 'Too cold' : grow.on ? 'Normal' : '');
+                }
+                text(say, state.status.say);
+                text(why, state.status.why);
+                text(next, state.status.next);
+                fans.set(state);
+                mister.set(state);
+                mini.update(state);
+            }
+        };
+        mini.load();
+        return page;
+    };
+
+    app.pages.rules = () => {
+        const body = h('div', { class: 'stack' }, UI.muted('Loading...'));
+        let key = '', loading = false;
+        async function load() {
+            if (loading) return;
+            loading = true;
+            try {
+                const sections = [];
+                let count = 1;
+                for (let i = 0; i < count; ++i) {
+                    const reply = await app.send('rules', { section: i });
+                    count = reply.sections;
+                    sections.push(reply);
+                }
+                fill(body, sections.map(section));
+            } catch (e) {
+                fill(body, UI.muted(e.message), UI.button('Try again', () => load()));
+            }
+            loading = false;
+        }
+        function section(reply) {
+            const out = [];
+            let group = null;
+            for (const item of reply.items) {
+                if (item.kind === 'text') { out.push(h('p', null, item.text)); group = null; continue; }
+                if (!group || group.kind !== item.kind) {
+                    group = { kind: item.kind, node: h(item.kind === 'bullet' ? 'ul' : 'div', { class: item.kind === 'bullet' ? 'bullets' : 'bands' }) };
+                    out.push(group.node);
+                }
+                group.node.append(item.kind === 'bullet' ? h('li', null, item.text)
+                    : h('div', { class: 'band' + (item.now ? ' now' : '') }, h('strong', null, item.text),
+                        h('span', null, item.name + (item.now ? ', now' : '')), h('span', null, item.does)));
+            }
+            return UI.card(null, UI.heading(reply.title), out);
+        }
+        return {
+            nav: 'status', back: 'status', el: [body],
+            title: () => 'How Sporacus decides',
+            sub: () => 'Uses your current settings',
+            reload: load,
+            update(state) {
+                const now = [state.status.band, state.settings_rev].join();
+                if (now !== key && !loading) { key = now; load(); }
+            }
+        };
+    };
+})();
