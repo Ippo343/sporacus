@@ -264,7 +264,8 @@ Always compiled in: there are no public releases, and it needs a USB cable.
 
 - **Fake sensor:** any reading, or a dead, stuck or out-of-range sensor.
 - **Fast clock** for the control logic, to check a day of cycles in minutes. Needs a fake sensor reading. While it runs both relays stay off and nothing is
-  saved, logged or sent; the board restarts to leave it, so it goes on from what was saved. **(proposed)**
+  saved, logged or sent, except for one small mark that it ran. It ends after 30 min at the latest. The board restarts to leave it, so it goes on
+  from what was saved. **(proposed)**
 - **Read everything:** outputs and reasons, controller state, settings, history, memory.
 - **Faults:** empty tank, WiFi loss, full history, reboot in the middle of a write. **Fill the history** with made-up data.
 - `OutputGuard` always runs on real time and can't be bypassed, so a test can't leave the mister running. **(proposed)**
@@ -421,11 +422,14 @@ cover all the code. The goal set for today includes these nice-to-haves.
 - A control page for the simulated box, like Andromeda's simulator has. In a second tab the user sets humidity and temperature by hand,
   fails the sensor or empties the tank, and watches the app react. Simulator only, never in the firmware. **Done 2026-12-26**, at `/sim`; the
   user's look at it is still to come.
-- God mode's fast clock (section 3), found missing in a check of this plan against the code.
+- God mode's fast clock (section 3), found missing in a check of this plan against the code. **Done 2026-12-26.**
 
 When all that is merged: up to five consolidation rounds over the whole program, one after the other. Each looks
 for bugs, streamlines the code, improves performance and removes duplication, and ends in a reviewed PR. Stop early if a round finds nothing
 worth changing. This replaces the single bug hunt.
+
+The rounds: (1) control logic, sensor, alerts, explanations and console; (2) everything saved: settings, history, grows, reports; (3) WiFi, web
+server, web app and Telegram; (4) the whole program, for duplication, speed and size; (5) the whole program again, bugs only, with fresh eyes.
 
 Agreed for those rounds (the user, 2026-12-26):
 
