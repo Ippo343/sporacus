@@ -377,3 +377,9 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 5. Run on the real box without mushrooms for a few days and tune.
 
 The status light's look is agreed (see section 2). Colours and brightness on the real LED are checked on the bench.
+
+## 9. Calls made while you were away
+
+Choices the coordinator made without the user, to be confirmed or changed. Each says what the alternative was.
+
+- None yet.
