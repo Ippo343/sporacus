@@ -263,7 +263,8 @@ Andromeda's USB serial console (one JSON object per line) and its Python harness
 Always compiled in: there are no public releases, and it needs a USB cable.
 
 - **Fake sensor:** any reading, or a dead, stuck or out-of-range sensor.
-- **Fast clock** for the control logic, to check a day of cycles in minutes.
+- **Fast clock** for the control logic, to check a day of cycles in minutes. Needs a fake sensor reading. While it runs both relays stay off and nothing is
+  saved, logged or sent; the board restarts to leave it, so it goes on from what was saved. **(proposed)**
 - **Read everything:** outputs and reasons, controller state, settings, history, memory.
 - **Faults:** empty tank, WiFi loss, full history, reboot in the middle of a write. **Fill the history** with made-up data.
 - `OutputGuard` always runs on real time and can't be bypassed, so a test can't leave the mister running. **(proposed)**
@@ -418,7 +419,8 @@ cover all the code. The goal set for today includes these nice-to-haves.
 - A status message in the Telegram chat that updates itself. `/live` posts it and `/live off` stops it, so nobody gets one unasked. The box edits it at
   most once a minute, without a sound, and carries on with the same message after a restart. If someone deletes it, it stops. **Done 2026-12-26.**
 - A control page for the simulated box, like Andromeda's simulator has. In a second tab the user sets humidity and temperature by hand,
-  fails the sensor or empties the tank, and watches the app react. Simulator only, never in the firmware.
+  fails the sensor or empties the tank, and watches the app react. Simulator only, never in the firmware. **Done 2026-12-26**, at `/sim`; the
+  user's look at it is still to come.
 - God mode's fast clock (section 3), found missing in a check of this plan against the code.
 
 When all that is merged: up to five consolidation rounds over the whole program, one after the other. Each looks
