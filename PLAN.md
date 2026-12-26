@@ -17,7 +17,7 @@ An ESP32-S3-Zero that keeps a fruiting box humid and ventilated, records what ha
 | Status light | Colour LED built into the board (GPIO21) | No extra part |
 
 **Out of scope:** OTA updates, heating (separate mat with its own probe and controller), CO2 sensing, a colonisation
-mode, venting for high humidity (the DHT11 can't be trusted there), a web app password, controlling the box from Telegram.
+mode, venting for high humidity (the DHT11 can't be trusted there), a web app password.
 
 ## 2. Features
 
@@ -168,9 +168,14 @@ So nobody has to remember the rules, and friends can look them up instead of ask
 - Telegram: one message at the start, a **reminder every hour** while it lasts, one when it clears, with sound at any hour.
   One chat, which can be a group.
 - Only during a grow. Without one, the app still shows a failed sensor.
-- **Nice to have, low priority (2026-12-26):** `/status` in Telegram answers with the live status text and readings. Read-only, and
-  only in the connected chat; everyone else is ignored. The box asks Telegram for new messages, so the router needs no change.
-  Built after the alerts, and dropped if it gets in their way.
+- **Commands from Telegram**, wanted by the user 2026-12-26. Built after the alerts, as a task of its own:
+  - `/status` answers with the live status text and readings.
+  - **(list proposed)** `/mist on|off <min>`, `/fans on|off <min>`, `/auto` (back to automatic), `/refilled`, `/help`. The same as the
+    buttons in the app: overrides expire by themselves and `OutputGuard` still applies.
+  - Not from Telegram: settings, WiFi, starting or finishing a grow. A typo there could cost a grow or its data.
+  - Only the connected chat is obeyed; everyone else is ignored. In a group, every member can use the commands.
+  - Commands older than 2 min are not carried out, so nothing old runs after an outage. Each command gets an answer and an event.
+  - The box asks Telegram for messages, so the router needs no change. Check that the memory for the open connection is there.
 - No "too humid" alert, for the same reason there is no humidity venting.
 - Known gap: with no power or no WiFi the box can't send anything. Messages queue until WiFi returns.
 
@@ -388,7 +393,7 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
    |---|---|---|
    | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**done 2026-12-26**), then events and clearing |
    | 2 | Explanation texts (**done 2026-12-26**), then simulator (**running**) | WiFi, access point, clock |
-   | 3 | Saved settings, grow state, power-cut recovery | Faults, Telegram alerts, status light |
+   | 3 | Saved settings, grow state, power-cut recovery | Faults, Telegram alerts, status light; then Telegram commands |
    | 4 | Grow lifecycle: diary, harvests, reports; learned misting | Web server and its data interface |
    | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups |
 
@@ -414,3 +419,5 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
   turned out to risk losing history after a brief failure.
 - **Explainer wording:** the "How Sporacus decides" page already describes alerts, WiFi and power-cut recovery, which are still being
   built. The alternative was to leave them out and add them later.
+- **Which commands Telegram accepts:** status, mist, fans, auto and refilled, but no settings and no starting or finishing a
+  grow. The alternative is allowing everything the app can do, with a confirmation for the risky ones.
