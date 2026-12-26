@@ -161,6 +161,22 @@ So nobody has to remember the rules, and friends can look them up instead of ask
 - No "too humid" alert, for the same reason there is no humidity venting.
 - Known gap: with no power or no WiFi the box can't send anything. Messages queue until WiFi returns.
 
+### Status light
+
+"Lively", chosen 2026-12-26. The topmost line that applies wins **(order proposed)**:
+
+| State | Light |
+|---|---|
+| Fault: tank probably empty, sensor failed | Red, blinking once a second |
+| Needs attention: too hot, too cold, too dry | Amber, double blink every 3 s |
+| WiFi setup, own access point up | Purple, breathing |
+| Misting | Blue, breathing |
+| Fans running | Teal, breathing |
+| No grow | White, a short blip every 5 s |
+| All good | Green, slow breathing (4 s) |
+
+Misting and fans follow the real outputs, so an override shows too.
+
 ### History
 
 - Charts: day / week / month, with fan and mist activity marked.
@@ -351,7 +367,7 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
    |---|---|---|
    | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**running**), then events and clearing |
    | 2 | Simulator and explanation texts (**running**) | WiFi, access point, clock |
-   | 3 | Saved settings, grow state, power-cut recovery | Faults and Telegram alerts |
+   | 3 | Saved settings, grow state, power-cut recovery | Faults, Telegram alerts, status light |
    | 4 | Grow lifecycle: diary, harvests, reports; learned misting | Web server and its data interface |
    | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups |
 
@@ -360,4 +376,4 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
    2026-12-26: write all the software first, debug on hardware afterwards. Until then every PR says what is untested.
 5. Run on the real box without mushrooms for a few days and tune.
 
-The status light needs its own look agreed before it is built; it fits in any round after 2.
+The status light's look is agreed (see section 2). Colours and brightness on the real LED are checked on the bench.
