@@ -67,7 +67,7 @@ The UI always shows the current reason, see "Explaining itself".
   - Hours with a manual override, a suspected empty tank or no grow don't count.
   - With less than 6 usable hours, it uses the fixed timer instead: 10 s every 20 min (configurable).
   - Never less than 10 s an hour, never more than 10 s every 5 min, so one odd day can't flood or dry the box.
-    The upper limit also applies to values set by hand.
+    The upper limit also applies to values set by hand; the lower one does not.
   - The learned amount is saved every hour, so it survives a restart, and is cleared when a grow is finished.
   - Known gap: it repeats yesterday even if today is drier.
 - **Short dropouts are not a failure.** Until the sensor has been silent for the 3 min settle time, nothing new starts and
@@ -349,8 +349,8 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 
    | Round | Lane A: control | Lane B: platform |
    |---|---|---|
-   | 1 | Control logic, then its board tests (**running**) | History store: three tiers (**running**), then events and clearing |
-   | 2 | Simulator and explanation texts | WiFi, access point, clock |
+   | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**running**), then events and clearing |
+   | 2 | Simulator and explanation texts (**running**) | WiFi, access point, clock |
    | 3 | Saved settings, grow state, power-cut recovery | Faults and Telegram alerts |
    | 4 | Grow lifecycle: diary, harvests, reports; learned misting | Web server and its data interface |
    | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups |
