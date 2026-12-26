@@ -1,7 +1,7 @@
 # Sporacus: plan
 
-Status 2026-12-26: all the software is written and merged, and nothing has run on real hardware yet. Left: the bench test and the dry run
-(section 8, steps 4 and 5) and the questions to the user in section 9. Items marked **(proposed)** have not been agreed yet; everything else has.
+Status 2026-12-26: the software is complete, and nothing has run on real hardware yet. Hardware tests start in a couple of days: the bench test
+and the dry run (section 8, steps 4 and 5). Also left: the questions to the user in section 9. Items marked **(proposed)** have not been agreed yet; everything else has.
 
 ## 1. Scope
 
@@ -169,6 +169,8 @@ So nobody has to remember the rules, and friends can look them up instead of ask
 
 - Telegram: one message at the start, a **reminder every hour** while it lasts, one when it clears, with sound at any hour.
   One chat, which can be a group.
+- A fault whose condition is over stays on until its clearing time is up. Meanwhile the banner says what was ("Was too hot") and, where it can
+  be told, how long is left, and looks calmer. The hourly reminder is held back.
 - Only during a grow. Without one, the app still shows a failed sensor.
 - **Commands from Telegram**, wanted by the user 2026-12-26. Built after the alerts, as a task of its own:
   - `/status` answers with the live status text and readings.
@@ -445,7 +447,9 @@ Agreed for those rounds (the user, 2026-12-26):
 
 The web app loads as Andromeda's does: one gzipped page with everything inlined, revalidated by `ETag`, so that a repeat load is one empty 304.
 
-The user tried the web app on the simulated box on 2026-12-26 and approved its look ("nearly perfect already"). Small feedback will follow from use.
+The user tried the web app on the simulated box on 2026-12-26 and approved its look ("nearly perfect already"). The feedback from that (absolute
+humidity and cooling thresholds, clearer settings, one chart, outlines and event colours, banners that say when a fault is only clearing) is
+**done 2026-12-26**, and the user approved the new look.
 
 The status light's look is agreed (see section 2). Colours and brightness on the real LED are checked on the bench.
 
@@ -470,6 +474,8 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
 - **After a restart with a suspected empty tank**, the hourly test pulse runs at once.
 - **Alerts wait a little before starting and ending:** temperature must be out of range for 5 min to raise one and back for 10 min to clear it, so a
   reading that wobbles around a limit doesn't send a stream of messages.
+- **A fault that is only clearing** says so in the banner and gets no reminder. The empty tank gives no time, since it depends on the humidity
+  staying up.
 - **Status LED brightness:** 30 % by default, in steps of 10 %. Switched off, faults still show at 10 %.
 - **A Telegram message may arrive twice, but is not dropped** when the connection breaks halfway through sending.
 - **The connecting code** has 6 digits, lasts 10 min and allows 5 wrong tries.
