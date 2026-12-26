@@ -181,6 +181,21 @@ const Lib = (() => {
     // The fan burst follows every mist and would drown the list; the CSV has it.
     const listed = e => !(e.kind === 'fan-run' && e.reason === 'spread');
 
+    // How an event is marked: its icon (ui.js) and a tone, '' for routine ones.
+    const MILD = ['cold', 'hot', 'dry'];
+    const ICON_OF = {
+        pulse: 'mist', 'fan-run': 'fan', override: 'hand', 'override-end': 'hand', fault: 'warn', 'fault-end': 'check',
+        setting: 'settings', harvest: 'grow', outage: 'bolt', boot: 'power', clock: 'clock', refilled: 'status',
+        'grow-start': 'grow', 'grow-finish': 'grow', note: 'note'
+    };
+    const BY_PERSON = ['override', 'override-end', 'setting', 'harvest', 'refilled', 'grow-start', 'grow-finish', 'note'];
+    function eventLook(e) {
+        const tone = e.kind === 'fault' ? (MILD.includes(e.fault) ? 'warn' : 'bad')
+            : e.kind === 'outage' ? 'warn' : e.kind === 'fault-end' ? 'ok'
+                : BY_PERSON.includes(e.kind) || e.reason === 'console' ? 'user' : '';
+        return { icon: ICON_OF[e.kind] || 'status', tone };
+    }
+
     // `defs`: the settings table by name, once it is there.
     function eventText(e, defs = {}) {
         const out = e.output === 'mister' ? 'Mister' : 'Fans';
@@ -394,7 +409,7 @@ const Lib = (() => {
         MONTHS, parts, clock, day, longDay, dateTime, dateSpan, when, inputDate, dateFromInput,
         duration, ago, hours, grams, number, capital, flushName, signal, bytes, oneLine, setting, stepped,
         faultName, FAULTS, groupName, settingName, settingBlocks,
-        humidityTone, temperatureTone, temperatureWords, chartAges, listed, eventText, placePoints, scale, path, humidityAxis, temperatureAxis,
+        humidityTone, temperatureTone, temperatureWords, chartAges, listed, eventLook, eventText, placePoints, scale, path, humidityAxis, temperatureAxis,
         nearest, backoff, pages, Client
     };
 })();

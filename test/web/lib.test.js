@@ -112,6 +112,20 @@ test('reading outlines: red outside the alert limits, yellow near them', () => {
     }
 });
 
+test('events: faults and what a person did stand out, routine ones do not', () => {
+    const tone = e => Lib.eventLook(e).tone;
+    assert.deepEqual(['tank', 'sensor', 'crashes', 'storage', 'cold', 'hot', 'dry'].map(fault => tone({ kind: 'fault', fault })),
+        ['bad', 'bad', 'bad', 'bad', 'warn', 'warn', 'warn']);
+    assert.equal(tone({ kind: 'fault-end', fault: 'tank' }), 'ok');
+    assert.equal(tone({ kind: 'outage' }), 'warn');
+    for (const kind of ['override', 'override-end', 'setting', 'harvest', 'refilled', 'grow-start', 'grow-finish', 'note'])
+        assert.equal(tone({ kind }), 'user', kind);
+    assert.equal(tone({ kind: 'pulse', reason: 'console' }), 'user');
+    for (const e of [{ kind: 'pulse', reason: 'pulse' }, { kind: 'fan-run', reason: 'fresh-air' }, { kind: 'boot' }, { kind: 'clock' }])
+        assert.equal(tone(e), '', e.kind);
+    assert.equal(Lib.eventLook({ kind: 'pulse' }).icon, 'mist');
+});
+
 test('the fan burst after mist is not listed', () => {
     assert.equal(Lib.listed({ kind: 'fan-run', reason: 'spread' }), false);
     assert.equal(Lib.listed({ kind: 'fan-run', reason: 'fresh-air' }), true);
