@@ -22,10 +22,14 @@ BOARD_PORT = Port("COM7", 0x303A, 0x1001)
 IDLE = {"requested": False, "on": False}
 
 
-def echo(command, ident, mister=IDLE):
+OFFS = [command for command, _ in run.OFFS]
+
+
+def echo(command, ident, mister=IDLE, grow=False):
     """A board with nothing requested, whatever it is told."""
     return [json.dumps({"ok": True, "id": ident, "fans": IDLE, "mister": mister,
-                        "sensor_source": "real"})]
+                        "sensor_source": "real", "grow": grow, "fans_override_s": None,
+                        "mister_override_s": None})]
 
 
 class Fake:
@@ -270,6 +274,150 @@ class Cases(unittest.TestCase):
         self.assertEqual(self.answering_no("fans relay", 700), 2)
         self.assertEqual(self.answering_no("mister relay", 90), 2)
 
+    def climate(self, fake):
+        return fake.board().ok("climate")
+
+    def busy_board(self, kind=FirmwareBoard):
+        """A grow on a dry box, and both outputs overridden."""
+        fake = self.firmware(kind)
+        board = fake.board()
+        for command in ("grow on", "override fans on 14400", "override mister off 14400"):
+            board.ok(command)
+        return fake
+
+    def test_cleanup_ends_a_grow_and_the_overrides(self):
+        fake = self.busy_board()
+        lines = []
+        self.assertTrue(run.switch_everything_off(fake.board(), lines.append), lines)
+        state = self.climate(fake)
+        self.assertEqual((state["grow"], state["fans_override_s"], state["mister_override_s"]),
+                         (False, None, None))
+        self.assertEqual(self.requested(fake), [])
+
+    def test_a_cleanup_that_leaves_the_grow_or_an_override_is_reported(self):
+        for command, warning in (("grow off", "grow may be ACTIVE"),
+                                 ("override fans auto", "fans override"),
+                                 ("override mister auto", "mister override")):
+            class Deaf(FirmwareBoard):
+                def write(self, data, command=command):
+                    super().write(data.replace(b" %s\n" % command.encode(), b" banner\n"))
+
+            lines = []
+            self.assertFalse(run.switch_everything_off(self.busy_board(Deaf).board(),
+                                                       lines.append))
+            self.assertIn(warning, "\n".join(lines))
+
+    def run_main(self, fake, *argv, **extra):
+        self.lines = []
+        return run.main(list(argv), ports=lambda: [BOARD_PORT], opener=lambda port: fake,
+                        out=self.lines.append, clock=fake.clock, sleep=fake.sleep, **extra)
+
+    def test_an_active_grow_is_left_alone_without_force(self):
+        uploads = []
+        for argv in (["banner"], ["--polarity"], ["banner", "--upload"]):
+            fake = self.busy_board()
+            code = self.run_main(fake, *argv, uploader=lambda port: uploads.append(port) or 0,
+                                 ask=lambda q: "y")
+            self.assertEqual(code, 2, argv)
+            self.assertIn("--force", "\n".join(self.lines))
+            self.assertTrue(self.climate(fake)["grow"], argv)
+            self.assertIsNotNone(self.climate(fake)["fans_override_s"], argv)
+        self.assertEqual(uploads, [])
+
+    def test_force_ends_the_grow_and_runs(self):
+        fake = self.busy_board()
+        self.assertEqual(self.run_main(fake, "banner", "--force"), 0, self.lines)
+        self.assertFalse(self.climate(fake)["grow"])
+
+    def test_the_climate_case_notices_a_mister_that_never_runs(self):
+        self.assert_caught("climate-mists-when-dry", "output-guard.h",
+                           "if (wanted && !mMisterResting)", "if (wanted && !mStarted)")
+
+    def test_the_climate_case_notices_a_controller_deaf_to_humidity(self):
+        self.assert_caught("climate-mists-when-dry", "climate-controller.h",
+                           "below > 0 && (!mSuspected || testDue)",
+                           "(!mSuspected || testDue)")
+
+    def test_the_climate_case_notices_a_spread_burst_that_never_ends_or_never_comes(self):
+        right = "mSinceRanMs - mSpreadDelayMs < mSpreadMs;"
+        for wrong in ("mSinceRanMs - mSpreadDelayMs < UINT32_MAX;",
+                      "mSinceRanMs - mSpreadDelayMs < 0 * mSpreadMs;"):
+            self.assert_caught("climate-mists-when-dry", "climate-controller.h", right, wrong)
+
+    def test_an_upload_stops_if_the_port_drops_after_a_silent_try(self):
+        fake = Fake(lambda command, ident: [])
+        opens = []
+        uploads = []
+
+        def opener(port):
+            opens.append(port)
+            if len(opens) > 1:
+                raise OSError("gone")
+            return fake
+
+        code = run.main(["banner", "--upload"], ports=lambda: [BOARD_PORT], opener=opener,
+                        out=lambda line: None, uploader=lambda port: uploads.append(port) or 0,
+                        clock=fake.clock, sleep=fake.sleep)
+        self.assertEqual((code, uploads), (2, []))
+
+    def test_the_climate_case_notices_a_restart_in_the_middle(self):
+        class Restarts(FirmwareBoard):
+            done = False
+
+            def sent_back(self, line):
+                if not self.done and b'"cmd":"outputs"' in line and b'"on":true' in line:
+                    self.done = True
+                    self.restart = True
+                return line
+
+            def step(self, data=b""):
+                super().step(data)
+                if getattr(self, "restart", False):
+                    self.restart = False
+                    super().step(b"reboot\n")
+
+        self.assertEqual(self.failures(self.firmware(Restarts), "climate-mists-when-dry"),
+                         ["climate-mists-when-dry"])
+
+    def test_leftover_overrides_are_lifted_before_the_first_check(self):
+        for argv, extra in ((["fans"], {}), (["--polarity"], {"ask": lambda q: "y"})):
+            fake = self.firmware()
+            board = fake.board()
+            board.ok("override fans on 14400")
+            fake.sleep(3)
+            self.assertEqual(self.run_main(fake, *argv, **extra), 0, self.lines)
+            self.assertIn("lifting the overrides", "\n".join(self.lines))
+            self.assertIsNone(self.climate(fake)["fans_override_s"])
+
+    def test_nothing_to_run_leaves_the_grow_alone(self):
+        fake = self.busy_board()
+        self.assertEqual(self.run_main(fake, "mister-limits", "--force"), 2)
+        self.assertTrue(self.climate(fake)["grow"])
+
+    def test_an_upload_waits_for_a_clear_answer_about_the_grow(self):
+        def lost(command, ident):
+            return [] if command == "climate" else echo(command, ident)
+
+        def old(command, ident):
+            if command == "climate":
+                return [json.dumps({"ok": False, "id": ident,
+                                    "error": "unknown command, try help"})]
+            return echo(command, ident)
+
+        def growing(command, ident):
+            return echo(command, ident, grow=True)
+
+        for respond, uploaded in ((lost, False), (growing, False), (old, True),
+                                  (lambda command, ident: [], True)):
+            uploads = []
+            self.run_main(Fake(respond), "banner", "--upload",
+                          uploader=lambda port: uploads.append(port) or 1)
+            self.assertEqual(bool(uploads), uploaded, self.lines)
+
+    def test_the_climate_case_notices_a_grow_that_never_reaches_the_controller(self):
+        self.assert_caught("climate-mists-when-dry", "control.h", "in.growActive = grow;",
+                           "in.growActive = false;")
+
     def test_a_half_line_left_on_the_board_never_runs(self):
         fake = self.firmware()
         fake.write(b"fans on 600")
@@ -277,14 +425,12 @@ class Cases(unittest.TestCase):
 
 
 class Cleanup(unittest.TestCase):
-    OFFS = ["fans off", "mister off", "inject off"]
-
     def interrupting(self, *at, answers=True):
         """A fake port where Ctrl+C is pressed as the n-th off (1-based) arrives, for n in at."""
         seen = []
 
         def respond(command, ident):
-            if command.endswith(" off"):
+            if command in OFFS:
                 seen.append(command)
                 if len(seen) in at:
                     signal.raise_signal(signal.SIGINT)
@@ -293,14 +439,14 @@ class Cleanup(unittest.TestCase):
         return Fake(respond)
 
     def offs(self, fake):
-        return [c for c in fake.sent if c.endswith(" off")]
+        return [c for c in fake.sent if c in OFFS]
 
     def test_ctrl_c_is_held_until_every_off_is_sent(self):
         for at in ((1,), (1, 2), (2, 3)):
             fake = self.interrupting(*at)
             with self.assertRaises(KeyboardInterrupt):
                 run.switch_everything_off(fake.board(), lambda line: None)
-            self.assertEqual(self.offs(fake), self.OFFS, at)
+            self.assertEqual(self.offs(fake), OFFS, at)
         self.assertIs(signal.getsignal(signal.SIGINT), signal.default_int_handler)
 
     def test_unconfirmed_offs_are_sent_twice_and_named_even_through_ctrl_c(self):
@@ -308,7 +454,7 @@ class Cleanup(unittest.TestCase):
         lines = []
         with self.assertRaises(KeyboardInterrupt):
             run.switch_everything_off(fake.board(), lines.append)
-        self.assertEqual(self.offs(fake), self.OFFS * 2)
+        self.assertEqual(self.offs(fake), OFFS * 2)
         for part in ("fans may be ON", "mister may be ON", "fake sensor reading", "10 min",
                      "2 min", "Unplug the board"):
             self.assertIn(part, lines[0])
@@ -318,7 +464,7 @@ class Cleanup(unittest.TestCase):
         fake = Fake(lambda command, ident: echo(command, ident, mister=running))
         lines = []
         self.assertFalse(run.switch_everything_off(fake.board(), lines.append))
-        self.assertEqual(self.offs(fake), self.OFFS + ["mister off"])
+        self.assertEqual(self.offs(fake), OFFS + ["mister off"])
         self.assertIn("mister", lines[0])
         self.assertNotIn("fans", lines[0])
 
@@ -331,7 +477,7 @@ class Cleanup(unittest.TestCase):
         for at in ((1,), (1, 2)):
             fake = self.interrupting(*at)
             self.assertEqual(self.main(["banner"], fake), 130)
-            self.assertEqual(self.offs(fake)[-6:], self.OFFS * 2, at)
+            self.assertEqual(self.offs(fake)[-len(OFFS) * 2:], OFFS * 2, at)
 
     def test_ctrl_c_in_the_cleanup_after_polarity(self):
         # The check's own offs are the first two; the cleanup's start at the third.
@@ -339,7 +485,7 @@ class Cleanup(unittest.TestCase):
             fake = self.interrupting(*at)
             answers = iter(["y", "n"])
             self.assertEqual(self.main(["--polarity"], fake, ask=lambda q: next(answers)), 130)
-            self.assertEqual(self.offs(fake)[-6:], self.OFFS * 2, at)
+            self.assertEqual(self.offs(fake)[-len(OFFS) * 2:], OFFS * 2, at)
 
     def test_polarity_fails_if_its_cleanup_does(self):
         dead = []
@@ -433,8 +579,7 @@ class Running(unittest.TestCase):
                                                ("c", crashes, False), ("d", passes, True)],
                                 False, lines.append)
         self.assertEqual([r[1] for r in results], ["PASS", "FAIL", "FAIL", "SKIP"])
-        self.assertEqual([c for c in fake.sent if c.endswith(" off")],
-                         ["fans off", "mister off", "inject off"] * 3)
+        self.assertEqual([c for c in fake.sent if c in OFFS], OFFS * 3)
         self.assertEqual(run.summarise(results, lines.append), 1)
         self.assertEqual(lines[-1], "1 passed, 2 failed, 1 skipped")
         self.assertEqual(run.summarise([("a", "PASS", ""), ("d", "SKIP", "x")], lines.append), 0)
@@ -444,7 +589,7 @@ class Running(unittest.TestCase):
         results = run.run_cases(Fake().board(), [("d", passes, True)], True, lambda line: None)
         self.assertEqual(results[0][1], "PASS")
         needing = {name for name, _, needs in run.CASES if needs}
-        self.assertEqual(needing, {"mister-limits"})
+        self.assertEqual(needing, {"mister-limits", "climate-mists-when-dry"})
 
 
 class Main(unittest.TestCase):
@@ -490,6 +635,16 @@ class Main(unittest.TestCase):
         self.assertEqual(self.main(["--polarity", "--upload"]), 2)
         self.assertEqual(self.uploads, [])
 
+    def test_ctrl_c_before_the_grow_is_known_touches_nothing(self):
+        def respond(command, ident):
+            if command == "climate":
+                raise KeyboardInterrupt
+            return echo(command, ident)
+
+        fake = Fake(respond)
+        self.assertEqual(self.main(["banner"], fake=fake), 130)
+        self.assertEqual([c for c in fake.sent if c in OFFS], [])
+
     def test_interrupting_a_case_switches_everything_off(self):
         def interrupted(board):
             raise KeyboardInterrupt
@@ -497,8 +652,7 @@ class Main(unittest.TestCase):
         fake = Fake()
         with self.assertRaises(KeyboardInterrupt):
             run.run_cases(fake.board(), [("a", interrupted, False)], False, lambda line: None)
-        self.assertEqual([c for c in fake.sent if c.endswith(" off")],
-                         ["fans off", "mister off", "inject off"])
+        self.assertEqual([c for c in fake.sent if c in OFFS], OFFS)
 
     def test_a_case_that_cannot_clean_up_does_not_pass(self):
         fake = Fake(lambda command, ident: [])
@@ -511,8 +665,8 @@ class Main(unittest.TestCase):
 
         fake = Fake()
         self.assertEqual(self.main(["--polarity"], fake=fake, ask=interrupt), 130)
-        self.assertEqual([c for c in fake.sent if c.endswith(" off")][-3:],
-                         ["fans off", "mister off", "inject off"])
+        self.assertEqual([c for c in fake.sent if c in OFFS][-len(OFFS):],
+                         OFFS)
 
     def test_a_failing_case_gives_exit_code_1(self):
         self.assertEqual(self.main(["banner"]), 1)
@@ -528,8 +682,8 @@ class Main(unittest.TestCase):
         answers = iter(["y", "n"])
         self.assertEqual(self.main(["--polarity"], fake=fake, ask=lambda q: next(answers)), 1)
         self.said("kRelayOnLevel")
-        self.assertEqual([c for c in fake.sent if c.endswith(" off")][-3:],
-                         ["fans off", "mister off", "inject off"])
+        self.assertEqual([c for c in fake.sent if c in OFFS][-len(OFFS):],
+                         OFFS)
 
 
 if __name__ == "__main__":

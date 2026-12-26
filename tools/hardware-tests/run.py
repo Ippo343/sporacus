@@ -47,9 +47,12 @@ def upload(port):
 
 # The offs that undo everything a run can ask for, and what an unconfirmed one may leave behind.
 OFFS = (
-    ("fans off", "the fans may be ON (expires within 10 min)"),
-    ("mister off", "the mister may be ON (expires within 2 min)"),
+    ("fans off", "the fans may be ON (a console request expires within 10 min)"),
+    ("mister off", "the mister may be ON (a console request expires within 2 min)"),
     ("inject off", "a fake sensor reading may be active (expires within 10 min)"),
+    ("grow off", "a grow may be ACTIVE (it lasts until the board restarts)"),
+    ("override fans auto", "a fans override may be active (expires within 4 h)"),
+    ("override mister auto", "a mister override may be active (expires within 4 h)"),
 )
 
 
@@ -76,6 +79,12 @@ def undone(board):
         shown.append("mister off")
     if board.ok("status")["sensor_source"] == "real":
         shown.append("inject off")
+    climate = board.ok("climate")
+    if not climate["grow"]:
+        shown.append("grow off")
+    for name in ("fans", "mister"):
+        if climate["%s_override_s" % name] is None:
+            shown.append("override %s auto" % name)
     return shown
 
 
@@ -103,6 +112,46 @@ def switch_everything_off(board, out):
             out("WARNING: the board did not confirm: %s. Unplug the board to be sure."
                 % "; ".join(left.values()))
     return not left
+
+
+GROWING = ("a grow is active on the board and a run would end it: nothing was touched. "
+           "Use --force to end it and run anyway")
+
+
+def growing_before_upload(board):
+    """False only if the board shows there is no grow to lose: it has no climate firmware, or the
+    port opens and nothing answers. Anything less certain stops the run."""
+    opened = 0
+    answered = False
+    error = "no reply"
+    for attempt in range(3):
+        if attempt:
+            board.sleep(1)
+        try:
+            board.connect()
+            opened += 1
+            board.ok("status")
+            answered = True
+            reply = board.command("climate")
+            if reply["ok"]:
+                grow = reply["grow"]
+                board.close()
+                return grow
+            error = reply.get("error", "")
+            if error.startswith("unknown command"):
+                board.close()
+                return False
+        except (OSError, CaseFailed, KeyError) as failure:
+            error = failure
+        board.close()
+    if opened == 3 and not answered:
+        return False
+    raise HarnessError("cannot tell whether a grow is active (%s): nothing was uploaded. "
+                       "Use --force to upload anyway" % error)
+
+
+def overridden(climate):
+    return any(climate["%s_override_s" % name] is not None for name in ("fans", "mister"))
 
 
 def run_cases(board, cases, allow_mister, out):
@@ -149,6 +198,7 @@ def main(argv, ports=list_ports, opener=open_serial, out=print, ask=input, uploa
     parser.add_argument("--allow-mister", action="store_true",
                         help="run cases that switch the mister on: it must not run dry")
     parser.add_argument("--upload", action="store_true", help="flash the firmware first")
+    parser.add_argument("--force", action="store_true", help="run even if it ends an active grow")
     parser.add_argument("--polarity", action="store_true", help="guided relay polarity check")
     args = parser.parse_args(argv)
 
@@ -166,22 +216,39 @@ def main(argv, ports=list_ports, opener=open_serial, out=print, ask=input, uploa
         return 2
 
     board = None
+    ours = False  # nothing is switched off, which would end a grow, before this
     try:
         port = choose_port([] if args.port else ports(), args.port)
-        if args.upload and uploader(port) != 0:
-            raise HarnessError("upload failed")
         board = Board(lambda: opener(port), **board_options)
+        if args.upload:
+            if not args.force and growing_before_upload(board):
+                raise HarnessError(GROWING)
+            if uploader(port) != 0:
+                raise HarnessError("upload failed")
         try:
             if args.upload:
                 board.wait_for_board()
             else:
                 board.connect()
                 board.ok("status")
+            climate = board.ok("climate")
         except OSError as error:
             raise HarnessError("cannot open %s: %s\nIs a serial monitor using it?" % (port, error))
         except CaseFailed as error:
             raise HarnessError("%s on %s: is this firmware on the board?" % (error, port))
         out("board on %s" % port)
+        chosen = [c for c in CASES if not args.cases or c[0] in args.cases]
+        if not args.polarity and all(c[2] and not args.allow_mister for c in chosen):
+            return summarise(run_cases(board, chosen, False, out), out)  # nothing to run
+        if climate["grow"] and not args.force:
+            raise HarnessError(GROWING)
+        ours = True
+        # A leftover grow or override would hold the outputs through the first check.
+        if climate["grow"] or overridden(climate):
+            out("ending the active grow (--force)" if climate["grow"]
+                else "lifting the overrides set on the board")
+            if not switch_everything_off(board, out):
+                return 1
 
         if args.polarity:
             clean = False
@@ -190,11 +257,10 @@ def main(argv, ports=list_ports, opener=open_serial, out=print, ask=input, uploa
             finally:
                 clean = switch_everything_off(board, out)
             return code if clean else 1
-        chosen = [c for c in CASES if not args.cases or c[0] in args.cases]
         return summarise(run_cases(board, chosen, args.allow_mister, out), out)
     except KeyboardInterrupt:
         out("interrupted")
-        if board:
+        if ours:
             # Again, in case the interrupt landed before a cleanup had started.
             with contextlib.suppress(KeyboardInterrupt):
                 switch_everything_off(board, out)
