@@ -64,17 +64,14 @@ void summary(const Scenario& scenario, uint32_t days, const Stats& s)
         "%.0f s, mist during fresh air %.1f s\n",
         s.longestRunMs / 1000.0, s.shortestRestMs == kNone ? 0.0 : s.shortestRestMs / 1000.0,
         s.blindMistMs / 1000.0, s.mistInFreshMs / 1000.0);
-    constexpr const char* kFaults[] = {"sensor", "tank",    "cold",   "hot",
-                                       "dry",    "crashes", "storage"};
-    static_assert(sizeof(kFaults) / sizeof(*kFaults) == kFaultCount);
     std::printf("alerts         starts, messages:");
     for (uint32_t i = 0; i < kFaultCount; ++i)
     {
         uint32_t messages = 0;
         for (const uint32_t kind : s.messages[i]) messages += kind;
         if (s.alertStarts[i] != 0)
-            std::printf(" %s %u, %u;", kFaults[i], static_cast<unsigned>(s.alertStarts[i]),
-                        static_cast<unsigned>(messages));
+            std::printf(" %s %u, %u;", AlertConsole::kFaultNames[i],
+                        static_cast<unsigned>(s.alertStarts[i]), static_cast<unsigned>(messages));
     }
     std::puts("");
 }

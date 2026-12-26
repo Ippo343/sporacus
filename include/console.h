@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "alert-console.h"
 #include "control.h"
 #include "explain.h"
 #include "history-console.h"
@@ -669,6 +670,19 @@ inline const char* history(Call& call)
                                call.reply);
 }
 
+inline const char* alerts(Call& call)
+{
+    const int32_t clockS = call.info.net == nullptr ? -1 : call.info.net->localSeconds();
+    return AlertConsole::alerts(call.args, call.argCount, call.control, clockS, call.reply);
+}
+
+inline const char* light(Call& call)
+{
+    const bool accessPoint = call.info.net != nullptr && call.info.net->status().accessPoint;
+    return AlertConsole::light(call.args, call.argCount, call.nowMs, call.control, accessPoint,
+                               call.reply);
+}
+
 template <auto Run>
 inline const char* network(Call& call)
 {
@@ -703,6 +717,8 @@ constexpr Verb kVerbs[] = {
     {"outputs", "outputs", outputs},
     {"fans", "fans on <1-600 s> | off", fans},
     {"mister", "mister on <1-120 s> | off", mister},
+    {"alerts", "alerts [<fault> | test <fault> [s] | test off]", alerts},
+    {"light", "light [<state> [1-30 s] | auto]", light},
     {"inject", "inject reading <C> <%RH> [1-600 s] | fail [1-600 s] | off", inject},
     {"climate", "climate", climate},
     {"explain", "explain", explain},

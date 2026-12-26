@@ -354,3 +354,56 @@ TEST(test_saying_what_should_be_clears_lost_storage)
     TEST_ASSERT_TRUE(rig.ok("set defaults yes"));
     assertHas(rig.run("status"), "\"storage\":\"ok\"");
 }
+
+TEST(test_alerts_lists_shows_and_raises_a_test_fault)
+{
+    Rig rig;
+    TEST_ASSERT_EQUAL_STRING("{\"ok\":true,\"cmd\":\"alerts\",\"active\":[],\"queued\":[]}",
+                             rig.run("alerts").c_str());
+    TEST_ASSERT_TRUE(rig.ok("alerts test hot 30"));
+    assertHas(rig.run("alerts"),
+              "\"active\":[{\"fault\":\"hot\",\"since_s\":0,\"fake\":true}],"
+              "\"queued\":[\"test start hot\"]");
+    const std::string shown = rig.run("alerts hot");
+    assertHas(shown, "\"title\":\"Too hot\",\"text\":\"A test, nothing is wrong.");
+    assertHas(shown, "\"message\":\"Sporacus: TEST, nothing is wrong. Too hot!");
+    TEST_ASSERT_TRUE(rig.rejected("alerts test cold"));
+    rig.at(31000);
+    assertHas(rig.run("alerts"), "\"active\":[],\"queued\":[\"test summary hot\"]");
+    for (const char* bad : {"alerts nonsense", "alerts test", "alerts test nonsense",
+                            "alerts test hot 601", "alerts test hot 0", "alerts test hot 5 5"})
+        TEST_ASSERT_TRUE_MESSAGE(rig.rejected(bad), bad);
+}
+
+TEST(test_alerts_the_longest_replies_fit)
+{
+    Rig rig;
+    rig.control.grow = true;
+    rig.control.faults = Condition::kCrashLoop | Condition::kDamaged;
+    for (uint32_t ms = 0; ms < 3 * 3600000; ms += 1000)
+    {
+        if (ms % 600000 == 0)
+            rig.control.sensor.injectReading(ms, 600000, 450, 300);  // fake, so shown
+        rig.at(ms);
+    }
+    TEST_ASSERT_TRUE(rig.ok("alerts test sensor"));
+    TEST_ASSERT_TRUE(rig.ok("#999999999 alerts"));
+    for (const char* fault : AlertConsole::kFaultNames)
+        TEST_ASSERT_TRUE(rig.ok(std::string("#999999999 alerts ") + fault));
+}
+
+TEST(test_light_previews_a_state_for_a_while)
+{
+    Rig rig;
+    TEST_ASSERT_EQUAL_STRING(
+        "{\"ok\":true,\"cmd\":\"light\",\"state\":\"no-grow\",\"preview\":false,"
+        "\"brightness\":30}",
+        rig.run("light").c_str());
+    assertHas(rig.run("light misting 2"), "\"state\":\"misting\",\"preview\":true");
+    rig.at(2000);
+    assertHas(rig.run("light"), "\"state\":\"no-grow\"");
+    rig.run("light fault");
+    assertHas(rig.run("light auto"), "\"preview\":false");
+    for (const char* bad : {"light pink", "light good 31", "light good 1 1"})
+        TEST_ASSERT_TRUE_MESSAGE(rig.rejected(bad), bad);
+}

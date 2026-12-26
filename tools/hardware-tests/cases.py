@@ -294,6 +294,24 @@ MALFORMED = (
 
 
 @case
+def alerts_and_light(board):
+    board.ok("alerts test off")
+    board.ok("alerts test hot 30")
+    listed = board.ok("alerts")
+    check(any(a["fault"] == "hot" and a["fake"] for a in listed["active"]),
+          "the test fault is not listed as fake: %s" % listed)
+    check("test start hot" in listed["queued"], "no message marked as a test: %s" % listed)
+    check("TEST" in board.ok("alerts hot")["message"], "the message does not say it is a test")
+    state = board.ok("light")["state"]
+    check(state in ("attention", "fault"), "the light ignores the fault: %s" % state)
+    board.ok("alerts test off")
+    check(all(a["fault"] != "hot" for a in board.ok("alerts")["active"]), "the test fault stayed")
+    check(board.ok("light misting 2")["state"] == "misting", "no preview")
+    board.sleep(3)
+    check(not board.ok("light")["preview"], "the preview did not end")
+
+
+@case
 def malformed_commands(board):
     for line in MALFORMED:
         replies = board.send_raw(line)
