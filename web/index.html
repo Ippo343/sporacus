@@ -1,0 +1,92 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sporacus</title>
+<h1>Sporacus</h1>
+<p id="status">Connecting...</p>
+<h2>WiFi</h2>
+<ul id="saved"></ul>
+<form id="join">
+<p><label>Network <input id="ssid" list="found" required maxlength="32"></label><datalist id="found"></datalist>
+<p><label>Password <input id="password" type="password" maxlength="63"></label>
+<p><button>Save and connect</button> <button type="button" id="scan">Scan</button>
+</form>
+<p id="message"></p>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+let socket, next = 0, joined;
+const waiting = {};
+
+function send(cmd, fields, done) {
+    if (socket.readyState !== 1) return;
+    waiting[++next] = done;
+    socket.send(JSON.stringify(Object.assign({id: next, cmd}, fields)));
+}
+
+function say(reply) {
+    byId("message").textContent = reply.ok ? "" : reply.error;
+}
+
+// Only when something was done or happened: a page asking by the clock would count as in use,
+// and hold the box back from the router.
+function changed(reply) {
+    say(reply);
+    lists();
+}
+
+function lists() {
+    send("wifi", {}, reply => {
+        if (!reply.ok) return say(reply);
+        byId("saved").replaceChildren(...reply.saved.map(network => {
+            const item = document.createElement("li");
+            const remove = document.createElement("button");
+            remove.textContent = "Remove";
+            remove.onclick = () => send("wifi_remove", {ssid: network.ssid, confirm: true}, changed);
+            item.append(network.ssid + " " + network.failed + " ", remove);
+            return item;
+        }));
+        byId("found").replaceChildren(...(reply.found || []).map(network => new Option(network.ssid)));
+    });
+}
+
+function connect() {
+    socket = new WebSocket("ws://" + location.host + "/ws");
+    socket.onopen = () => {
+        send("time", {unix: Math.floor(Date.now() / 1000)}, () => {});
+        send("timezone", {zone: Intl.DateTimeFormat().resolvedOptions().timeZone}, () => {});
+        lists();
+    };
+    socket.onmessage = event => {
+        const message = JSON.parse(event.data);
+        if (message.type === "reply") {
+            if (waiting[message.id]) waiting[message.id](message);
+            delete waiting[message.id];
+            return;
+        }
+        const net = message.net;
+        if (net.state + net.saved !== joined) {
+            if (joined !== undefined) lists();
+            joined = net.state + net.saved;
+        }
+        byId("status").textContent = net.state === "connected"
+            ? "Connected to " + net.network + ": http://" + net.host + " or http://" + net.ip
+            : net.state === "connecting" ? "Connecting to " + net.network + "..." : "Not connected";
+    };
+    socket.onclose = () => {
+        byId("status").textContent = "No answer from the box, trying again...";
+        setTimeout(connect, 2000);
+    };
+}
+
+byId("join").onsubmit = event => {
+    event.preventDefault();
+    send("wifi_add", {ssid: byId("ssid").value, password: byId("password").value}, changed);
+    byId("password").value = "";
+};
+byId("scan").onclick = () => {
+    send("wifi_scan", {}, say);
+    for (const seconds of [3, 8]) setTimeout(lists, seconds * 1000);
+};
+connect();
+</script>

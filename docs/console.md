@@ -57,7 +57,8 @@ everything unplugged.
 
 A run would end a grow, so with one active the harness touches nothing and stops, unless given `--force`. So does
 `--upload` when the board answers but will not say; one that answers nothing at all is flashed. A run also lifts any `override` without asking. Settings survive its reboots and uploads and are left as they were;
-cases that count on default values are skipped where the board's differ.
+cases that count on default values are skipped where the board's differ. The
+`web-*` cases are skipped unless the board is on a network; this computer must then be able to reach it.
 
 Every case ends by switching everything off, ending the grow and lifting the overrides, and Ctrl+C waits for that. If
 the board does not confirm, a warning says what may still be on; "off" is confirmed by reading the state back. A killed harness (window closed, Ctrl+Break) says nothing: the requests then expire on the board, but a grow does not, not even on a restart (`grow stop`), and a setting a case had changed stays.

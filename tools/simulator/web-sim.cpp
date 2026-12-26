@@ -181,7 +181,7 @@ class Sim : public HistoryPort
         for (;;)
         {
             const int32_t n = download.read(chunk, sizeof(chunk));
-            if (n == 0 || n == CsvDownload::kGone) break;
+            if (n == 0) break;
             if (n < 0) continue;
             std::printf("csv ");
             for (int32_t i = 0; i < n; ++i) std::printf("%02x", static_cast<uint8_t>(chunk[i]));

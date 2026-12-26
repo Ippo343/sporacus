@@ -6,12 +6,22 @@ The contract between the firmware and the web app. The board and the development
 ## Connecting
 
 - `ws://<box>/ws`: one JSON object per text message, both ways. All commands and all data but CSV.
-- `GET /csv/fine|medium|coarse|events` and `GET /csv/report?n=<n>`: downloads. 404 if there is no such report; a connection cut
-  short means an incomplete file.
+- `GET /csv/fine|medium|coarse|events` and `GET /csv/report?n=<n>`: downloads. 404 if there is no such report. A file that could
+  not be read to its end has a last line saying it is incomplete.
 - **Who may:** the `Host` must be the box's own (its IP address, `<name>.local`, or the access
   point's address), and an `Origin`, if sent, must be `http://<that host>`. No CORS headers.
-- **Limits:** 4 sockets; a message at most 1023 bytes, or the socket is closed; 40 messages at once,
+- **Limits:** 4 sockets; a message of over 1023 bytes is not taken (an error, or the socket closes); 40 messages at once,
   then 20 a second. Send the next request when the last is answered.
+
+On the board also: 503 to a new socket or download while memory is low, or a second download at a
+time; only whole text messages are taken. Files are gzipped and revalidated
+against an `ETag` of the firmware's files. Over the access point, a `GET` for any other host is
+redirected to the box's page (the captive portal), and the access point stays 30 s after the box
+has joined a network, so that the phone learns the new address from the state. No HTTP request
+changes anything.
+
+Over the access point every request and message counts as the page being in use, which holds
+the retries of the home network back (for 5 minutes): the app must not poll on a timer.
 
 ## Messages
 

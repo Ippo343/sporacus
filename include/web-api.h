@@ -97,6 +97,8 @@ class WebApi
         return done;
     }
 
+    uint32_t client() const { return mClient; }  // of the request under way
+
     // The client has gone: nobody waits for its answer.
     void gone(uint32_t client)
     {

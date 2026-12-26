@@ -9,6 +9,7 @@
 //
 // The access point is up with nothing saved, after a first round that failed, and after a minute
 // without the connection. It goes away only when connected: there is no button to bring it back.
+// If the setup page was in use it stays kApGraceMs longer, so that the phone learns the result.
 
 #include <cstdint>
 
@@ -52,6 +53,7 @@ class WifiConnection
     static constexpr uint32_t kApAfterMs = 60000;
     static constexpr uint32_t kHoldMs = 300000;
     static constexpr uint32_t kMaxNetworks = 8;
+    static constexpr uint32_t kApGraceMs = 30000;
 
     // What the radio is to do now: leave first, then join.
     struct Step
@@ -95,12 +97,14 @@ class WifiConnection
             if (!mOnline)
             {
                 mOnline = mEverOnline = true;
+                mAp = mAp && mPortal;
+                mOnlineMs = nowMs;
                 mPortal = false;
                 mJoined = mJoining;
                 mJoining = -1;
-                mAp = false;
                 for (JoinFailure& result : mResults) result = JoinFailure::None;
             }
+            if (mAp && nowMs - mOnlineMs >= kApGraceMs) mAp = false;
             return step;
         }
         if (mOnline)
@@ -181,5 +185,6 @@ class WifiConnection
     uint32_t mJoinMs = 0;
     uint32_t mLostMs = 0;
     uint32_t mPortalMs = 0;
+    uint32_t mOnlineMs = 0;
     JoinFailure mResults[kMaxNetworks] = {};
 };

@@ -1,9 +1,7 @@
 #pragma once
 
 // The device half of NetCore: radio, access point with captive DNS, mDNS, NTP, NVS. All from
-// loop(); no call waits for the network. There are no web pages here: the web server is to report
-// requests to core().portalActivity(), pass a phone's time to core().phoneTime(), and read
-// core().status().
+// loop(); no call waits for the network. The web pages are web-server.h's.
 
 #include <cstdint>
 

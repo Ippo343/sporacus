@@ -72,6 +72,22 @@ inline bool originAllowed(const char* origin, const char* host, const Us& us)
            same(origin + 7, host, length);
 }
 
+enum class Route : uint8_t
+{
+    Serve,
+    Portal,  // send to the access point's own page
+    Refuse,
+};
+
+// What a plain request gets. Over the access point every name leads to us (captive DNS), so a
+// GET for another is a phone testing for the internet (Android /generate_204, iOS
+// /hotspot-detect.html, Windows /connecttest.txt): sending it to our page makes it offer that.
+inline Route route(const char* host, const Us& us, bool overAp, bool get)
+{
+    if (hostAllowed(host, us)) return Route::Serve;
+    return overAp && get ? Route::Portal : Route::Refuse;
+}
+
 // A token bucket: kBurst messages at once, kPerSecond after that.
 class Rate
 {
