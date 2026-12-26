@@ -19,7 +19,7 @@ input[type=range]{padding:0;border:0;background:none;accent-color:var(--blue)}
 </head>
 <body>
 <div id="sim">
-<header><div class="grow1"><h1>Simulated box</h1><div class="muted">Not a real one. <a href="/" target="_blank">Open the app</a></div></div></header>
+<header><div class="grow1"><h1>Simulated box</h1><div class="muted">Not a real one. <a href="/" target="_blank">Open the app</a></div><div id="real" hidden>Telegram: real. At most 60x, so reminders don't flood the chat.</div></div></header>
 <div id="offline" role="status" hidden>No answer from the simulator.</div>
 <div id="cards">
 
@@ -134,6 +134,8 @@ function show(s) {
     byId('fans').textContent = s.fans ? 'on' : 'off';
     byId('tank').textContent = s.tank_s <= 0 ? 'empty' : Math.round(100 * s.tank_s / s.tank_full_s) + ' % full';
     byId('uptime').textContent = duration(s.uptime_s);
+    byId('real').hidden = !s.telegram_real;
+    document.querySelector('[data-value="600"]').disabled = s.telegram_real;
     const values = {
         humidity: Math.round(s.held_humidity), temperature: s.held_temperature.toFixed(1),
         room_humidity: Math.round(s.room_humidity), room_temperature: Math.round(s.room_temperature)

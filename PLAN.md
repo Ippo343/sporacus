@@ -451,6 +451,9 @@ The user tried the web app on the simulated box on 2026-12-26 and approved its l
 humidity and cooling thresholds, clearer settings, one chart, outlines and event colours, banners that say when a fault is only clearing) is
 **done 2026-12-26**, and the user approved the new look.
 
+The simulator can use the real Telegram (`--telegram`). The user tried it on 2026-12-26 and it worked; of Telegram, only the board's own
+encrypted connection is untested.
+
 The status light's look is agreed (see section 2). Colours and brightness on the real LED are checked on the bench.
 
 ## 9. Calls made while you were away

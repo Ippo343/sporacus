@@ -44,3 +44,7 @@ is part of this server only.
 
 Telegram answers by itself: any well-formed token, and `/connect` arrives 5 s after asking for a
 code. Times are now; the box's history ends at start-up.
+
+With `--telegram` it is real: paste a bot token into the app's Settings, get a code and send `/connect <code>` in
+the chat. Messages go to `api.telegram.org`; the token stays in memory only, so paste it again after a restart of
+the server. Telegram runs on the real clock and the speed is at most 60x.
