@@ -427,7 +427,7 @@ Agreed for those rounds (the user, 2026-12-26):
 
 - Restructure freely, as long as behaviour stays the same, all tests pass and an independent review agrees.
 - Better behaviour: use judgement and list it, except for misting and fans, which are only reported.
-- Stop cleanly when weekly usage reaches 60 %.
+- Stop cleanly when weekly usage reaches 75 %.
 
 The web app loads as Andromeda's does: one gzipped page with everything inlined, revalidated by `ETag`, so that a repeat load is one empty 304.
 
