@@ -403,7 +403,7 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
    | 2 | Explanation texts (**done 2026-12-26**), then simulator (**done 2026-12-26**) | WiFi, access point, clock (**done 2026-12-26**) |
    | 3 | Saved settings, grow state, power-cut recovery (**done 2026-12-26**) | Faults and status light (**done 2026-12-26**); Telegram alerts (**done 2026-12-26**); Telegram commands (**done 2026-12-26**) |
    | 4 | Grow lifecycle: diary, harvests, reports (**done 2026-12-26**); learned misting (**done 2026-12-26**) | Web server and its data interface (**done 2026-12-26**) |
-   | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups (**running**) |
+   | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups (**done 2026-12-26**) |
 
    If one lane is ahead, it may start its next task early when nothing it needs is missing.
 4. First bench test, with fans and mister unplugged: relay signal, sensor, on-board tests, everything above. Decided
@@ -421,7 +421,9 @@ Agreed for those rounds (the user, 2026-12-26):
 - Restructure freely, as long as behaviour stays the same, all tests pass and an independent review agrees.
 - Better behaviour: use judgement and list it, except for misting and fans, which are only reported.
 - Stop cleanly when weekly usage reaches 60 %.
-- If time is left after the rounds: a status message in the Telegram chat that updates itself.
+- After the rounds: a control page for the simulated box, like Andromeda's simulator has. In a second tab the user sets humidity and
+  temperature by hand, fails the sensor or empties the tank, and watches the app react. Simulator only, never in the firmware.
+- If time is left after that: a status message in the Telegram chat that updates itself.
 
 The web app loads as Andromeda's does: one gzipped page with everything inlined, revalidated by `ETag`, so that a repeat load is one empty 304.
 
@@ -469,6 +471,11 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
   browser) could crash or restart the box. Accepted: everyone on that network is trusted, and the box recovers from restarts.
 - **Shown in the mockups but left out, since the box doesn't record it:** humidity in each misting event, "% of time humid enough" for the
   current grow (finished reports have it), when a Telegram message was sent, a device log, and a Telegram switch per alert.
+
+- **A mist asked for by hand during the mister's 30 s rest now runs its full time once the rest is over.** Before, a 10 or 20 s one could pass
+  without any mist. All safety limits still apply.
+- **The app's event list leaves out the fan burst after each mist**, which drowned everything else. The CSV download has it.
+- **The note on a harvest isn't kept in the finished report**, and the field says so. Keeping it would change the report's format.
 
 ### Simulator findings, for the user to decide
 
