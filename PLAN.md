@@ -428,7 +428,7 @@ When all that is merged: up to five consolidation rounds over the whole program,
 for bugs, streamlines the code, improves performance and removes duplication, and ends in a reviewed PR. Stop early if a round finds nothing
 worth changing. This replaces the single bug hunt.
 
-The rounds: (1) control logic, sensor, alerts, explanations and console; (2) everything saved: settings, history, grows, reports; (3) WiFi, web
+The rounds: (1) control logic, sensor, alerts, explanations and console, **done 2026-12-26**; (2) everything saved: settings, history, grows, reports, **done 2026-12-26**; (3) WiFi, web
 server, web app and Telegram; (4) the whole program, for duplication, speed and size; (5) the whole program again, bugs only, with fresh eyes.
 
 Agreed for those rounds (the user, 2026-12-26):
@@ -513,4 +513,10 @@ From simulated weeks with guessed box and sensor constants. Nothing was changed.
   the healthy box mists 3463 s a day there and blind it may only do 2880 s. **Decided 2026-12-26:** the limit stays.
 - The fixed timer (10 s every 20 min), used only in the first 6 hours of a grow, is too little in every simulated room but a humid one. **Decided 2026-12-26:** 10 s every 10 min (done). In a
   normal room (55 %) that gives 82 % on average instead of 69 %.
+- **Found in the consolidation rounds. For the user:** reported only.
+  - Fresh air can start during a mist asked for by hand.
+  - If the box restarts in the seconds while a grow is being finished with "tank empty" suspected, the next grow may start with that suspicion
+    (found by reading, not tested). "I refilled it" clears it.
+  - If the history can't be opened at start-up while a grow is being finished, misting and fans stay off. Only a wrong flash layout or a lack of memory
+    at start-up could cause it. Proposed: give up on the finishing after a while and look after the grow again.
 - **Long random runs** (8,652 simulated days, 122,828 power cuts, half of them in the middle of a write): no bug found in the firmware.
