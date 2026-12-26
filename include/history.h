@@ -47,6 +47,7 @@ class History
         }
         mBoot = last + 1;
         mOffset = 0;
+        mClearing = 0;
         return mBoot;
     }
 
@@ -123,6 +124,21 @@ class History
         return true;
     }
 
+    // Forgets all readings and events: startClear(), then clearStep() until it returns true,
+    // with prepare() in between. After a power cut each log is as before or cleared; start again.
+    void startClear() { mClearing = (1U << kLogs) - 1; }
+    bool clearStep()
+    {
+        for (uint32_t i = 0; i < kLogs; ++i)
+        {
+            if ((mClearing & (1U << i)) == 0 || !mLogs[i].clear()) continue;
+            mClearing &= ~(1U << i);
+            mWriters[i].open = false;  // the new sector starts with a mark
+        }
+        return mClearing == 0;
+    }
+    bool clearing() const { return mClearing != 0; }
+
     // At most one erase a call, so the caller can time it. True if it tried one. The tiers take
     // turns, so one that keeps failing does not keep the others from trying again.
     bool prepare()
@@ -183,6 +199,7 @@ class History
     Writer mWriters[kLogs];
     uint32_t mBoot = 0;
     uint32_t mOffset = 0;
+    uint32_t mClearing = 0;     // a bit per log still to clear
     uint32_t mNextPrepare = 0;  // the log prepare() looks at first
 };
 
@@ -251,7 +268,7 @@ class LogWalker
     {
         const uint32_t newest = mLog.newestSeq();
         if (newest == 0) return Step::End;
-        const uint32_t oldest = newest >= mLog.sectors() ? newest - mLog.sectors() + 1 : 1;
+        const uint32_t oldest = mLog.oldestSeq();
         if (mAt.seq < oldest) enter(oldest);
         if (mAt.seq > newest) return Step::End;
         if (!mLog.holds(mAt.seq)) return leave(newest);
