@@ -260,11 +260,15 @@ Three tiers, each fed directly from the live readings. Sizes are coarse; exact r
 - Coarse records keep the minimum and maximum so short spikes don't vanish in the average.
 - Charts pick the finest tier that covers the visible period. CSV download lets you choose the tier.
 - The oldest records in each tier are overwritten first. Total: 1.53 MB of the 1.88 MB data area.
-- Ring buffers written straight to the data partition, with no file system: a power cut loses at most the record being
-  written, and flash wear is negligible.
+- Ring buffers written straight to the data partition, with no file system: a power cut loses only
+  the period being gathered (5 s, 1 min or 10 min, by tier) and a few seconds of records waiting to be written. Flash
+  wear is negligible.
 - **No long write buffer, on purpose:** wear comes from erasing, and buffering doesn't change how often a block is erased
   (the busiest tier about once a day, roughly 270 years to 100,000 erases). It would only lose more in a power cut. At
   most 1 min may be grouped.
+- **Clearing (design, not built):** each tier opens a new sector whose header says that nothing older counts. One small
+  write per tier instead of a mass erase, and safe to repeat after a power cut.
+- **Events (design, not built):** the same ring log with 8-byte slots. 16-byte slots would hold only 59 days.
 - **Time:** records made before the clock is known are stored against a boot number and uptime, then dated once the
   time arrives. If the power goes again first, they stay undated.
 
@@ -382,4 +386,8 @@ The status light's look is agreed (see section 2). Colours and brightness on the
 
 Choices the coordinator made without the user, to be confirmed or changed. Each says what the alternative was.
 
-- None yet.
+- **The control loop pauses for up to 0.4 s while a flash sector is erased.** The chip can't run code from flash meanwhile.
+  It happens a few times a day at most, right after a sensor read, and can make a mister run at most 0.4 s longer. The
+  alternative is moving much of the firmware into RAM.
+- **A flash sector that won't erase stops only its own tier**, which keeps its older records. The alternative, skipping the sector,
+  turned out to risk losing history after a brief failure.
