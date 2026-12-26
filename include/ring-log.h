@@ -4,6 +4,9 @@
 // number, so the order survives wrap-around and restarts. What is in a slot, and whether it is
 // intact, is the caller's business. One sector ahead of the newest is kept erased. A sector that
 // will not erase holds the log up, with nothing older lost, until it does.
+//
+// Clearing opens a sector whose header says that nothing before it counts, and every later header
+// repeats it: one small write, no mass erase, and it survives the ring going round.
 
 #include <cstdint>
 #include <cstring>
@@ -39,7 +42,7 @@ class RingLog
 {
    public:
     static constexpr uint8_t kVersion = 1;
-    // magic, version, tier, seq, 6 bytes of ones (room for clearing, later), crc.
+    // magic, version, tier, seq, the oldest seq that counts (all ones: any), 2 bytes of ones, crc.
     static constexpr uint32_t kHeaderSize = 16;
     static constexpr uint32_t kMaxSlotSize = 16;
 
@@ -61,14 +64,17 @@ class RingLog
     void mount()
     {
         mSeq = 0;
+        mFloor = 0;
         mHead = 0;
         mSpareReady = false;
         mEraseFailed = false;
         for (uint32_t i = 0; i < mSectors; ++i)
         {
-            const uint32_t seq = sectorSeq(i);
+            uint32_t floor = 0;
+            const uint32_t seq = sectorSeq(i, &floor);
             if (seq <= mSeq) continue;
             mSeq = seq;
+            mFloor = floor;
             mSector = i;
         }
         if (mSeq == 0) return;
@@ -95,6 +101,14 @@ class RingLog
         return mFlash.program(address, data, count * mSlotSize);
     }
 
+    // Forgets everything in the log. False if it could not yet, for want of a blank sector (see
+    // prepare()) or because the write failed: call again.
+    bool clear()
+    {
+        if (mSeq == 0 || (mFloor == mSeq && mHead == 0)) return true;
+        return mSpareReady && openSector(mSeq + 1);
+    }
+
     // Erases the sector the log will move into, if it is not blank yet. True if it tried to.
     bool prepare()
     {
@@ -114,6 +128,12 @@ class RingLog
     uint32_t newestSeq() const { return mSeq; }
     uint32_t head() const { return mHead; }
     uint32_t sectors() const { return mSectors; }
+    // The oldest seq that may still be there.
+    uint32_t oldestSeq() const
+    {
+        const uint32_t oldest = mSeq >= mSectors ? mSeq - mSectors + 1 : 1;
+        return oldest > mFloor ? oldest : mFloor;
+    }
     uint32_t slots() const { return slotsPerSector(mSlotSize); }
     // Where `seq` is, if it has not been overwritten. seq is at most newestSeq().
     uint32_t sectorOf(uint32_t seq) const
@@ -122,7 +142,8 @@ class RingLog
     }
     bool holds(uint32_t seq) const
     {
-        return seq != 0 && seq <= mSeq && mSeq - seq < mSectors && sectorSeq(sectorOf(seq)) == seq;
+        return seq != 0 && seq >= mFloor && seq <= mSeq && mSeq - seq < mSectors &&
+               sectorSeq(sectorOf(seq)) == seq;
     }
 
     bool readSlots(uint32_t sector, uint32_t slot, uint8_t* to, uint32_t count) const
@@ -158,7 +179,7 @@ class RingLog
         return true;
     }
 
-    void encodeHeader(uint8_t* header, uint32_t seq) const
+    void encodeHeader(uint8_t* header, uint32_t seq, uint32_t floor) const
     {
         std::memset(header, 0xFF, kHeaderSize);
         header[0] = static_cast<uint8_t>(kMagic);
@@ -166,34 +187,42 @@ class RingLog
         header[2] = kVersion;
         header[3] = mTier;
         put32(header + 4, seq);
+        if (floor != 0) put32(header + 8, floor);
         const uint16_t crc = crc16(header, kHeaderSize - 2);
         header[14] = static_cast<uint8_t>(crc);
         header[15] = static_cast<uint8_t>(crc >> 8);
     }
 
     // 0 for anything that is not a sound header of this log and version.
-    uint32_t sectorSeq(uint32_t sector) const
+    uint32_t sectorSeq(uint32_t sector, uint32_t* floorOut = nullptr) const
     {
         uint8_t header[kHeaderSize];
         if (!mFlash.read(sectorAddress(sector), header, sizeof(header))) return 0;
         uint8_t expected[kHeaderSize];
         const uint32_t seq = get32(header + 4);
-        encodeHeader(expected, seq);
-        return std::memcmp(header, expected, sizeof(header)) == 0 ? seq : 0;
+        const uint32_t stored = get32(header + 8);
+        const uint32_t floor = stored == UINT32_MAX ? 0 : stored;
+        encodeHeader(expected, seq, floor);
+        if (std::memcmp(header, expected, sizeof(header)) != 0) return 0;
+        if (floorOut != nullptr) *floorOut = floor;
+        return seq;
     }
 
-    bool openSector()
+    // `floor` 0 keeps the one in force.
+    bool openSector(uint32_t floor = 0)
     {
+        if (floor == 0) floor = mFloor;
         // After a failed erase only prepare() tries again: the caller times that one.
         if (!mSpareReady && !mEraseFailed) prepare();
         if (!mSpareReady) return false;
         const uint32_t next = nextSector();
         uint8_t header[kHeaderSize];
-        encodeHeader(header, mSeq + 1);
+        encodeHeader(header, mSeq + 1, floor);
         mSpareReady = false;
         if (!mFlash.program(sectorAddress(next), header, sizeof(header))) return false;
         mSector = next;
         mSeq += 1;
+        mFloor = floor;
         mHead = 0;
         return true;
     }
@@ -205,7 +234,8 @@ class RingLog
     const uint8_t mSlotSize;
     uint32_t mSector = 0;  // the newest
     uint32_t mSeq = 0;
-    uint32_t mHead = 0;  // next free slot
+    uint32_t mFloor = 0;  // nothing older counts; 0: everything does
+    uint32_t mHead = 0;   // next free slot
     bool mSpareReady = false;
     bool mEraseFailed = false;
 };

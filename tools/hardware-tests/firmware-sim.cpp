@@ -10,11 +10,41 @@
 
 #include "console.h"
 #include "dht11-decoder.h"
+#include "fake-flash.h"
 #include "line-reader.h"
 
 namespace
 {
 constexpr TrustedRange kRange = Dht11Decoder::kTrustedRange;
+
+class SimHistory : public HistoryPort
+{
+   public:
+    void boot()
+    {
+        history.mount(history.boot());
+        worker.fill(0, 0, 0);  // nothing under way
+    }
+    History* acquire() override { return &history; }
+    void release() override {}
+    bool clear() override
+    {
+        worker.startClear();
+        return true;
+    }
+    bool fill(uint32_t log, uint32_t count, uint32_t uptimeS) override
+    {
+        worker.fill(log, count, uptimeS);
+        return true;
+    }
+    bool working() override { return worker.working(); }
+    uint32_t dropped() override { return 0; }
+    uint32_t errors() override { return 0; }
+
+    FakeFlash flash{FlashLayout::kEvents.end()};
+    History history{flash};
+    HistoryWorker worker{history};
+};
 
 struct Firmware
 {
@@ -33,6 +63,8 @@ struct Firmware
 
 int main()
 {
+    SimHistory history;
+    history.boot();
     std::unique_ptr<Firmware> board = std::make_unique<Firmware>(0, "power-on");
     std::string step;
     while (std::getline(std::cin, step))
@@ -50,7 +82,7 @@ int main()
             Console::Action action = Console::Action::None;
             if (result == LineReader::Result::Line)
             {
-                const Console::DeviceInfo info{"sim", board->resetReason, 1000, "none"};
+                const Console::DeviceInfo info{"sim", board->resetReason, 1000, "none", &history};
                 action = Console::handle(board->reader.line(), upMs, board->control, info, reply,
                                          sizeof(reply));
             }
@@ -60,6 +92,8 @@ int main()
             board->control.update(upMs);
             reboot = action == Console::Action::Reboot;
         }
+        history.worker.window();
+        if (reboot) history.boot();
         if (reboot)
             board = std::make_unique<Firmware>(nowMs, "software");
         else

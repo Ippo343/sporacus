@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cinttypes>
 
+#include "event-recorder.h"
 #include "flash-layout.h"
 #include "history-recorder.h"
 #include "history.h"
@@ -15,7 +16,7 @@
 
 namespace
 {
-constexpr uint32_t kQueueLength = 32;  // over 2 minutes of records
+constexpr uint32_t kQueueLength = 64;  // a reset of all settings, and minutes of records
 constexpr uint32_t kStackBytes = 4096;
 constexpr uint32_t kNoWindowMs = 5000;  // go on without one, should the sensor stop announcing
 constexpr char kNamespace[] = "history";
@@ -51,17 +52,34 @@ class PartitionFlash : public Flash
 
 struct Message
 {
-    bool clock;
+    enum class Kind : uint8_t
+    {
+        Sample,
+        Clock,
+        Event,
+        Clear,
+        Fill,
+    };
+    Kind kind;
     Tier tier;
     uint32_t uptimeS;
     uint32_t unixS;
     Sample sample;
+    Event event;
+    uint32_t log = 0;
+    uint32_t count = 0;
 };
 
 PartitionFlash flash;
 History history(flash);
 HistoryRecorder recorder;
+EventRecorder events;
+HistoryWorker worker(history);
 QueueHandle_t queue = nullptr;
+SemaphoreHandle_t lock = nullptr;  // around `history` and `worker`; the loop never waits for it
+std::atomic<bool> mounted{false};
+std::atomic<uint32_t> requests{0};  // clears and fills still queued
+std::atomic<bool> working{false};   // worker.working(), for the loop to read without the lock
 TaskHandle_t task = nullptr;
 std::atomic<uint32_t> boot{0};
 std::atomic<uint32_t> dropped{0};
@@ -86,28 +104,96 @@ void mount()
 
 void wait() { ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(kNoWindowMs)); }
 
+class Locked
+{
+   public:
+    Locked() { xSemaphoreTake(lock, portMAX_DELAY); }
+    ~Locked() { xSemaphoreGive(lock); }
+};
+
+void handle(const Message& message)
+{
+    switch (message.kind)
+    {
+        case Message::Kind::Sample:
+            history.append(message.tier, message.uptimeS, message.sample);
+            return;
+        case Message::Kind::Clock:
+            history.clockKnown(message.unixS, message.uptimeS);
+            return;
+        case Message::Kind::Event:
+            history.append(message.event);
+            return;
+        case Message::Kind::Clear:
+            worker.startClear();
+            break;
+        case Message::Kind::Fill:
+            worker.fill(message.log, message.count, message.uptimeS);
+            break;
+    }
+    working = worker.working();  // before the request stops counting
+    --requests;
+}
+
 void run(void*)
 {
     wait();
-    mount();
+    {
+        const Locked locked;
+        mount();
+    }
+    mounted = true;
     for (;;)
     {
         wait();
         // One erase and the records fit in a window. Records never wait on a failing erase.
-        history.prepare();
+        {
+            const Locked locked;
+            worker.window();
+            working = worker.working();
+        }
         Message message;
         while (xQueueReceive(queue, &message, 0) == pdTRUE)
         {
-            if (message.clock)
-                history.clockKnown(message.unixS, message.uptimeS);
-            else
-                history.append(message.tier, message.uptimeS, message.sample);
+            const Locked locked;
+            handle(message);
         }
     }
 }
+
+bool request(const Message& message)
+{
+    if (task == nullptr) return false;
+    ++requests;
+    if (send(message)) return true;
+    --requests;
+    return false;
+}
+
+class Port : public HistoryPort
+{
+   public:
+    History* acquire() override
+    {
+        return mounted && xSemaphoreTake(lock, 0) == pdTRUE ? &history : nullptr;
+    }
+    void release() override { xSemaphoreGive(lock); }
+    bool clear() override
+    {
+        return request({Message::Kind::Clear, Tier::Fine, 0, 0, Sample(), Event()});
+    }
+    bool fill(uint32_t log, uint32_t count, uint32_t uptimeS) override
+    {
+        return request(
+            {Message::Kind::Fill, Tier::Fine, uptimeS, 0, Sample(), Event(), log, count});
+    }
+    bool working() override { return requests != 0 || ::working; }
+    uint32_t dropped() override { return ::dropped; }
+    uint32_t errors() override { return flash.errors; }
+} devicePort;
 }  // namespace
 
-void HistoryTask::begin()
+void HistoryTask::begin(uint8_t resetReason)
 {
     const esp_partition_t* partition = esp_partition_find_first(
         ESP_PARTITION_TYPE_DATA, static_cast<esp_partition_subtype_t>(FlashLayout::kHistorySubtype),
@@ -115,18 +201,23 @@ void HistoryTask::begin()
     if (partition == nullptr || partition->size != FlashLayout::kHistorySize) return;
     flash.partition = partition;
     queue = xQueueCreate(kQueueLength, sizeof(Message));
-    if (queue != nullptr)
-        xTaskCreatePinnedToCore(run, "history", kStackBytes, nullptr, tskIDLE_PRIORITY + 1, &task,
-                                0);
+    lock = xSemaphoreCreateMutex();
+    if (queue == nullptr || lock == nullptr) return;
+    Event boot;
+    boot.code = resetReason;
+    send({Message::Kind::Event, Tier::Fine, 0, 0, Sample(), boot});
+    xTaskCreatePinnedToCore(run, "history", kStackBytes, nullptr, tskIDLE_PRIORITY + 1, &task, 0);
 }
 
-void HistoryTask::update(uint64_t uptimeMs, const SensorReading& reading, bool injected, bool fans,
-                         bool mister)
+void HistoryTask::update(uint64_t uptimeMs, const Control& control)
 {
     if (task == nullptr) return;
-    recorder.update(uptimeMs, reading, injected, fans, mister,
+    recorder.update(uptimeMs, control.sensor.reading(), control.sensor.injected(),
+                    control.outputs().fans, control.outputs().mister,
                     [](Tier tier, uint32_t startS, const Sample& sample)
-                    { send({false, tier, startS, 0, sample}); });
+                    { send({Message::Kind::Sample, tier, startS, 0, sample, Event()}); });
+    events.update(uptimeMs, control, [](const Event& event)
+                  { send({Message::Kind::Event, Tier::Fine, 0, 0, Sample(), event}); });
 }
 
 void HistoryTask::window(bool quiet)
@@ -136,11 +227,13 @@ void HistoryTask::window(bool quiet)
     was = quiet;
 }
 
+HistoryPort& HistoryTask::port() { return devicePort; }
+
 bool HistoryTask::clockKnown(uint32_t unixS)
 {
     if (task == nullptr) return false;
     const uint32_t uptimeS = static_cast<uint32_t>(esp_timer_get_time() / 1000000);
-    return send({true, Tier::Fine, uptimeS, unixS, Sample()});
+    return send({Message::Kind::Clock, Tier::Fine, uptimeS, unixS, Sample(), Event()});
 }
 
 void HistoryTask::printStatus()

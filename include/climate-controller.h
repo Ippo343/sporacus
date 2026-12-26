@@ -52,6 +52,7 @@ enum class Band : uint8_t
     Emergency,
 };
 
+// On flash (events): only add at the end.
 enum class FanReason : uint8_t
 {
     Idle,
@@ -63,6 +64,7 @@ enum class FanReason : uint8_t
     FreshAir,
 };
 
+// On flash (events): only add at the end.
 enum class MisterReason : uint8_t
 {
     NoGrow,

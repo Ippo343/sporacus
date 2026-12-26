@@ -147,7 +147,12 @@ class Control
     const OutputRequest& requested() const { return mRequested; }
     const GuardResult& outputs() const { return mOutputs; }
 
-    void refilled() { mRefilled = true; }
+    void refilled()
+    {
+        mRefilled = true;
+        ++mRefills;
+    }
+    uint32_t refills() const { return mRefills; }
     const ClimateDecision& decision() const { return mDecision; }
 
     InjectedSensor sensor;
@@ -165,6 +170,7 @@ class Control
     ClimateController mClimate;
     ClimateDecision mDecision;
     bool mRefilled = false;
+    uint32_t mRefills = 0;
     OutputGuard mGuard;  // private: nothing can change its limits or its clock
     OutputRequest mRequested = {false, false};
     GuardResult mOutputs = {false, false, GuardReason::None, GuardReason::None};

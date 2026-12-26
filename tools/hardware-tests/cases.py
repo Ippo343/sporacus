@@ -3,6 +3,7 @@
 from board import check
 
 CASES = []  # (name, function, needs the mister)
+ERASES = set()  # names of the cases that wipe the recorded history
 
 
 def case(function, needs_mister=False):
@@ -12,6 +13,66 @@ def case(function, needs_mister=False):
 
 def mister_case(function):
     return case(function, needs_mister=True)
+
+
+def erasing_case(function):
+    ERASES.add(function.__name__.replace("_", "-"))
+    return case(function)
+
+
+def history_ok(board, text):
+    """Retries: the history is busy while flash is being written."""
+    for attempt in range(20):
+        reply = board.command(text)
+        if reply["ok"] or "busy" not in reply["error"]:
+            break
+        board.sleep(0.5)
+    check(reply["ok"], "'%s' was rejected: %s" % (text, reply.get("error")))
+    return reply
+
+
+def history_idle(board):
+    for _ in range(60):
+        if not history_ok(board, "history")["working"]:
+            return
+        board.sleep(0.5)
+    check(False, "the history task never finished")
+
+
+def history_read(board, log):
+    """Every entry of a log, page by page."""
+    entries, start = [], ""
+    for _ in range(2000):
+        page = history_ok(board, "history read %s%s" % (log, start))
+        entries += page["entries"]
+        if page["end"]:
+            return entries
+        start = " " + page["next"]
+    check(False, "%s never ended" % log)
+
+
+def made_up(events):
+    return [e[6] for e in events if e[3] == 1 and e[4] == "pulse" and e[5] == 0]
+
+
+@erasing_case
+def history_console(board):
+    history_idle(board)
+    check(not board.command("history clear")["ok"], "cleared without the word")
+    board.ok("history clear yes")
+    history_idle(board)
+    check(made_up(history_read(board, "events")) == [], "events left after clearing")
+    board.ok("history fill events 100")
+    history_idle(board)
+    board.ok("history fill fine 40")
+    history_idle(board)
+    check(made_up(history_read(board, "events")) == list(range(100)), "not the events filled in")
+    fine = history_read(board, "fine")
+    check(len(fine) >= 40, "%d fine records after filling 40" % len(fine))
+    board.ok("history clear yes")
+    history_idle(board)
+    check(made_up(history_read(board, "events")) == [], "events left after clearing")
+    check(len(history_read(board, "fine")) < 40, "fine records left after clearing")
 
 
 def outputs_off(board):

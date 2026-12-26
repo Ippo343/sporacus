@@ -84,6 +84,7 @@ def build(include):
     unittest.addModuleCleanup(folder.cleanup)
     program = os.path.join(folder.name, "firmware-sim.exe")
     subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-static", "-I", include,
+                    "-I", os.path.join(HERE, "..", "..", "test", "support"),
                     os.path.join(HERE, "firmware-sim.cpp"), "-o", program], check=True)
     return program
 
@@ -143,7 +144,7 @@ class Cases(unittest.TestCase):
         return [name for name in ("fans", "mister") if outputs[name]["requested"]]
 
     def results(self, fake):
-        return run.run_cases(fake.board(), run.CASES, True, lambda line: None)
+        return run.run_cases(fake.board(), run.CASES, True, lambda line: None, True)
 
     def test_every_case_passes_on_the_firmware(self):
         fake = self.firmware()
@@ -590,6 +591,13 @@ class Running(unittest.TestCase):
         self.assertEqual(results[0][1], "PASS")
         needing = {name for name, _, needs in run.CASES if needs}
         self.assertEqual(needing, {"mister-limits", "climate-mists-when-dry"})
+
+    def test_erasing_needs_its_flag(self):
+        cases = [c for c in run.CASES if c[0] == "history-console"]
+        fake = Fake()
+        results = run.run_cases(fake.board(), cases, True, lambda line: None)
+        self.assertEqual(results[0][1], "SKIP")
+        self.assertEqual(fake.sent, [])
 
 
 class Main(unittest.TestCase):

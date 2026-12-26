@@ -22,7 +22,7 @@ blank line gets no reply. Lines over 95 characters and non-ASCII bytes are rejec
 
 The climate controller's commands (`climate`, `explain`, `rules`, `grow`, `override`, `refilled`, `settings`,
 `set`) are in
-[`console-climate.md`](console-climate.md).
+[`console-climate.md`](console-climate.md), and `history` in [`console-history.md`](console-history.md).
 
 Requests go through `OutputGuard` and expire on their own. `off` withdraws the console's request; it does not forbid
 the output to anyone else.
@@ -40,6 +40,7 @@ $py = "$env:USERPROFILE\.platformio\penv\Scripts\python.exe"   # it has pyserial
 & $py tools/hardware-tests/run.py                   # all cases but the mister's
 & $py tools/hardware-tests/run.py fans banner       # by name (--list)
 & $py tools/hardware-tests/run.py --allow-mister    # also runs the mister: water in the tank, about 5 min
+& $py tools/hardware-tests/run.py --allow-erase     # also the cases that wipe the recorded history
 & $py tools/hardware-tests/run.py --upload          # flash first; never without this flag
 & $py tools/hardware-tests/run.py --force           # end an active grow and run anyway
 ```

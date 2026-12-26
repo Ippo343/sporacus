@@ -13,7 +13,8 @@
 
 #include <cstdint>
 
-#include "sensor.h"
+#include "control.h"
+#include "history-port.h"
 
 namespace HistoryTask
 {
@@ -21,13 +22,15 @@ namespace HistoryTask
 constexpr uint32_t kWindowMs = 1000;
 
 // In setup(). Without a sound partition there is no history, and everything else goes on.
-void begin();
+void begin(uint8_t resetReason);
 // Every loop, after the outputs are written.
-void update(uint64_t uptimeMs, const SensorReading& reading, bool injected, bool fans, bool mister);
+void update(uint64_t uptimeMs, const Control& control);
 // Every loop: whether the sensor will not be read for kWindowMs.
 void window(bool quiet);
 // For the clock source to come. False if it could not be queued.
 bool clockKnown(uint32_t unixS);
+// For the console, and for finishing a grow: clear(), then wait until not working().
+HistoryPort& port();
 // One log line.
 void printStatus();
 }  // namespace HistoryTask
