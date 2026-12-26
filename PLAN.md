@@ -1,6 +1,7 @@
 # Sporacus: plan
 
-Status: agreed baseline, 2026-12-25; details are settled as each step starts. Items marked **(proposed)** have not been agreed yet; everything else has.
+Status 2026-12-26: all the software is written and merged, and nothing has run on real hardware yet. Left: the bench test and the dry run
+(section 8, steps 4 and 5) and the questions to the user in section 9. Items marked **(proposed)** have not been agreed yet; everything else has.
 
 ## 1. Scope
 
@@ -205,7 +206,7 @@ off; faults light up even then.
 
 ### History
 
-- Charts: day / week / month, with fan and mist activity marked.
+- Charts: hour / day / week / whole grow, as in the approved mockups, with fan and mist activity marked.
 - Event list, CSV download.
 
 ### The current grow
@@ -429,7 +430,11 @@ for bugs, streamlines the code, improves performance and removes duplication, an
 worth changing. This replaces the single bug hunt.
 
 The rounds: (1) control logic, sensor, alerts, explanations and console, **done 2026-12-26**; (2) everything saved: settings, history, grows, reports, **done 2026-12-26**; (3) WiFi, web
-server, web app and Telegram, **done 2026-12-26**; (4) the whole program, for duplication, speed and size, **done 2026-12-26**; (5) the whole program again, bugs only, with fresh eyes.
+server, web app and Telegram, **done 2026-12-26**; (4) the whole program, for duplication, speed and size, **done 2026-12-26**; (5) the whole program again, bugs only, with fresh eyes. **Done 2026-12-26.**
+
+What they found (PRs 39 to 43): one serious bug, a bad flash sector could leave a finishing grow stuck with misting and fans off; eight or so small ones in saved
+values, reports, dates and time zones. Actions that the app, the console and Telegram share now have one implementation, and the simulations run the
+board's own restart code. By the end they found little: the next bugs will show on the real board.
 
 Agreed for those rounds (the user, 2026-12-26):
 
@@ -470,7 +475,7 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
 - **A Telegram command never runs twice.** If the power fails at the wrong moment it is lost instead, without an answer.
 - **Telegram commands keep a secure connection open** (about 50 KB of memory, estimated). `telegram commands off` on the console frees it; alerts still work.
 - **A new flush is suggested** when the last picking was more than 5 days ago; it can always be changed.
-- **Diary limits per grow:** 100 notes of up to 240 characters, 128 pickings.
+- **Diary limits per grow:** 100 notes of up to 240 characters and 8 KB of text in all, 128 pickings.
 - **The oldest harvest report goes only once the new one is safely written.** This uses 16 KB of spare flash.
 - **If a harvest report can't be written, the grow goes on** and misting resumes, with an error shown.
 - **Learned misting leaves out hours with fans or mister switched by hand**, since both change how much mist the box needs.
