@@ -141,7 +141,7 @@ TEST(test_climate_the_defaults)
     TEST_ASSERT_EQUAL_INT32(10, s.tankRise);
     TEST_ASSERT_EQUAL_INT32(3600, s.testInterval);
     TEST_ASSERT_EQUAL_INT32(10, s.fallbackPulse);
-    TEST_ASSERT_EQUAL_INT32(1200, s.fallbackInterval);
+    TEST_ASSERT_EQUAL_INT32(600, s.fallbackInterval);
     TEST_ASSERT_EQUAL_INT32(14400, s.overrideMax);
     TEST_ASSERT_EQUAL_INT32(60, s.misterMaxRun);
     TEST_ASSERT_EQUAL_INT32(30, s.misterRest);
@@ -1547,7 +1547,7 @@ TEST(test_climate_a_learned_interval_is_bounded_as_an_average_whatever_the_pulse
         uint32_t learnedMs;
         uint32_t everyMs;
         FallbackSource source;
-    } cases[] = {{0, 1200000, FallbackSource::Timer},
+    } cases[] = {{0, 600000, FallbackSource::Timer},
                  {1000, 600000, FallbackSource::Most},
                  {975000, 975000, FallbackSource::Learned},
                  {UINT32_MAX, 7200000, FallbackSource::Least}};
@@ -1572,6 +1572,7 @@ TEST(test_climate_after_a_restart_the_first_blind_pulse_waits_half_an_interval)
         controller.resume(false);
         ClimateInput in;
         in.growActive = true;
+        in.settings.fallbackInterval = 1200;
         in.fallbackIntervalMs = learnedMs;
         in.reading.state = SensorState::Failed;
         uint32_t second = 0;

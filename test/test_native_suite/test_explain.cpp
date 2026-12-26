@@ -510,7 +510,7 @@ TEST(test_explain_the_rules_at_the_defaults)
           "For 5 sec, starting 5 sec after each mist",
           "Above 35 \xC2\xB0"
           "C",
-          "would be 10 sec every 20 min", "more than 60 sec in one go", "at least 30 sec", "1/30",
+          "would be 10 sec every 10 min", "more than 60 sec in one go", "at least 30 sec", "1/30",
           "for up to 4 hours", "Fans and mister stay off"})
         assertHas(text, part);
 }
@@ -591,13 +591,13 @@ TEST(test_explain_a_failed_sensor_says_how_much_it_mists_and_why)
         assertHas(said.why,
                   learned
                       ? "10 sec every 16 min, as much as it misted in its last day with a sensor."
-                      : "10 sec every 20 min, on a fixed timer.");
+                      : "10 sec every 10 min, on a fixed timer.");
         check(rig.facts());
         std::string rules;
         Explain::rules(rig.facts(), 3, [&](const Explain::Rule& r) { rules += r.text; });
         assertHas(rules, learned ? "would be 10 sec every 16 min, as much as it misted in its last "
                                    "day with a sensor."
-                                 : "would be 10 sec every 20 min, on a fixed timer.");
+                                 : "would be 10 sec every 10 min, on a fixed timer.");
     }
     Rig rig(950);
     TEST_ASSERT_TRUE(rig.control.learner.restore(0, 8 * 3600));

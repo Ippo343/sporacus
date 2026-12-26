@@ -89,7 +89,7 @@ inline constexpr SettingDef kSettings[] = {
     {"test_interval", SettingUnit::Seconds, &ClimateSettings::testInterval, 3600, 600, 14400, 60},
     {"fallback_pulse", SettingUnit::Seconds, &ClimateSettings::fallbackPulse, 10, 1, 120, 1},
     // PLAN.md: never more than a pulse every 5 min, never less than one an hour.
-    {"fallback_interval", SettingUnit::Seconds, &ClimateSettings::fallbackInterval, 1200, 300, 3600,
+    {"fallback_interval", SettingUnit::Seconds, &ClimateSettings::fallbackInterval, 600, 300, 3600,
      1},
     {"override_max", SettingUnit::Seconds, &ClimateSettings::overrideMax, 14400, 60, 14400, 1},
     // OutputGuard has its own absolute limits of 120 s and 10 s.
