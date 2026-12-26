@@ -520,7 +520,6 @@ From simulated weeks with guessed box and sensor constants. Nothing was changed.
   normal room (55 %) that gives 82 % on average instead of 69 %.
 - **Found in the consolidation rounds. For the user:**
   - Fresh air can start during a mist asked for by hand. Reported only.
-  - If the box restarts in the seconds while a grow is being finished with "tank empty" suspected, the next grow may start with that suspicion
-    (found by reading, not tested). "I refilled it" clears it.
+  - **Decided and done 2026-12-26:** a restart while finishing with "tank empty" suspected no longer passes the suspicion on to the next grow.
   - **Decided and done 2026-12-26:** after 5 min without a history, finishing is given up and the grow goes on (or ends, if its report is saved as written).
 - **Long random runs** (8,652 simulated days, 122,828 power cuts, half of them in the middle of a write): no bug found in the firmware.

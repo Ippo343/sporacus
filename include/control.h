@@ -330,6 +330,8 @@ class Control
     {
         if (grow) mClimate.resume(tankSuspected);
     }
+    // For a new grow: what resume() said was about the last one.
+    void forgetTank() { mClimate.forgetTank(); }
     bool tankSuspected() const { return grow && mClimate.tankSuspected(); }
     bool tankFake() const { return mTankFake; }
 

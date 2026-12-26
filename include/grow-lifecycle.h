@@ -47,6 +47,7 @@ class GrowLifecycle
         std::memcpy(mControl.growInfo.name, name, length);
         mPersistence.reserved.finishStage = 0;
         mControl.grow = true;
+        mControl.forgetTank();
         mPersistence.reserved.staleDiary = 1;
         mError = nullptr;
         return nullptr;

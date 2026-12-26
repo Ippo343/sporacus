@@ -52,6 +52,13 @@ Board& restartAt(Rig& rig, uint8_t stage)
     return *rig.board;
 }
 
+// A grow whose mister runs without the humidity rising.
+void suspectTheTank(Board& b)
+{
+    TEST_ASSERT_NULL(b.lifecycle.start("dry"));
+    for (uint32_t i = 0; i < 7200 && !b.control.tankSuspected(); ++i) b.step();
+    TEST_ASSERT_TRUE(b.control.tankSuspected());
+}
 }  // namespace
 
 TEST(test_grow_finishing_is_given_up_without_a_history)
@@ -139,6 +146,41 @@ TEST(test_grow_ended_without_a_history_still_drops_the_eleventh_report)
     TEST_ASSERT_EQUAL_UINT32(kMaxReports, reports.count());
     TEST_ASSERT_EQUAL_UINT32(kUnknown, reports.find(1));
     TEST_ASSERT_TRUE(reports.find(2) != kUnknown);
+}
+
+TEST(test_grow_started_after_a_restart_in_finishing_suspects_no_tank)
+{
+    Rig rig;
+    suspectTheTank(*rig.board);
+    TEST_ASSERT_NULL(rig.board->lifecycle.finish("", false, rig.board->now()));
+    Board& b = restartAt(rig, 1);
+    TEST_ASSERT_TRUE(b.run());
+    TEST_ASSERT_FALSE(b.control.grow);
+    b.idle();
+    TEST_ASSERT_NULL(b.lifecycle.start("new"));
+    b.idle();
+    TEST_ASSERT_FALSE(b.control.tankSuspected());
+    // Nor is it taken for resumed, with fresh air due at once.
+    TEST_ASSERT_TRUE(b.control.decision().freshDueInMs > 0);
+}
+
+TEST(test_grow_going_on_after_a_given_up_finishing_tests_the_tank_at_once)
+{
+    Rig rig;
+    suspectTheTank(*rig.board);
+    TEST_ASSERT_NULL(rig.board->lifecycle.finish("", false, rig.board->now()));
+    Board& b = restartAt(rig, 1);
+    b.noHistory = true;
+    b.idle(302);
+    TEST_ASSERT_FALSE(b.control.finishing);
+    TEST_ASSERT_TRUE(b.control.tankSuspected());
+    bool tested = false;
+    for (uint32_t i = 0; i < 120; ++i)
+    {
+        b.step();
+        tested = tested || b.control.decision().misterReason == MisterReason::TestPulse;
+    }
+    TEST_ASSERT_TRUE(tested);
 }
 
 TEST(test_grow_finishing_writes_the_report_then_clears)
