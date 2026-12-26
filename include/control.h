@@ -4,6 +4,8 @@
 // OutputGuard every request goes through.
 
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 
 #include "alerts.h"
 #include "climate-controller.h"
@@ -74,6 +76,18 @@ struct Author
     uint8_t setting = 0;
     int32_t value = 0;
     char who[kWhoSize] = {};
+
+    // One setting's change, or with `everything` all of this pass.
+    void note(SettingSource by, bool everything, uint8_t index, int32_t to, const char* name)
+    {
+        ++seq;
+        source = by;
+        all = everything;
+        setting = index;
+        value = to;
+        std::memset(who, 0, sizeof(who));
+        snprintf(who, sizeof(who), "%s", name);
+    }
 };
 
 // Runs for a set time and then stops for good: latched, so a wrapping millis() can't revive it.
@@ -284,6 +298,22 @@ class Control
         if (error != nullptr) return error;
         settings = changed;
         faults &= static_cast<uint8_t>(~Condition::kSettingsDamaged);  // somebody has said
+        return nullptr;
+    }
+
+    // All of them to their defaults.
+    void resetSettings()
+    {
+        settings = ClimateSettings();
+        faults &= static_cast<uint8_t>(~Condition::kSettingsDamaged);
+    }
+    // An output forced by hand. Returns why not, or nullptr.
+    const char* startOverride(OverrideTimer& timer, uint32_t nowMs, bool on, uint32_t seconds)
+    {
+        const int32_t max = Climate::sanitized(settings, sensorTopTenths).overrideMax;
+        if (seconds < 1 || seconds > static_cast<uint32_t>(max))
+            return "seconds must be 1 to the override_max setting";
+        timer.start(nowMs, on, seconds * 1000);
         return nullptr;
     }
 

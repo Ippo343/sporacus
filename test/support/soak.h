@@ -14,11 +14,10 @@
 
 #include "box-model.h"
 #include "console.h"
-#include "crash-log.h"
 #include "dht11-decoder.h"
 #include "event-recorder.h"
 #include "grow-rig.h"
-#include "outage.h"
+#include "keeper.h"
 #include "sim-sensor.h"
 #include "telegram-commands.h"
 #include "web-api.h"
@@ -51,14 +50,13 @@ struct Board : HistoryPort
     GrowStore grows_{flash, history, worker};
     SimDht11 sensor;
     Control control{sensor, Dht11Decoder::kTrustedRange};
-    Persistence persistence{store};
+    Keeper keeper{store};
+    Persistence& persistence = keeper.persistence;
     GrowLifecycle lifecycle{control, persistence, *this};
     HistoryRecorder recorder;
     EventRecorder events;
     NetCore net;
     Telegram telegram;
-    OutageWatch outage;
-    CrashLog crashes;
     PastTime past;
     WebApi web{{control, net, &telegram, lifecycle, *this}};
 
@@ -161,10 +159,8 @@ class Run
         // Some boots are as if they had run for 49.7 days, to meet millis() wrapping.
         mBaseMs = !warm && chance(4) ? (1ULL << 32) - below(2 * kHour) : 0;
 
-        b.persistence.restore(b.control);
+        b.keeper.begin(b.control, mCrashNote, warm, crash || (warm && chance(2)), !warm);
         b.telegram.load(b.store);
-        b.crashes.boot(mCrashNote, warm, crash || (warm && chance(2)));
-        b.outage.begin(!warm, b.control);
         if (b.net.zone()[0] == '\0') b.net.setZone("Europe/Berlin");
         mClockAt = chance(4) ? UINT64_MAX : mTimeMs + (chance(3) ? below(2 * kHour) : 5000);
 
@@ -592,16 +588,7 @@ class Run
         const GuardResult out = b.control.update(nowMs);
         check(out);
 
-        b.crashes.update(uptimeS());
-        mCrashNote = b.crashes.note();
-        if (b.crashes.looping())
-            b.control.faults |= Condition::kCrashLoop;
-        else
-            b.control.faults &= static_cast<uint8_t>(~Condition::kCrashLoop);
-        const uint32_t unixS = b.net.unixNow();
-        b.outage.update(b.control, b.mounted ? &b.past : nullptr, unixS, uptimeS());
-        b.persistence.update(b.control, {uptimeS(), unixS, boot,
-                                         b.past.unixS != 0 ? b.past.unixS + b.past.poweredS : 0});
+        b.keeper.update(b.control, uptimeS(), b.net.unixNow(), boot, b.mounted ? &b.past : nullptr);
         // As Persistence takes it, every turn: not from fake readings.
         if (!b.control.grow)
             mTankLast = false;
@@ -676,14 +663,8 @@ class Run
         }
         if (b.net.clockDirty) mClockOwed = true, b.net.clockDirty = false;
 
-        const AlertText::Facts facts{b.control.alerts, b.control.settings, b.net.localSeconds()};
         TelegramWire::Job job;
-        const auto answer = [&](Telegram::Command& c, uint32_t part, Explain::Text& out)
-        { return TelegramCommands::answer(c, b.control, b.net.localSeconds(), part, out); };
-        const auto live = [&](Explain::Text& out)
-        { TelegramCommands::live(b.control, b.net.localSeconds(), out); };
-        if (b.telegram.next(nowMs, b.net.status().connected, b.net.unixNow(), facts, job, answer,
-                            live))
+        if (TelegramCommands::next(b.telegram, b.control, b.net, nowMs, job))
         {
             TelegramWire::Result result;
             result.net = chance(10) ? TelegramWire::Result::Net::Unclear

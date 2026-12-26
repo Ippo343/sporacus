@@ -189,40 +189,9 @@ struct Verb
 
 inline bool is(const char* a, const char* b) { return std::strcmp(a, b) == 0; }
 
-// Digits only, at most 9 of them.
-inline bool parseUint(const char* text, uint32_t& value)
-{
-    value = 0;
-    uint32_t digits = 0;
-    for (; *text >= '0' && *text <= '9' && digits < 9; ++text, ++digits)
-        value = value * 10 + static_cast<uint32_t>(*text - '0');
-    return digits > 0 && *text == '\0';
-}
-
-// "-12", "22.5": tenths, at most one decimal.
-inline bool parseTenths(const char* text, int32_t& tenths)
-{
-    const bool negative = *text == '-';
-    if (negative) ++text;
-    int32_t whole = 0;
-    uint32_t digits = 0;
-    for (; *text >= '0' && *text <= '9' && digits < 4; ++text, ++digits)
-        whole = whole * 10 + (*text - '0');
-    if (digits == 0) return false;
-    int32_t fraction = 0;
-    if (*text == '.')
-    {
-        ++text;
-        if (*text < '0' || *text > '9') return false;
-        fraction = *text++ - '0';
-    }
-    tenths = (whole * 10 + fraction) * (negative ? -1 : 1);
-    return *text == '\0';
-}
-
 inline bool parseSeconds(const char* text, uint32_t max, uint32_t& seconds)
 {
-    return parseUint(text, seconds) && seconds >= 1 && seconds <= max;
+    return TextCodec::number(text, seconds) && seconds >= 1 && seconds <= max;
 }
 
 // Rounded up, so that something still running never reads 0.
@@ -498,7 +467,8 @@ inline const char* rules(Call& call)
         return nullptr;
     }
     uint32_t section = 0;
-    if (!parseUint(call.args[0], section) || section < 1 || section > Explain::kRuleSections)
+    if (!TextCodec::number(call.args[0], section) || section < 1 ||
+        section > Explain::kRuleSections)
         return "section must be 1 to 7";
     static_assert(Explain::kRuleSections == 7, "update the usage and error texts");
     call.reply.add(",\"section\":\"%s\"", Explain::kRuleTitles[section - 1]);
@@ -623,13 +593,9 @@ inline const char* overrideOutput(Call& call)
     }
     const bool on = is(call.args[1], "on");
     if (call.argCount != 3 || (!on && !is(call.args[1], "off"))) return usage;
-    uint32_t seconds = 0;
-    const int32_t max =
-        Climate::sanitized(call.control.settings, call.control.sensorTopTenths).overrideMax;
-    if (!parseSeconds(call.args[2], static_cast<uint32_t>(max), seconds))
-        return "seconds must be 1 to the override_max setting";
-    timer.start(call.nowMs, on, seconds * 1000);
-    return nullptr;
+    uint32_t seconds = 0;  // stays so, and is refused, if the word is no number
+    TextCodec::number(call.args[2], seconds);
+    return call.control.startOverride(timer, call.nowMs, on, seconds);
 }
 
 inline const char* refilled(Call& call)
@@ -691,12 +657,10 @@ inline const char* settings(Call& call)
 // Takes a value as it is or not at all.
 inline const char* set(Call& call)
 {
-    const uint8_t cleared = static_cast<uint8_t>(~Condition::kSettingsDamaged);
     if (call.argCount == 2 && is(call.args[0], "defaults"))
     {
         if (!is(call.args[1], "yes")) return "expected: defaults yes";
-        call.control.settings = ClimateSettings();
-        call.control.faults &= cleared;
+        call.control.resetSettings();
         return nullptr;
     }
     if (call.argCount != 2) return "expected: <name> <value> | defaults yes";
@@ -705,12 +669,12 @@ inline const char* set(Call& call)
     int32_t value = 0;
     if (inTenths(def->unit))
     {
-        if (!parseTenths(call.args[1], value)) return "not a number";
+        if (!TextCodec::tenths(call.args[1], value)) return "not a number";
     }
     else
     {
         uint32_t whole = 0;
-        if (!parseUint(call.args[1], whole)) return "not a number";
+        if (!TextCodec::number(call.args[1], whole) || whole > INT32_MAX) return "not a number";
         value = static_cast<int32_t>(whole);
     }
     return call.control.change(*def, value);
@@ -742,9 +706,9 @@ inline const char* inject(Call& call)
     }
     int32_t temperature = 0;
     int32_t humidity = 0;
-    if (!parseTenths(call.args[1], temperature) || temperature < -400 || temperature > 800)
+    if (!TextCodec::tenths(call.args[1], temperature) || temperature < -400 || temperature > 800)
         return "temperature must be -40 to 80";
-    if (!parseTenths(call.args[2], humidity) || humidity < 0 || humidity > 1000)
+    if (!TextCodec::tenths(call.args[2], humidity) || humidity < 0 || humidity > 1000)
         return "humidity must be 0 to 100";
     call.control.sensor.injectReading(call.nowMs, durationMs, static_cast<int16_t>(temperature),
                                       static_cast<uint16_t>(humidity));
@@ -821,7 +785,7 @@ inline const char* clock(Call& call)
     static_assert(FastClock::kMinFactor == 2 && FastClock::kMaxFactor == 600,
                   "update the usage and error texts");
     uint32_t factor = 0;
-    if (!parseUint(call.args[1], factor) || factor < FastClock::kMinFactor ||
+    if (!TextCodec::number(call.args[1], factor) || factor < FastClock::kMinFactor ||
         factor > FastClock::kMaxFactor)
         return "factor must be 2 to 600";
     if (fast.on()) return "the fast clock is already on: clock normal first";
@@ -939,7 +903,7 @@ inline Action handle(const char* line, uint32_t nowMs, Control& control, const D
     const bool hasId = words[0][0] == '#';
     if (hasId)
     {
-        if (!detail::parseUint(words[0] + 1, id))
+        if (!TextCodec::number(words[0] + 1, id))
         {
             reject("bad id", out, outSize);
             return Action::None;

@@ -97,24 +97,8 @@ inline const char* diary(const GrowStore& store, uint32_t after, uint32_t startU
     const Diary& d = store.diary();
     if (after == 0)
     {
-        uint32_t total = 0;
-        const char* separator = "";
-        // [flush, grams, days since the start or the flush before]
-        reply.add(",\"flushes\":[");
-        d.flushes(startUnix,
-                  [&](const FlushSum& f)
-                  {
-                      if (reply.left() <= 2 * kDiaryRoom) return false;
-                      total += f.grams;
-                      reply.add("%s[%u,%" PRIu32 ",", separator, f.flush, f.grams);
-                      if (f.days == FlushSum::kNoDays)
-                          reply.add("null]");
-                      else
-                          reply.add("%" PRIu32 "]", f.days);
-                      separator = ",";
-                      return true;
-                  });
-        reply.add("],\"total_g\":%" PRIu32 ",\"suggested_flush\":%u", total,
+        const uint32_t total = GrowConsole::addFlushes(reply, d, startUnix, 2 * kDiaryRoom);
+        reply.add(",\"total_g\":%" PRIu32 ",\"suggested_flush\":%u", total,
                   d.suggestFlush(unixNow));
     }
     const char* separator = "";

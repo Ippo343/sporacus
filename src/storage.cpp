@@ -4,11 +4,9 @@
 #include <Preferences.h>
 #include <esp_system.h>
 
-#include "crash-log.h"
 #include "history-task.h"
+#include "keeper.h"
 #include "net.h"
-#include "outage.h"
-#include "persistence.h"
 #include "serial-console.h"
 
 namespace
@@ -45,13 +43,9 @@ class NvsStore : public Store
 };
 
 NvsStore nvs;
-Persistence persistence(nvs);
+Keeper keeper(nvs);
 RTC_NOINIT_ATTR CrashLog::Note crashNote;  // outlives a restart that keeps power
-CrashLog crashes;
-OutageWatch outage;
-uint32_t noteS = 0;
-FastMark fast(nvs);
-constexpr uint32_t kRetryMs = 60000;  // after a failed write: not at every loop
+constexpr uint32_t kRetryMs = 60000;       // after a failed write: not at every loop
 bool failed = false;
 uint32_t failedMs = 0;
 
@@ -71,53 +65,31 @@ bool powerLost()
 
 Store& Storage::store() { return nvs; }
 
-Persistence& Storage::lasting() { return persistence; }
+Persistence& Storage::lasting() { return keeper.persistence; }
 
 bool Storage::warmReset() { return crashed() || esp_reset_reason() == ESP_RST_SW; }
 
 void Storage::begin(Control& control)
 {
-    persistence.restore(control);
-    crashes.boot(crashNote, warmReset(), crashed());
-    crashNote = crashes.note();
-    outage.begin(powerLost(), control, fast.load());
+    keeper.begin(control, crashNote, warmReset(), crashed(), powerLost());
 }
 
 void Storage::update(Control& control, uint64_t uptimeMs)
 {
-    const uint32_t uptimeS = static_cast<uint32_t>(uptimeMs / 1000);
-    if (uptimeS != noteS)
-    {
-        noteS = uptimeS;
-        crashes.update(uptimeS);
-        crashNote = crashes.note();
-    }
-    control.recentCrashes = crashes.recent();
-    if (crashes.looping())
-        control.faults |= Condition::kCrashLoop;
-    else
-        control.faults &= static_cast<uint8_t>(~Condition::kCrashLoop);
-    if (control.fast.on()) return;
-    fast.update(Net::core().unixNow(), uptimeS);
-
-    const PastTime* past = HistoryTask::past();
-    const uint32_t unixS = Net::core().unixNow();
-    outage.update(control, past, unixS, uptimeS);
-    persistence.update(control,
-                       {uptimeS, unixS, HistoryTask::boot(),
-                        past != nullptr && past->unixS != 0 ? past->unixS + past->poweredS : 0});
+    keeper.update(control, static_cast<uint32_t>(uptimeMs / 1000), Net::core().unixNow(),
+                  HistoryTask::boot(), HistoryTask::past());
 }
 
 void Storage::markFast()
 {
-    if (!fast.set()) SerialConsole::print("storage: could not save");
+    if (!keeper.markFast()) SerialConsole::print("storage: could not save");
 }
 
 void Storage::save(const Control& control, bool restarting)
 {
     static bool reported = false;
     if (!restarting && failed && millis() - failedMs < kRetryMs) return;
-    failed = !persistence.save(control);
+    failed = !keeper.persistence.save(control);
     failedMs = millis();
     if (failed && !reported)
     {

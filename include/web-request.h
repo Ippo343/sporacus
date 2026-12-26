@@ -75,38 +75,13 @@ class WebRequest
     bool number(const char* key, uint32_t& value) const
     {
         const Field* field = find(key);
-        if (field == nullptr || field->quoted) return false;
-        uint64_t sum = 0;
-        const char* c = field->value;
-        for (; *c >= '0' && *c <= '9' && sum <= UINT32_MAX; ++c)
-            sum = sum * 10 + static_cast<uint32_t>(*c - '0');
-        if (c == field->value || *c != '\0' || sum > UINT32_MAX) return false;
-        value = static_cast<uint32_t>(sum);
-        return true;
+        return field != nullptr && !field->quoted && TextCodec::number(field->value, value);
     }
     // With at most one decimal: the value in tenths.
     bool tenths(const char* key, int32_t& value) const
     {
         const Field* field = find(key);
-        if (field == nullptr || field->quoted) return false;
-        const char* c = field->value;
-        const bool negative = *c == '-';
-        if (negative) ++c;
-        int32_t whole = 0;
-        uint32_t digits = 0;
-        for (; *c >= '0' && *c <= '9' && digits < 7; ++c, ++digits) whole = whole * 10 + (*c - '0');
-        if (digits == 0) return false;
-        int32_t fraction = 0;
-        if (*c == '.')
-        {
-            ++c;
-            if (*c < '0' || *c > '9') return false;
-            fraction = *c++ - '0';
-            while (*c == '0') ++c;
-        }
-        if (*c != '\0') return false;
-        value = (whole * 10 + fraction) * (negative ? -1 : 1);
-        return true;
+        return field != nullptr && !field->quoted && TextCodec::tenths(field->value, value);
     }
 
    private:

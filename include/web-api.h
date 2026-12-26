@@ -254,9 +254,8 @@ class WebApi
         {
             const char* confirm = r.text("confirm");
             if (confirm == nullptr || !is(confirm, "RESET")) return "confirm must be \"RESET\"";
-            control.settings = ClimateSettings();
-            control.faults &= static_cast<uint8_t>(~Condition::kSettingsDamaged);
-            author(true, 0, 0);
+            control.resetSettings();
+            control.author.note(SettingSource::Web, true, 0, 0, "");
             return nullptr;
         }
         if (is(cmd, "restart"))
@@ -353,15 +352,9 @@ class WebApi
                 return nullptr;
             }
             const char* name = r.text("fault");
-            Fault fault = Fault::SensorFailed;
-            if (name == nullptr || !AlertConsole::findFault(name, fault)) return "unknown fault";
-            uint32_t seconds = 60;
-            if (r.has("seconds") &&
-                (!r.number("seconds", seconds) || seconds < 1 || seconds > AlertConsole::kMaxTestS))
-                return "seconds must be 1 to 600";
-            return control.alerts.startTest(fault, seconds * 1000)
-                       ? nullptr
-                       : "that fault, or another test, is on";
+            uint32_t seconds = r.has("seconds") ? 0 : AlertConsole::kTestS;
+            r.number("seconds", seconds);
+            return AlertConsole::startTest(control.alerts, name == nullptr ? "" : name, seconds);
         }
         return telegram(cmd, r);
     }
@@ -395,17 +388,6 @@ class WebApi
         return "unknown command";
     }
 
-    void author(bool all, uint8_t setting, int32_t value)
-    {
-        Author& by = mEnv.control.author;
-        ++by.seq;
-        by.source = SettingSource::Web;
-        by.all = all;
-        by.setting = setting;
-        by.value = value;
-        by.who[0] = '\0';
-    }
-
     const char* set(const WebRequest& r)
     {
         const char* name = r.text("name");
@@ -419,7 +401,9 @@ class WebApi
             value /= 10;
         }
         const char* error = mEnv.control.change(*def, value);
-        if (error == nullptr) author(false, static_cast<uint8_t>(def - kSettings), value);
+        if (error == nullptr)
+            mEnv.control.author.note(SettingSource::Web, false,
+                                     static_cast<uint8_t>(def - kSettings), value, "");
         return error;
     }
 
@@ -438,13 +422,9 @@ class WebApi
         }
         if (mode == nullptr || (!is(mode, "on") && !is(mode, "off")))
             return "mode must be on, off or auto";
-        uint32_t seconds = 0;
-        const int32_t max =
-            Climate::sanitized(control.settings, control.sensorTopTenths).overrideMax;
-        if (!r.number("seconds", seconds) || seconds < 1 || seconds > static_cast<uint32_t>(max))
-            return "seconds must be 1 to the override_max setting";
-        timer.start(mNow.nowMs, is(mode, "on"), seconds * 1000);
-        return nullptr;
+        uint32_t seconds = 0;  // stays so, and is refused, if there is none
+        r.number("seconds", seconds);
+        return control.startOverride(timer, mNow.nowMs, is(mode, "on"), seconds);
     }
 
     const char* diaryEdit(const WebRequest& r, DiaryOp::Kind kind, DiaryType type)

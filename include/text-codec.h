@@ -66,9 +66,35 @@ inline bool number(const char*& text, char end, uint32_t& value)
     const char* const start = text;
     for (; *text >= '0' && *text <= '9' && sum <= UINT32_MAX; ++text)
         sum = sum * 10 + static_cast<uint32_t>(*text - '0');
-    value = static_cast<uint32_t>(sum);
     if (text == start || sum > UINT32_MAX || *text != end) return false;
+    value = static_cast<uint32_t>(sum);
     if (end != '\0') ++text;
+    return true;
+}
+
+// All of `text` as a number. `value` is left as it is if it is none.
+inline bool number(const char* text, uint32_t& value) { return number(text, '\0', value); }
+
+// "-12", "22.5": tenths, with at most one decimal but for zeros after it.
+inline bool tenths(const char* text, int32_t& value)
+{
+    const bool negative = *text == '-';
+    if (negative) ++text;
+    int32_t whole = 0;
+    uint32_t digits = 0;
+    for (; *text >= '0' && *text <= '9' && digits < 7; ++text, ++digits)
+        whole = whole * 10 + (*text - '0');
+    if (digits == 0) return false;
+    int32_t fraction = 0;
+    if (*text == '.')
+    {
+        ++text;
+        if (*text < '0' || *text > '9') return false;
+        fraction = *text++ - '0';
+        while (*text == '0') ++text;
+    }
+    if (*text != '\0') return false;
+    value = (whole * 10 + fraction) * (negative ? -1 : 1);
     return true;
 }
 

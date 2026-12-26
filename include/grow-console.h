@@ -36,12 +36,7 @@ inline bool parseDate(const char* text, uint32_t& unixS)
 {
     unixS = 0;
     if (std::strcmp(text, "-") == 0) return true;
-    return HistoryConsole::number(text, '\0', unixS) && unixS != 0;
-}
-
-inline bool parseId(const char* text, uint32_t& value)
-{
-    return HistoryConsole::number(text, '\0', value);
+    return TextCodec::number(text, unixS) && unixS != 0;
 }
 
 inline const char* edit(GrowLifecycle& grows, DiaryOp& op, const GrowLifecycle::Now& now, bool grow)
@@ -66,7 +61,7 @@ inline const char* note(const char* const* args, uint32_t count, GrowLifecycle& 
     else if (count >= 3 && std::strcmp(args[0], "set") == 0)
     {
         uint32_t id = 0;
-        if (!parseId(args[1], id) || id == 0 || id > UINT16_MAX) return "no such entry";
+        if (!TextCodec::number(args[1], id) || id == 0 || id > UINT16_MAX) return "no such entry";
         op.kind = DiaryOp::Kind::Edit;
         op.id = static_cast<uint16_t>(id);
         at = 2;
@@ -93,20 +88,20 @@ inline const char* picking(const char* const* args, uint32_t count, GrowLifecycl
     else if (count >= 3 && std::strcmp(args[0], "set") == 0)
     {
         uint32_t id = 0;
-        if (!parseId(args[1], id) || id == 0 || id > UINT16_MAX) return "no such entry";
+        if (!TextCodec::number(args[1], id) || id == 0 || id > UINT16_MAX) return "no such entry";
         op.kind = DiaryOp::Kind::Edit;
         op.id = static_cast<uint16_t>(id);
         at = 2;
     }
     if (at == 0 || count > at + 3) return usage;
     const bool keep = op.kind == DiaryOp::Kind::Edit && std::strcmp(args[at], "-") == 0;
-    if (!keep && (!parseId(args[at], op.grams) || op.grams == 0 || op.grams > kMaxGrams))
+    if (!keep && (!TextCodec::number(args[at], op.grams) || op.grams == 0 || op.grams > kMaxGrams))
         return "grams must be 1 to 60000";
     if (count > at + 1 && !parseDate(args[at + 1], op.unixS)) return "date must be a unix time";
     if (count > at + 2)
     {
         uint32_t flush = 0;
-        if (!parseId(args[at + 2], flush) || flush < 1 || flush > kMaxFlush)
+        if (!TextCodec::number(args[at + 2], flush) || flush < 1 || flush > kMaxFlush)
             return "flush must be 1 to 99";
         op.flush = static_cast<uint8_t>(flush);
     }
@@ -122,14 +117,14 @@ const char* diary(const char* const* args, uint32_t count, GrowLifecycle& grows,
     if (count == 2 && std::strcmp(args[0], "delete") == 0)
     {
         uint32_t id = 0;
-        if (!parseId(args[1], id) || id == 0 || id > UINT16_MAX) return "no such entry";
+        if (!TextCodec::number(args[1], id) || id == 0 || id > UINT16_MAX) return "no such entry";
         DiaryOp op;
         op.kind = DiaryOp::Kind::Remove;
         op.id = static_cast<uint16_t>(id);
         return edit(grows, op, now, grow);
     }
     uint32_t after = 0;
-    if (count > 1 || (count == 1 && !parseId(args[0], after))) return usage;
+    if (count > 1 || (count == 1 && !TextCodec::number(args[0], after))) return usage;
     return grows.withStore(
         [&](GrowStore& store) -> const char*
         {
@@ -160,6 +155,31 @@ const char* diary(const char* const* args, uint32_t count, GrowLifecycle& grows,
         });
 }
 
+// `,"flushes":[[flush, grams, days since the start or the flush before],...]`, for as long as
+// there is more than `room` left. Returns the grams listed.
+template <typename Reply>
+uint32_t addFlushes(Reply& reply, const Diary& d, uint32_t startUnix, uint32_t room)
+{
+    uint32_t total = 0;
+    const char* separator = "";
+    reply.add(",\"flushes\":[");
+    d.flushes(startUnix,
+              [&](const FlushSum& f)
+              {
+                  if (reply.left() <= room) return false;
+                  total += f.grams;
+                  reply.add("%s[%u,%" PRIu32 ",", separator, f.flush, f.grams);
+                  if (f.days == FlushSum::kNoDays)
+                      reply.add("null]");
+                  else
+                      reply.add("%" PRIu32 "]", f.days);
+                  separator = ",";
+                  return true;
+              });
+    reply.add("]");
+    return total;
+}
+
 // The flushes of the current grow and which one a picking now would join.
 template <typename Reply>
 const char* flushes(uint32_t count, GrowLifecycle& grows, const GrowLifecycle::Now& now,
@@ -171,24 +191,8 @@ const char* flushes(uint32_t count, GrowLifecycle& grows, const GrowLifecycle::N
         {
             if (!store.mounted()) return "history is busy or unavailable, try again";
             const Diary& d = store.diary();
-            uint32_t total = 0;
-            const char* separator = "";
-            // [flush, grams, days since the start or the previous flush]
-            reply.add(",\"flushes\":[");
-            d.flushes(startUnix,
-                      [&](const FlushSum& f)
-                      {
-                          if (reply.left() <= 100) return false;
-                          total += f.grams;
-                          reply.add("%s[%u,%" PRIu32 ",", separator, f.flush, f.grams);
-                          if (f.days == FlushSum::kNoDays)
-                              reply.add("null]");
-                          else
-                              reply.add("%" PRIu32 "]", f.days);
-                          separator = ",";
-                          return true;
-                      });
-            reply.add("],\"total_g\":%" PRIu32 ",\"suggested\":%u", total,
+            const uint32_t total = addFlushes(reply, d, startUnix, 100);
+            reply.add(",\"total_g\":%" PRIu32 ",\"suggested\":%u", total,
                       d.suggestFlush(now.unixS));
             return nullptr;
         });
@@ -206,10 +210,11 @@ const char* report(const char* const* args, uint32_t count, GrowLifecycle& grows
     const bool erase = is(0, "delete") && (count == 2 || count == 3);
     if (!list && !read && !erase) return usage;
     uint32_t seq = 0;
-    if ((read || erase || count == 2) && !parseId(args[1], seq)) return usage;
+    if ((read || erase || count == 2) && !TextCodec::number(args[1], seq)) return usage;
     if (erase && !is(2, "yes")) return "this deletes a report: report delete <n> yes";
     ReportCsv::Cursor cursor;
-    if (read && count == 4 && (!parseId(args[2], cursor.row) || !parseId(args[3], cursor.offset)))
+    if (read && count == 4 &&
+        (!TextCodec::number(args[2], cursor.row) || !TextCodec::number(args[3], cursor.offset)))
         return usage;
     if (erase && grows.finishing()) return "the grow is being finished";
 

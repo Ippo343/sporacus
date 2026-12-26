@@ -360,13 +360,6 @@ class ReportStore
                 if (mUsed == sizeof(mBuffer)) flush();
             }
         }
-        void put32le(uint32_t value)
-        {
-            uint8_t raw[4];
-            put32(raw, value);
-            put(raw, sizeof(raw));
-        }
-
         bool commit(uint32_t seq)
         {
             flush();

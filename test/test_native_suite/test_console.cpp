@@ -412,3 +412,21 @@ TEST(test_light_previews_a_state_for_a_while)
     for (const char* bad : {"light pink", "light good 31", "light good 1 1"})
         TEST_ASSERT_TRUE_MESSAGE(rig.rejected(bad), bad);
 }
+
+TEST(test_numbers_are_read_as_the_app_reads_them)
+{
+    Rig rig;
+    TEST_ASSERT_TRUE(rig.ok("set target 85.500"));
+    TEST_ASSERT_EQUAL_INT32(855, rig.control.settings.target);
+    TEST_ASSERT_TRUE(rig.ok("#1234567890 override fans on 0000000060"));
+    // Too big for a setting, and not wrapped into one below zero.
+    assertHas(rig.run("set light 4294967295"), "not a number");
+    assertHas(rig.run("set target 9999999"), "out of range");
+    for (const char* bad : {"set target 85.55", "set target 12345678", "set light 4294967296"})
+        assertHas(rig.run(bad), "not a number");
+    // A number with something after it is none, not its digits.
+    assertHas(rig.run("override mister on 30x"), "override_max");
+    assertHas(rig.run("alerts test tank 30x"), "seconds must be 1 to 600");
+    TEST_ASSERT_TRUE(rig.control.misterOverride.state(rig.nowMs).mode == Override::Auto);
+    TEST_ASSERT_FALSE(rig.control.alerts.testing(Fault::TankEmpty));
+}
