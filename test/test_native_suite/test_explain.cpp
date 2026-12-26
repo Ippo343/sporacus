@@ -608,3 +608,16 @@ TEST(test_explain_a_failed_sensor_says_how_much_it_mists_and_why)
               "8 hours with a sensor.");
     check(rig.facts());
 }
+
+TEST(test_explain_the_fast_clock_note_is_one_sentence_among_the_others)
+{
+    Rig rig;
+    for (const uint32_t second : {5U, 35U, 100U})
+    {
+        rig.to(second);
+        Facts facts = rig.facts();
+        facts.fast = true;
+        assertHas(explain(facts).why, "nothing is saved. ");
+        check(facts);
+    }
+}

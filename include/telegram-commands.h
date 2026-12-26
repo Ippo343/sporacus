@@ -369,7 +369,7 @@ inline void status(const Control& control, int32_t clockS, Text& out, bool brief
             if (d.lastFreshAgoMs == Climate::kNever)
                 out.add("none since the restart");
             else
-                Explain::detail::ago(out, facts, d.lastFreshAgoMs);
+                Explain::detail::ago(out, facts.clockS, d.lastFreshAgoMs);
             out.add("\n");
         }
     }

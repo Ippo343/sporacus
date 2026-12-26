@@ -34,13 +34,43 @@ class Text
 
     __attribute__((format(printf, 2, 3))) void add(const char* format, ...)
     {
-        if (mSize == 0) mTruncated = true;
-        if (mTruncated) return;
         va_list args;
         va_start(args, format);
+        append(format, args);
+        va_end(args);
+    }
+    // add(), as a sentence after the ones already there.
+    __attribute__((format(printf, 2, 3))) void sentence(const char* format, ...)
+    {
+        space();
+        va_list args;
+        va_start(args, format);
+        append(format, args);
+        va_end(args);
+    }
+    // A blank, unless nothing or one is there already.
+    void space()
+    {
+        if (mLength > 0 && mBuffer[mLength - 1] != ' ') add(" ");
+    }
+    void clear()
+    {
+        mLength = 0;
+        mTruncated = false;
+        if (mSize > 0) mBuffer[0] = '\0';
+    }
+    bool empty() const { return mLength == 0; }
+    uint32_t length() const { return mLength; }
+    bool truncated() const { return mTruncated; }
+    const char* str() const { return mSize > 0 ? mBuffer : ""; }
+
+   private:
+    void append(const char* format, va_list args)
+    {
+        if (mSize == 0) mTruncated = true;
+        if (mTruncated) return;
         const int32_t written =
             vsnprintf(mBuffer + mLength, mSize - mLength, format, args);  // NOLINT
-        va_end(args);
         if (written >= 0 && static_cast<uint32_t>(written) < mSize - mLength)
         {
             mLength += static_cast<uint32_t>(written);
@@ -59,23 +89,7 @@ class Text
         }
         mBuffer[mLength] = '\0';
     }
-    // A sentence after the ones already there.
-    void space()
-    {
-        if (mLength > 0) add(" ");
-    }
-    void clear()
-    {
-        mLength = 0;
-        mTruncated = false;
-        if (mSize > 0) mBuffer[0] = '\0';
-    }
-    bool empty() const { return mLength == 0; }
-    uint32_t length() const { return mLength; }
-    bool truncated() const { return mTruncated; }
-    const char* str() const { return mSize > 0 ? mBuffer : ""; }
 
-   private:
     char* const mBuffer;
     const uint32_t mSize;
     uint32_t mLength = 0;
@@ -143,6 +157,12 @@ inline uint32_t ceilSeconds(uint32_t ms) { return ms / 1000 + (ms % 1000 != 0); 
 // Mist pulses are always given in seconds: "60 sec".
 inline void seconds(Text& out, uint32_t value) { out.add("%" PRIu32 " sec", value); }
 
+// To the nearest minute, from one minute on: "40 min".
+inline void minutes(Text& out, uint32_t seconds)
+{
+    duration(out, seconds < 60 ? seconds : (seconds + 30) / 60 * 60);
+}
+
 // "10 sec every 16 min, as much as it misted in its last day with a sensor": the blind pulses, and
 // why so.
 inline void blindPlan(Text& out, const Facts& f, const ClimateSettings& s)
@@ -152,7 +172,7 @@ inline void blindPlan(Text& out, const Facts& f, const ClimateSettings& s)
                                                   : static_cast<uint32_t>(s.fallbackInterval);
     seconds(out, s.fallbackPulse);
     out.add(" every ");
-    duration(out, every < 60 ? every : (every + 30) / 60 * 60);
+    minutes(out, every);
     const char* lead = ", as much as it misted";
     switch (d.fallbackSource)
     {
@@ -207,16 +227,24 @@ inline void when(Text& out, const Facts& f, uint32_t ms)
     clockTime(out, static_cast<int32_t>((f.clockS + ceilSeconds(ms) % 86400 + 59) / 60 * 60));
 }
 
+// A sentence that ends with when: "Next check in 3 min."
+inline void sentenceWhen(Text& out, const char* lead, const Facts& f, uint32_t ms)
+{
+    out.sentence("%s ", lead);
+    when(out, f, ms);
+    out.add(".");
+}
+
 // "at 14:22" or "1 min ago".
-inline void ago(Text& out, const Facts& f, uint32_t ms)
+inline void ago(Text& out, int32_t clockS, uint32_t ms)
 {
     const uint32_t seconds = ms / 1000;
     if (seconds >= 86400)
         out.add("over a day ago");
-    else if (f.clockS != kNoClock && seconds < 43200)
+    else if (clockS != kNoClock && seconds < 43200)
     {
         out.add("at ");
-        clockTime(out, f.clockS - static_cast<int32_t>(seconds));
+        clockTime(out, clockS - static_cast<int32_t>(seconds));
     }
     else if (seconds < 5)
         out.add("just now");
@@ -260,18 +288,15 @@ inline void humidity(Text& why, const Facts& f)
         case SensorPhase::Waiting:
             return;
         case SensorPhase::Holding:
-            why.space();
-            why.add("The sensor has not answered for a moment.");
+            why.sentence("The sensor has not answered for a moment.");
             return;
         case SensorPhase::Gone:
-            why.space();
-            why.add("The sensor has failed.");
+            why.sentence("The sensor has failed.");
             return;
         case SensorPhase::Ok:
             break;
     }
-    why.space();
-    why.add("Humidity is ");
+    why.sentence("Humidity is ");
     if (d.humidityTenths > f.sensor.maxTenths)
     {
         why.add("above ");
@@ -317,11 +342,10 @@ inline void lastMist(Text& why, const Facts& f)
     if (d.lastPulseAgoMs == Climate::kNever || d.lastPulseMs == Climate::kNever ||
         d.lastPulseAgoMs >= 3600000)
         return;
-    why.space();
-    why.add("It misted for ");
+    why.sentence("It misted for ");
     seconds(why, ceilSeconds(d.lastPulseMs));
     why.add(", ");
-    ago(why, f, d.lastPulseAgoMs);
+    ago(why, f.clockS, d.lastPulseAgoMs);
     why.add(".");
 }
 
@@ -344,26 +368,22 @@ inline void freshHeld(Text& why, const Facts& f, const ClimateSettings& s)
         case FreshHold::Cooling:   // the fans are running
             return;
         case FreshHold::Humidity:
-            why.space();
-            why.add("Fresh air is due, but it would dry the box, so it waits until humidity is ");
+            why.sentence(
+                "Fresh air is due, but it would dry the box, so it waits until humidity is ");
             percent(why, s.target - s.dryOffset);
             why.add(".");
             return;
         case FreshHold::Pulse:
-            why.space();
-            why.add("Fresh air is due and follows this mist.");
+            why.sentence("Fresh air is due and follows this mist.");
             return;
         case FreshHold::Settling:
-            why.space();
-            why.add("Fresh air is due and follows once the air has settled.");
+            why.sentence("Fresh air is due and follows once the air has settled.");
             return;
         case FreshHold::AwaitingReading:
-            why.space();
-            why.add("Fresh air is due after the next reading.");
+            why.sentence("Fresh air is due after the next reading.");
             return;
         case FreshHold::Dropout:
-            why.space();
-            why.add("Fresh air is due once the sensor answers.");
+            why.sentence("Fresh air is due once the sensor answers.");
             return;
     }
 }
@@ -401,11 +421,7 @@ inline void nextCheck(Text& next, const Facts& f)
     const ClimateDecision& d = f.decision;
     const uint32_t ms = d.nextCheckInMs;
     if (d.sensor == SensorPhase::Gone && d.fallbackPulseInMs != Climate::kNever)
-    {
-        next.add("Next mist ");
-        when(next, f, d.fallbackPulseInMs);
-        next.add(".");
-    }
+        sentenceWhen(next, "Next mist", f, d.fallbackPulseInMs);
     else if (ms == Climate::kNever)
         next.add("It decides again once the sensor answers.");
     else if (d.tankSuspected)
@@ -413,18 +429,13 @@ inline void nextCheck(Text& next, const Facts& f)
     else if (ms == 0)
         next.add("It decides as soon as the next reading arrives.");
     else
-    {
-        next.add("Next check ");
-        when(next, f, ms);
-        next.add(".");
-    }
+        sentenceWhen(next, "Next check", f, ms);
 }
 
 inline void tankNote(Text& why, const Facts& f)
 {
     if (!f.decision.tankSuspected) return;
-    why.space();
-    why.add("The water tank looks empty, so misting is paused.");
+    why.sentence("The water tank looks empty, so misting is paused.");
 }
 // What an output is doing that the controller did not decide.
 enum class Manual : uint8_t
@@ -494,49 +505,20 @@ inline void manualStatus(const Facts& f, const Outputs& m, Status& out)
     else if (m.mister == Manual::Off)
         why.add("No automatic misting during this time.");
     if (m.fans == Manual::On)
-    {
-        why.space();
-        why.add("Humidity will drop while the fans run.");
-    }
+        why.sentence("Humidity will drop while the fans run.");
     else if (m.fans == Manual::Off)
-    {
-        why.space();
-        why.add("No automatic fresh air or cooling during this time.");
-    }
-    if (m.mister == Manual::No && f.outputs.mister)
-    {
-        why.space();
-        why.add("Meanwhile it mists as usual.");
-    }
-    if (m.fans == Manual::No && f.outputs.fans)
-    {
-        why.space();
-        why.add("Meanwhile the fans run as usual.");
-    }
+        why.sentence("No automatic fresh air or cooling during this time.");
+    if (m.mister == Manual::No && f.outputs.mister) why.sentence("Meanwhile it mists as usual.");
+    if (m.fans == Manual::No && f.outputs.fans) why.sentence("Meanwhile the fans run as usual.");
     humidity(why, f);
-    if (d.tankSuspected)
-    {
-        why.space();
-        why.add("The water tank looks empty.");
-    }
+    if (d.tankSuspected) why.sentence("The water tank looks empty.");
 
     const uint32_t fansLeft = d.fansOverrideLeftMs;
     const uint32_t misterLeft = d.misterOverrideLeftMs;
     const bool fansTimed = fansLeft != Climate::kNever && (m.fans == Manual::On) == d.fans;
     const bool misterTimed = misterLeft != Climate::kNever && (m.mister == Manual::On) == d.mister;
-    if (misterTimed)
-    {
-        out.next.add("The mister goes back to automatic ");
-        when(out.next, f, misterLeft);
-        out.next.add(".");
-    }
-    if (fansTimed)
-    {
-        out.next.space();
-        out.next.add("The fans go back to automatic ");
-        when(out.next, f, fansLeft);
-        out.next.add(".");
-    }
+    if (misterTimed) sentenceWhen(out.next, "The mister goes back to automatic", f, misterLeft);
+    if (fansTimed) sentenceWhen(out.next, "The fans go back to automatic", f, fansLeft);
     if (!misterTimed && !fansTimed) out.next.add("It stops by itself when the chosen time is up.");
 }
 
@@ -579,23 +561,20 @@ inline void pulseStatus(const Facts& f, const ClimateSettings& s, Status& out)
     if (!blind) humidity(why, f);
     if (d.misterReason == MisterReason::TestPulse)
     {
-        why.space();
-        why.add("The water tank seemed empty, so it tries one ");
+        why.sentence("The water tank seemed empty, so it tries one ");
         seconds(why, ceilSeconds(d.pulseLengthMs));
         why.add(" mist and watches whether humidity rises.");
     }
     else if (blind)
     {
-        why.space();
-        why.add("The sensor has failed, so it mists without measuring: ");
+        why.sentence("The sensor has failed, so it mists without measuring: ");
         blindPlan(why, f, s);
         why.add(".");
         if (d.tankSuspected) why.add(" The water tank also looked empty.");
     }
     else if (running)
     {
-        why.space();
-        why.add("This mist lasts ");
+        why.sentence("This mist lasts ");
         seconds(why, ceilSeconds(d.pulseLengthMs));
         why.add(", with ");
         left(why, d.pulseLeftMs);
@@ -603,21 +582,13 @@ inline void pulseStatus(const Facts& f, const ClimateSettings& s, Status& out)
     }
     if (!running)
     {
-        why.space();
-        why.add("It is about to mist for ");
+        why.sentence("It is about to mist for ");
         seconds(why, ceilSeconds(d.pulseLengthMs));
         why.add(", but the mister rests first, because %s.", restReason(f.outputs.misterReason));
     }
-    if (cooling)
-    {
-        why.space();
-        why.add("The fans are cooling the box at the same time.");
-    }
+    if (cooling) why.sentence("The fans are cooling the box at the same time.");
     if (d.misterReason == MisterReason::FallbackPulse && !blind && d.tankSuspected)
-    {
-        why.space();
-        why.add("The water tank also looked empty.");
-    }
+        why.sentence("The water tank also looked empty.");
     freshHeld(why, f, s);
 
     if (!running)
@@ -665,21 +636,15 @@ inline void freshStatus(const Facts& f, const ClimateSettings& s, Status& out)
     why.add(". Misting waits, so the mist is not blown straight out.");
     if (d.freshForced)
     {
-        why.space();
-        why.add("It has been ");
+        why.sentence("It has been ");
         duration(why, s.freshMaxGap);
         why.add(" without fresh air, so this run happens even if the box is dry.");
     }
     if (d.sensor == SensorPhase::Gone)
-    {
-        why.space();
-        why.add("Without the sensor, fresh air follows its timer.");
-    }
+        why.sentence("Without the sensor, fresh air follows its timer.");
     humidity(why, f);
     tankNote(why, f);
-    out.next.add("The fans stop ");
-    when(out.next, f, d.freshLeftMs);
-    out.next.add(".");
+    sentenceWhen(out.next, "The fans stop", f, d.freshLeftMs);
 }
 
 inline void spreadStatus(const Facts& f, const ClimateSettings& s, Status& out)
@@ -721,8 +686,7 @@ inline void waitStatus(const Facts& f, const ClimateSettings& s, Status& out)
             else
             {
                 humidity(why, f);
-                why.space();
-                why.add("The last ");
+                why.sentence("The last ");
                 if (d.streakPulses == 1)
                     why.add("mist");
                 else
@@ -741,11 +705,7 @@ inline void waitStatus(const Facts& f, const ClimateSettings& s, Status& out)
             blindPlan(why, f, s);
             why.add(". Fresh air goes on.");
             if (d.fallbackPulseInMs != Climate::kNever)
-            {
-                next.add("Next mist ");
-                when(next, f, d.fallbackPulseInMs);
-                next.add(".");
-            }
+                sentenceWhen(next, "Next mist", f, d.fallbackPulseInMs);
             break;
         case MisterReason::Settling:
             say.add(d.lastPulseAgoMs < static_cast<uint32_t>(s.settle) * 1000U
@@ -771,21 +731,18 @@ inline void waitStatus(const Facts& f, const ClimateSettings& s, Status& out)
         case MisterReason::Fine:
             say.add("All good, nothing to do");
             humidity(why, f);
-            why.space();
-            why.add("No mist is needed.");
+            why.sentence("No mist is needed.");
             break;
         case MisterReason::AwaitingReading:
             say.add("Waiting for a new reading");
             humidity(why, f);
-            why.space();
-            why.add("It decides after the next reading.");
+            why.sentence("It decides after the next reading.");
             next.add("It decides as soon as the next reading arrives.");
             break;
         case MisterReason::FreshAirTurn:
             say.add("Fresh air comes first");
             humidity(why, f);
-            why.space();
-            why.add("Fresh air is due, so it goes before the next mist.");
+            why.sentence("Fresh air is due, so it goes before the next mist.");
             next.add("The next mist follows the fresh air.");
             break;
         // Handled before this.
@@ -800,10 +757,7 @@ inline void waitStatus(const Facts& f, const ClimateSettings& s, Status& out)
     }
     freshHeld(why, f, s);
     if (d.tankSuspected && d.misterReason != MisterReason::TankEmpty)
-    {
-        why.space();
-        why.add("The water tank also looks empty.");
-    }
+        why.sentence("The water tank also looks empty.");
     if (d.misterReason == MisterReason::Fine && d.freshHold == FreshHold::None &&
         d.freshDueInMs != Climate::kNever && d.freshDueInMs > 0)
     {
@@ -1042,8 +996,7 @@ inline void status(const Facts& facts, Status& out)
     const bool hot = facts.tooHot && d.temperatureTenths > s.hotLimit;
     if (detail::sensorOk(facts) && (cold || hot))
     {
-        out.why.space();
-        out.why.add(cold ? "It is colder than the " : "It is warmer than the ");
+        out.why.sentence(cold ? "It is colder than the " : "It is warmer than the ");
         detail::celsius(out.why, cold ? s.coldLimit : s.hotLimit);
         out.why.add(" limit.");
     }
