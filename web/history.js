@@ -10,11 +10,15 @@
             ['coarse', 'Readings, about six months (every 10 min)'], ['events', 'Events']];
         UI.sheet('Download CSV', done => h('div', { class: 'stack' },
             list.map(([what, label]) => UI.link('/csv/' + what, [UI.icon('down'), label], { class: 'btn', download: '' })),
-            app.state.net.ap ? UI.muted('If nothing downloads, open http://' + app.state.net.ip + ' in your browser.') : null,
+            app.downloadHint(),
             UI.button('Close', done)));
     }
 
     const FILTERS = ['all', 'faults', 'yours'];
+    const press = (buttons, chosen) => buttons.forEach((b, i) => {
+        b.classList.toggle('blue', i === chosen);
+        b.setAttribute('aria-pressed', String(i === chosen));
+    });
 
     app.pages.history = () => {
         const buttons = ['Hour', 'Day', 'Week', 'Grow'].map((label, i) => UI.button(label, () => { range = i; load(); }, { class: 'tight' }));
@@ -33,7 +37,7 @@
 
         async function load() {
             const mine = ++generation;
-            buttons.forEach((b, i) => { b.classList.toggle('blue', i === range); b.setAttribute('aria-pressed', String(i === range)); });
+            press(buttons, range);
             const grow = app.state.grow;
             const fields = { points: 300 };
             if (range < 3) fields.span = [3600, 86400, 604800][range];
@@ -52,16 +56,11 @@
                         fields.from = first[0];
                     }
                 }
-                let reply = await app.send('history', fields, 15000);
-                const all = reply.points.slice();
-                for (let i = 0; reply.next && i < 30 && mine === generation; ++i) {
-                    reply = await app.send('history', Object.assign({}, fields, { tier: reply.tier, from: reply.from, to: reply.to, next: reply.next }), 15000);
-                    all.push(...reply.points);
-                }
+                const reply = await app.history(fields, 30, () => mine === generation);
                 if (mine !== generation) return;
                 // The box's word, not the last state's: the clock may have been set in between.
                 const clock = reply.to !== 0;
-                const points = Lib.placePoints(all, reply.bucket, clock);
+                const points = Lib.placePoints(reply.points, reply.bucket, clock);
                 const end = reply.to || now();
                 let start = fields.from || (fields.span ? end - fields.span : points.length ? points[0].x : end - 3600);
                 if (start >= end) start = end - 3600;
@@ -170,7 +169,7 @@
 
         async function loadEvents(more) {
             const mine = ++eventRun;
-            filterButtons.forEach((b, i) => { b.classList.toggle('blue', i === filter); b.setAttribute('aria-pressed', String(i === filter)); });
+            press(filterButtons, filter);
             if (!more) { events = []; before = null; rows.textContent = ''; empty.textContent = 'Loading...'; older.hidden = true; }
             try {
                 // The newest event is from this boot: its number dates the undated ones.

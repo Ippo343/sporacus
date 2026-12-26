@@ -114,7 +114,7 @@
                 UI.muted('A detailed report is saved first. Then the charts, events and diary are cleared for the next grow. Your settings and WiFi stay.'),
                 UI.link('/csv/coarse', [icon('down'), 'Download all readings (CSV)'], { class: 'btn', download: '' }),
                 UI.link('/csv/events', [icon('down'), 'Download events (CSV)'], { class: 'btn', download: '' }),
-                app.state.net.ap ? UI.muted('If nothing downloads, open http://' + app.state.net.ip + ' in your browser.') : null,
+                app.downloadHint(),
                 note.node, error,
                 UI.action('Save report and clear data', async () => {
                     const long = tooLong(Lib.oneLine(note.input.value), 240);
@@ -295,9 +295,10 @@
                 stat(parts.faults.items.length, parts.faults.items.length === 1 ? 'fault' : 'faults')),
                 head.undated[9] ? UI.muted(head.undated[9] + ' h could not be dated; they count in these totals.') : null);
 
+            const firstPicking = flush => parts.pickings.items.filter(p => p[2] === flush && p[0]).map(p => p[0]).sort((a, b) => a - b)[0];
             const max = Math.max(1, ...parts.flushes.items.map(f => f[1]));
             const harvests = UI.card(null, UI.heading('Harvests'), parts.flushes.items.length ? parts.flushes.items.map((f, i) => {
-                const first = parts.pickings.items.filter(p => p[2] === f[0] && p[0]).map(p => p[0]).sort((a, b) => a - b)[0];
+                const first = firstPicking(f[0]);
                 const detail = [first ? Lib.day(first, zone()) : null,
                     i === 0 ? (first && head.start ? 'day ' + (Math.floor((first - head.start) / 86400) + 1) : null) : f[2] === null ? null : f[2] + ' days later'];
                 return bar('Flush ' + f[0], detail.filter(Boolean).join(', '), f[1], max);
@@ -311,7 +312,7 @@
                 const values = (a, b) => days.flatMap(d => [d[a], d[b]]).filter(v => v !== null).map(v => v / 10);
                 const hum = Lib.humidityAxis(values(4, 6)), temp = Lib.temperatureAxis(values(1, 3));
                 const flushMarks = x => Charts.marks(parts.flushes.items.map(f => {
-                    const first = parts.pickings.items.filter(p => p[2] === f[0] && p[0]).map(p => p[0]).sort((a, b) => a - b)[0];
+                    const first = firstPicking(f[0]);
                     return { x: first && head.start ? Math.floor((first - head.start) / 86400) + 1 : -1e9, label: 'flush ' + f[0] };
                 }), x, 112, 123);
                 const trusted = app.state.sensor;

@@ -169,9 +169,14 @@ const Lib = (() => {
     // without a clock. An undated stretch is placed just after what came before it.
     function placePoints(points, bucket, clockKnown) {
         const out = [];
+        const place = (p, x, gap, undated) => {
+            const [, , , t, , hmin, h, hmax, fans, mist, flags] = p;
+            return { x, gap, undated, t: t === null ? null : t / 10, h: h === null ? null : h / 10,
+                hmin: hmin === null ? null : hmin / 10, hmax: hmax === null ? null : hmax / 10, fans, mist, flags };
+        };
         let lastX = null, lastUp = 0;
         for (const p of points) {
-            const [time, up, , t, , hmin, h, hmax, fans, mist, flags] = p;
+            const [time, up] = p, flags = p[10];
             let x = clockKnown ? time : up;
             const undated = clockKnown && !time;
             if (undated) x = lastX === null ? null : lastX + Math.max(bucket, up - lastUp);
@@ -179,8 +184,7 @@ const Lib = (() => {
             if (!clockKnown && lastX !== null && x < lastX) { out.length = 0; lastX = null; }
             if (x === null) continue;
             const gap = lastX === null || (flags & 9) !== 0 || x - lastX > bucket * 2.5;
-            out.push({ x, gap, undated, t: t === null ? null : t / 10, h: h === null ? null : h / 10,
-                hmin: hmin === null ? null : hmin / 10, hmax: hmax === null ? null : hmax / 10, fans, mist, flags });
+            out.push(place(p, x, gap, undated));
             lastX = x;
             lastUp = up;
         }
@@ -190,9 +194,7 @@ const Lib = (() => {
             let x = out[0].x;
             for (let i = lead - 1; i >= 0; --i) {
                 x -= bucket;
-                const [, , , t, , hmin, h, hmax, fans, mist, flags] = points[i];
-                out.unshift({ x, gap: false, undated: true, t: t === null ? null : t / 10, h: h === null ? null : h / 10,
-                    hmin: hmin === null ? null : hmin / 10, hmax: hmax === null ? null : hmax / 10, fans, mist, flags });
+                out.unshift(place(points[i], x, false, true));
             }
             out[0].gap = true;
         }

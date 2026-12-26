@@ -20,6 +20,17 @@ const App = (() => {
         }
     };
     app.zone = () => app.state ? app.state.net.zone : '';
+    // A history request with up to `more` further pages of the same range.
+    app.history = async (fields, more, wanted = () => true) => {
+        let reply = await app.send('history', fields, 15000);
+        const points = reply.points.slice();
+        for (let i = 0; reply.next && i < more && wanted(); ++i) {
+            reply = await app.send('history', Object.assign({}, fields, { tier: reply.tier, from: reply.from, to: reply.to, next: reply.next }), 15000);
+            points.push(...reply.points);
+        }
+        return Object.assign({}, reply, { points });
+    };
+    app.downloadHint = () => app.state.net.ap ? UI.muted('If nothing downloads, open http://' + app.state.net.ip + ' in your browser.') : null;
 
     // Shared reads: one under way at a time, asked again if it changed meanwhile.
     function shared(name, read) {
