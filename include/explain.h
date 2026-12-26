@@ -62,7 +62,7 @@ class Text
     // A sentence after the ones already there.
     void space()
     {
-        if (mLength > 0) add(" ");
+        if (mLength > 0 && mBuffer[mLength - 1] != ' ') add(" ");
     }
     void clear()
     {
