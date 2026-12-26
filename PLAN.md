@@ -67,8 +67,12 @@ The UI always shows the current reason, see "Explaining itself".
   - Hours with a manual override, a suspected empty tank or no grow don't count.
   - With less than 6 usable hours, it uses the fixed timer instead: 10 s every 20 min (configurable).
   - Never less than 10 s an hour, never more than 10 s every 5 min, so one odd day can't flood or dry the box.
+    The upper limit also applies to values set by hand.
   - The learned amount is saved every hour, so it survives a restart, and is cleared when a grow is finished.
   - Known gap: it repeats yesterday even if today is drier.
+- **Short dropouts are not a failure.** Until the sensor has been silent for the 3 min settle time, nothing new starts and
+  whatever is running finishes. Only then does the failure mode begin. A cheap sensor on a long wire will miss readings.
+  **(proposed)**
 
 ### Humidity out of sensor range
 
