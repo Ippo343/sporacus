@@ -146,9 +146,8 @@ const char* run(const char* const* args, uint32_t count, uint32_t uptimeS, Histo
     }
     if (fill)
     {
-        const char* text = args[2];
         uint32_t records = 0;
-        if (!number(text, '\0', records) || records < 1 || records > kMaxFill)
+        if (!number(args[2], records) || records < 1 || records > kMaxFill)
             return "count must be 1 to 10000";
         return port != nullptr && port->fill(log, records, uptimeS) ? nullptr : busy;
     }

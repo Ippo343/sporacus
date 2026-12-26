@@ -9,9 +9,11 @@
 
 #include "alert-text.h"
 #include "status-light.h"
+#include "text-codec.h"
 
 namespace AlertConsole
 {
+constexpr uint32_t kTestS = 60;
 constexpr uint32_t kMaxTestS = 600;
 constexpr uint32_t kMaxPreviewS = 30;
 
@@ -37,11 +39,18 @@ inline bool optionalSeconds(const char* word, uint32_t max, uint32_t& seconds)
 {
     if (word == nullptr) return true;
     uint32_t value = 0;
-    for (; *word >= '0' && *word <= '9' && value <= max; ++word)
-        value = value * 10 + static_cast<uint32_t>(*word - '0');
-    if (*word != '\0' || value < 1 || value > max) return false;
+    if (!TextCodec::number(word, value) || value < 1 || value > max) return false;
     seconds = value;
     return true;
+}
+
+// A test of the fault of that name. Returns why not, or nullptr.
+inline const char* startTest(Alerts& alerts, const char* name, uint32_t seconds)
+{
+    Fault fault = Fault::SensorFailed;
+    if (!findFault(name, fault)) return "unknown fault";
+    if (seconds < 1 || seconds > kMaxTestS) return "seconds must be 1 to 600";
+    return alerts.startTest(fault, seconds * 1000) ? nullptr : "that fault, or another test, is on";
 }
 
 // The active faults and what is queued for Telegram.
@@ -127,11 +136,9 @@ const char* alerts(const char* const* args, uint32_t count, Control& control, in
         engine.stopTest();
         return nullptr;
     }
-    if (!findFault(args[1], fault)) return "unknown fault";
-    uint32_t seconds = 60;
-    if (!optionalSeconds(count == 3 ? args[2] : nullptr, kMaxTestS, seconds))
-        return "seconds must be 1 to 600";
-    return engine.startTest(fault, seconds * 1000) ? nullptr : "that fault, or another test, is on";
+    uint32_t seconds = kTestS;
+    if (!optionalSeconds(count == 3 ? args[2] : nullptr, kMaxTestS, seconds)) seconds = 0;
+    return startTest(engine, args[1], seconds);
 }
 
 template <typename Reply>

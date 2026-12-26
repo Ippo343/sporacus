@@ -13,6 +13,7 @@
 
 #include "flash-layout.h"
 #include "ring-log.h"
+#include "text-codec.h"
 
 constexpr uint32_t kNoteSize = 241;  // 240 bytes of UTF-8 and the end
 constexpr uint32_t kMaxNotes = 100;
@@ -77,26 +78,12 @@ struct FlushSum
 // Whether `text` is UTF-8 without control characters.
 inline bool validText(const char* text)
 {
-    const uint8_t* c = reinterpret_cast<const uint8_t*>(text);
-    while (*c != 0)
+    while (*text != '\0')
     {
-        if (*c < 0x20 || *c == 0x7F) return false;
-        if (*c < 0x80)
-        {
-            ++c;
-            continue;
-        }
-        const uint32_t more = (*c & 0xE0) == 0xC0   ? 1
-                              : (*c & 0xF0) == 0xE0 ? 2
-                              : (*c & 0xF8) == 0xF0 ? 3
-                                                    : 0;
-        if (more == 0 || *c == 0xC0 || *c == 0xC1 || *c > 0xF4) return false;
-        const uint8_t first = *c++;
-        if ((first == 0xE0 && *c < 0xA0) || (first == 0xED && *c > 0x9F) ||
-            (first == 0xF0 && *c < 0x90) || (first == 0xF4 && *c > 0x8F))
-            return false;
-        for (uint32_t i = 0; i < more; ++i, ++c)
-            if ((*c & 0xC0) != 0x80) return false;
+        const uint8_t c = static_cast<uint8_t>(*text);
+        const uint32_t length = TextCodec::utf8Length(text);
+        if (c < 0x20 || c == 0x7F || length == 0) return false;
+        text += length;
     }
     return true;
 }

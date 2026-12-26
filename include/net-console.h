@@ -111,8 +111,7 @@ const char* wifi(const char* const* args, uint32_t count, NetCore& net, Reply& r
             return nullptr;
         }
         uint32_t seconds = 0;
-        const char* text = args[1];
-        if (!TextCodec::number(text, '\0', seconds) || seconds < 1 || seconds > NetCore::kMaxLossS)
+        if (!TextCodec::number(args[1], seconds) || seconds < 1 || seconds > NetCore::kMaxLossS)
             return "seconds must be 1 to 86400";
         net.simulateLoss(seconds);
         return nullptr;
@@ -162,8 +161,7 @@ const char* time(const char* const* args, uint32_t count, NetCore& net, Reply& r
     if (count == 2 && std::strcmp(args[0], "set") == 0)
     {
         uint32_t unixS = 0;
-        const char* text = args[1];
-        if (!TextCodec::number(text, '\0', unixS)) return "not a Unix time in seconds";
+        if (!TextCodec::number(args[1], unixS)) return "not a Unix time in seconds";
         if (!net.phoneTime(unixS)) return "refused: not a real time, or NTP has set the clock";
     }
     else if (count != 0)

@@ -260,13 +260,8 @@ inline void set(const Telegram::Command& command, const char* rest, Control& con
         out.add(".");
         return;
     }
-    Author& by = control.author;
-    ++by.seq;
-    by.source = SettingSource::Telegram;
-    by.all = false;
-    by.setting = static_cast<uint8_t>(def - kSettings);
-    by.value = wanted;
-    std::memcpy(by.who, command.who, sizeof(by.who));
+    control.author.note(SettingSource::Telegram, false, static_cast<uint8_t>(def - kSettings),
+                        wanted, command.who);
     out.add("%s: ", def->name);
     value(out, *def, before);
     out.add(" -> ");
