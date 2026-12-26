@@ -116,8 +116,8 @@ verify-commits.ps1 -Stage tip        # resume: one stage
 verify-commits.ps1 -From <sha>       # resume: history from here
 ```
 
-The tip gets the native tests, the web tests and an ESP32-S3 build; earlier commits the two test
-suites. Web tests run only where `package.json` exists. It does not trust `pio test`'s exit code: a
+The tip gets the native tests, the harness tests, the web tests and an ESP32-S3 build; earlier
+commits the test suites. Harness tests run only where they exist, web tests where `package.json` does. It does not trust `pio test`'s exit code: a
 program that runs zero cases exits 0. Logs stay in `.pio/verify/logs/`; read them before re-running.
 On a RED, fixup into the commit at fault, autosquash, re-run with `-From <first rewritten sha>`.
 For a stack, run it from the top layer, then `-Stage tip` with each lower layer checked out, so

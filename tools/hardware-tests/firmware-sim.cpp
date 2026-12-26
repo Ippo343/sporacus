@@ -1,0 +1,70 @@
+// The console, control logic and OutputGuard of the firmware behind a pipe, for test_harness.py.
+// In: "<millis> <bytes as hex>" per step. Out: what the board would print, then a line with ".".
+// Stands in for src/main.cpp only: the loop, the banner and reboot.
+
+#include <cstdio>
+#include <cstdlib>
+#include <iostream>
+#include <memory>
+#include <string>
+
+#include "console.h"
+#include "dht11-decoder.h"
+#include "line-reader.h"
+
+namespace
+{
+constexpr TrustedRange kRange = Dht11Decoder::kTrustedRange;
+
+struct Firmware
+{
+    FakeSensor real{kRange};
+    Control control{real, kRange};
+    LineReader reader;
+    uint32_t bootMs;
+    const char* resetReason;
+
+    Firmware(uint32_t nowMs, const char* reason) : bootMs(nowMs), resetReason(reason)
+    {
+        real.set(215, 800);
+    }
+};
+}  // namespace
+
+int main()
+{
+    std::unique_ptr<Firmware> board = std::make_unique<Firmware>(0, "power-on");
+    std::string step;
+    while (std::getline(std::cin, step))
+    {
+        const uint32_t nowMs = static_cast<uint32_t>(std::strtoul(step.c_str(), nullptr, 10));
+        const uint32_t upMs = nowMs - board->bootMs;
+        bool reboot = false;
+        for (size_t i = step.find(' ') + 1; i + 1 < step.size() && !reboot; i += 2)
+        {
+            const char byte =
+                static_cast<char>(std::strtoul(step.substr(i, 2).c_str(), nullptr, 16));
+            const LineReader::Result result = board->reader.feed(byte, upMs);
+            if (result == LineReader::Result::None) continue;
+            char reply[Console::kReplySize] = {};
+            Console::Action action = Console::Action::None;
+            if (result == LineReader::Result::Line)
+            {
+                const Console::DeviceInfo info{"sim", board->resetReason, 1000, "none"};
+                action = Console::handle(board->reader.line(), upMs, board->control, info, reply,
+                                         sizeof(reply));
+            }
+            else { Console::reject("not a command", reply, sizeof(reply)); }
+            if (action == Console::Action::Banner) std::puts("Sporacus sim");
+            if (reply[0] != '\0') std::puts(reply);
+            board->control.update(upMs);
+            reboot = action == Console::Action::Reboot;
+        }
+        if (reboot)
+            board = std::make_unique<Firmware>(nowMs, "software");
+        else
+            board->control.update(upMs);
+        std::puts(".");
+        std::fflush(stdout);
+    }
+}

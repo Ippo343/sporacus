@@ -1,0 +1,260 @@
+"""What is run on the board, and the guided relay polarity check."""
+
+from board import check
+
+CASES = []  # (name, function, needs the mister)
+
+
+def case(function, needs_mister=False):
+    CASES.append((function.__name__.replace("_", "-"), function, needs_mister))
+    return function
+
+
+def mister_case(function):
+    return case(function, needs_mister=True)
+
+
+def outputs_off(board):
+    outputs = board.ok("outputs")
+    for name in ("fans", "mister"):
+        check(not outputs[name]["requested"] and not outputs[name]["on"],
+              "%s should be off and not requested: %s" % (name, outputs[name]))
+
+
+@case
+def banner(board):
+    board.log.clear()
+    board.ok("banner")
+    version = board.ok("status")["version"]
+    check("Sporacus %s" % version in board.log,
+          "no banner line with version %s in %a" % (version, list(board.log)))
+
+
+@case
+def sensor_reads(board):
+    board.ok("inject off")
+    board.wait_until("sensor", lambda r: r["state"] == "ok", 20, "a good read")
+    board.sleep(6)
+    reading = board.ok("sensor")
+    check(reading["source"] == "real" and reading["state"] == "ok", "not reading: %s" % reading)
+    check(reading["age_ms"] < 5000, "no new read in 6 s: %s" % reading)
+    check(-40 <= reading["temperature_c"] <= 80 and 0 <= reading["humidity"] <= 100,
+          "implausible values: %s" % reading)
+
+
+@case
+def injected_states(board):
+    for humidity, expected in ((85, "within"), (95, "above"), (10, "below")):
+        board.ok("inject reading 22.5 %d" % humidity)
+        reading = board.ok("sensor")
+        check((reading["source"], reading["state"], reading["temperature_c"], reading["humidity"],
+               reading["range"]) == ("injected", "ok", 22.5, humidity, expected),
+              "expected %d %%RH, %s: %s" % (humidity, expected, reading))
+    check(board.ok("status")["sensor_source"] == "injected", "status does not mark the fake")
+    board.ok("inject fail")
+    reading = board.ok("sensor")
+    check(reading["source"] == "injected" and reading["state"] == "failed",
+          "expected a failed sensor: %s" % reading)
+    board.ok("inject off")
+    check(board.ok("sensor")["source"] == "real", "inject off did not restore the real sensor")
+
+
+@case
+def injection_expires(board):
+    for command in ("inject reading 21 50 3", "inject fail 3"):
+        board.ok(command)
+        board.sleep(2)
+        check(board.ok("sensor")["source"] == "injected", "'%s' was gone after 2 s" % command)
+        board.sleep(2)
+        check(board.ok("sensor")["source"] == "real", "'%s' is still there after 4 s" % command)
+
+
+def fans_released(board):
+    """Off, and long enough ago for the guard to switch again (2 s after it switched off)."""
+    board.ok("fans off")
+    board.sleep(4.5)
+
+
+def left_alone(board, name):
+    """Asking for one output must not touch the other."""
+    state = board.ok("outputs")[name]
+    check(not state["requested"] and not state["on"], "the %s were not asked for: %s" % (name, state))
+
+
+def fans_held(board, on, when):
+    state = board.ok("outputs")["fans"]
+    check(state["on"] == on and state["reason"] == "min-switch",
+          "no 2 s minimum %s: %s" % (when, state))
+
+
+@case
+def fans(board):
+    fans_released(board)
+    board.ok("fans on 30")
+    check(board.ok("outputs")["fans"]["on"], "fans did not switch on")
+    left_alone(board, "mister")
+    board.ok("fans off")
+    fans_held(board, True, "after switching on")
+    board.sleep(1.5)
+    fans_held(board, True, "1.5 s after switching on")
+    board.wait_until("outputs", lambda r: not r["fans"]["on"], 4, "the fans switching off")
+    board.ok("fans on 30")
+    fans_held(board, False, "after switching off")
+    board.sleep(1)  # up to 1.5 s after the switch, which was seen within 0.5 s
+    fans_held(board, False, "1 s after switching off")
+    board.wait_until("outputs", lambda r: r["fans"]["on"], 4, "the fans switching on")
+    fans_released(board)
+    outputs_off(board)
+    board.ok("fans on 3")
+    check(board.ok("outputs")["fans"]["on"], "fans did not switch on")
+    board.sleep(4)
+    outputs_off(board)
+
+
+def wait_uptime(board, ms):
+    """Returns the board's uptime, once it is at least ms."""
+    last = 0
+    while True:
+        uptime = board.ok("status")["uptime_ms"]
+        # Also what ends the wait on a board that keeps restarting.
+        check(uptime >= last, "the board restarted by itself")
+        last = uptime
+        if uptime >= ms:
+            return uptime
+        board.sleep(min((ms - uptime) / 1000.0, 1.0))
+
+
+def mister_state(board, on, reason, when):
+    state = board.ok("outputs")["mister"]
+    check(state["on"] == on and state["reason"] == reason,
+          "%s: expected on=%s reason=%s, got %s" % (when, on, reason, state))
+
+
+@mister_case
+def mister_limits(board):
+    board.reboot()
+    board.ok("mister on 100")
+    mister_state(board, False, "boot-rest", "just after boot")
+    wait_uptime(board, 26000)
+    mister_state(board, False, "boot-rest", "near the end of the boot rest")
+    board.wait_until("outputs", lambda r: r["mister"]["on"], 10, "the mister after the boot rest")
+    started = board.ok("status")["uptime_ms"]  # at most 0.5 s after it switched on
+    left_alone(board, "fans")
+    wait_uptime(board, started + 57000)
+    mister_state(board, True, "none", "within the run limit")
+    wait_uptime(board, started + 62000)
+    mister_state(board, False, "max-run", "past the run limit")
+    board.ok("mister off")
+    board.ok("mister on 100")
+    mister_state(board, False, "max-run", "asked again during the rest")
+    wait_uptime(board, started + 86000)
+    mister_state(board, False, "max-run", "near the end of the rest")
+    wait_uptime(board, started + 95000)
+    mister_state(board, True, "none", "after the rest")
+
+    board.ok("mister off")  # while it runs
+    mister_state(board, False, "none", "switched off")
+    check(not board.ok("outputs")["mister"]["requested"], "off left the mister requested")
+    stopped = board.ok("status")["uptime_ms"]
+    board.ok("mister on 40")
+    mister_state(board, False, "rest", "asked again after a stop")
+    wait_uptime(board, stopped + 26000)
+    mister_state(board, False, "rest", "near the end of the rest after a stop")
+    wait_uptime(board, stopped + 32000)
+    mister_state(board, True, "none", "after the rest")
+    wait_uptime(board, stopped + 37000)
+    mister_state(board, True, "none", "before the request expires")
+    wait_uptime(board, stopped + 44000)
+    state = board.ok("outputs")["mister"]
+    check(not state["requested"] and not state["on"], "a 40 s request did not expire: %s" % state)
+
+    board.ok("mister on 60")
+    board.wait_until("outputs", lambda r: r["mister"]["on"], 35, "the mister after the rest")
+    board.reboot()  # in the middle of a run
+    outputs_off(board)
+    board.ok("mister on 5")
+    mister_state(board, False, "boot-rest", "after a reboot during a run")
+
+
+MALFORMED = (
+    b"nonsense\n",
+    b"fans on\r\n",
+    b"fans on 601\r",
+    b"mister on 121\n",
+    b"inject reading 1\n",
+    b"x" * 300 + b"\n",
+    b"\x00\xff\xfe\n",
+)
+
+
+@case
+def malformed_commands(board):
+    for line in MALFORMED:
+        replies = board.send_raw(line)
+        check(len(replies) == 1 and not replies[0]["ok"],
+              "%r should get one rejection, got %s" % (line[:20], replies))
+    check(board.send_raw(b"\r\n\n\r") == [], "empty lines got a reply")
+    check(board.send_raw(b"stat") == [], "half a line got a reply")
+    replies = board.send_raw(b"us\r\n")
+    check(len(replies) == 1 and replies[0]["ok"], "the other half did not run: %s" % replies)
+    outputs_off(board)
+    check(board.ok("sensor")["source"] == "real", "something got injected")
+
+
+@case
+def reboot_recovers(board):
+    board.ok("inject reading 21 50")
+    status = board.reboot()
+    check(status["sensor_source"] == "real", "a fake reading survived the reboot")
+    board.wait_until("sensor", lambda r: r["state"] == "ok", 20, "a good read")
+
+
+@case
+def reboot_during_a_run(board):
+    fans_released(board)
+    board.ok("fans on 600")
+    check(board.ok("outputs")["fans"]["on"], "fans did not switch on")
+    board.reboot()
+    outputs_off(board)
+
+
+def polarity(board, ask, out):
+    """Guided check of Board::kRelayOnLevel. Returns an exit code; the caller switches all off."""
+
+    def yes(question):
+        return ask(question + " [y/N] ").strip().lower().startswith("y")
+
+    out("If the polarity is wrong, \"off\" switches a relay ON, so nothing may be plugged in.")
+    if not yes("Are the mister AND the fans unplugged from their relays?"):
+        out("Unplug them and run this again.")
+        return 2
+    board.ok("mister off")
+    fans_released(board)
+    if not yes("Both are requested off. Are BOTH relays released (relay LEDs dark)?"):
+        out("If both are energised, the polarity is inverted: change kRelayOnLevel in "
+            "include/board.h, upload and run this again. If only one is, check its wiring.")
+        return 1
+
+    def switched(name, pin):
+        """True, or the exit code to stop with."""
+        if yes("Did the %s relay (%s), and only it, switch on?" % (name, pin)):
+            return True
+        if not board.ok("outputs")[name]["on"]:
+            out("It had already switched off by itself. Run this again.")
+            return 2
+        out("Check which pin the %s relay is wired to." % name)
+        return 1
+
+    board.ok("fans on 600")
+    answer = switched("fans", "GPIO5")
+    if answer is not True:
+        return answer
+    board.ok("fans off")
+    out("Waiting for the mister's rest to end (up to 30 s)...")
+    board.ok("mister on 90")  # up to 30 s of rest, then a full 60 s run
+    board.wait_until("outputs", lambda r: r["mister"]["on"], 45, "the mister switching on")
+    answer = switched("mister", "GPIO6")
+    if answer is not True:
+        return answer
+    out("The relay polarity and wiring are right.")
+    return 0

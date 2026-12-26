@@ -23,4 +23,28 @@ blank line gets no reply. Lines over 95 characters and non-ASCII bytes are rejec
 Requests go through `OutputGuard` and expire on their own. `off` withdraws the console's request; it does not forbid
 the output to anyone else.
 
-**Adding a verb:** a handler and a row in `kVerbs` (`include/console.h`), tests in `test_console.cpp`, a row here.
+**Adding a verb:** a handler and a row in `kVerbs` (`include/console.h`), tests in `test_console.cpp`, a row here and,
+if it needs the board, a case in `tools/hardware-tests/cases.py`.
+
+## Board tests
+
+**Unplug the mister and the fans until the polarity check has passed:** if the polarity is wrong, "off" is on.
+
+```
+$py = "$env:USERPROFILE\.platformio\penv\Scripts\python.exe"   # it has pyserial
+& $py tools/hardware-tests/run.py --polarity        # guided relay check, first
+& $py tools/hardware-tests/run.py                   # all cases but the mister's
+& $py tools/hardware-tests/run.py fans banner       # by name (--list)
+& $py tools/hardware-tests/run.py --allow-mister    # also runs the mister: water in the tank, about 4 min
+& $py tools/hardware-tests/run.py --upload          # flash first; never without this flag
+```
+
+`--port COMx` picks the port. Close the serial monitor first. Exit code: 0 passed, 1 a case or check failed, 2 nothing
+could be run or a polarity answer came too late, 130 interrupted. `--polarity` does not upload: flash first, with
+everything unplugged.
+
+Every case ends by switching everything off, and Ctrl+C waits for that. If the board does not confirm, a warning says
+what may still be on; "off" is confirmed by reading the state back. A killed harness (window closed, Ctrl+Break) says nothing: the requests then expire on the board.
+
+The harness's own tests need no board: `& $py -m unittest discover -s tools/hardware-tests`. They run the cases against
+`firmware-sim.cpp`, the real console and guard on a virtual clock, built with the machine's `g++`.
