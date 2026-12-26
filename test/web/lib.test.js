@@ -54,9 +54,9 @@ test('steps stay within the limits and on the grid', () => {
 test('events in words', () => {
     assert.equal(Lib.eventText({ kind: 'pulse', reason: 'pulse', seconds: 10 }), 'Mist pulse, 10 sec');
     assert.equal(Lib.eventText({ kind: 'fault-end', fault: 'tank', fake: true }), 'Water tank probably empty: cleared (test)');
-    const defs = { target: { unit: '%RH', meaning: 'target humidity' } };
+    const defs = { target: { unit: '%RH', group: 'humidity', meaning: 'target' } };
     assert.equal(Lib.eventText({ kind: 'setting', name: 'target', before: 85, after: 90, by: 'telegram', who: 'A' }, defs),
-        'Target humidity: changed from 85% to 90% by A');
+        'Humidity, target: changed from 85% to 90% by A');
     assert.equal(Lib.eventText({ kind: 'outage', seconds: 0 }), 'Power was out, length unknown');
 });
 
@@ -79,6 +79,18 @@ test('chart ages all come from the box now', () => {
 test('a clock set since the chart loaded leaves no ages', () => {
     const say = Lib.chartAges({ start: 100, end: 3700, clock: false, dated: false }, 1798269833, true, '');
     assert.deepEqual([say.from, say.to, say.latest, say.point({ x: 200 })], ['', '', 'Latest', 'Time unknown']);
+});
+
+test('settings: a threshold stays with what it sets off', () => {
+    const def = (name, group = 'humidity') => ({ name, group, meaning: name });
+    const names = list => Lib.settingBlocks(list).map(b => [b.title, b.rows.map(r => r.def.name)]);
+    assert.deepEqual(names(['target', 'dry_below', 'very_dry_below', 'topup_pulse', 'dry_pulse', 'emergency_pulse', 'settle'].map(n => def(n))), [
+        ['Slightly dry', ['target', 'topup_pulse']], ['Dry', ['dry_below', 'dry_pulse']],
+        ['Very dry', ['very_dry_below', 'emergency_pulse']], ['After each mist', ['settle']]]);
+    assert.deepEqual(names(['cold_limit', 'dry_limit', 'dry_time'].map(n => def(n, 'alerts'))),
+        [['Too dry', ['dry_limit', 'dry_time']], ['', ['cold_limit']]]);
+    assert.equal(Lib.settingName(def('mist time', 'sensor')), 'Without a sensor, mist time');
+    assert.equal(Lib.groupName('fresh-air'), 'Fresh air');
 });
 
 test('the fan burst after mist is not listed', () => {

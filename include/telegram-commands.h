@@ -290,7 +290,7 @@ inline const char* groupAt(uint32_t setting)
         case 21:
             return "Mister safety and manual use";
         case 24:
-            return "Alerts";
+            return "Alert when";
         case 28:
             return "Light";
     }

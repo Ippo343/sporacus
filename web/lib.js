@@ -105,6 +105,35 @@ const Lib = (() => {
         return Math.round(Math.min(def.max, Math.max(def.min, next)) * 10) / 10;
     }
 
+    const GROUPS = { tank: 'Water tank', sensor: 'Without a sensor', alerts: 'Alert when' };
+    const groupName = g => GROUPS[g] || capital(g.replace(/-/g, ' '));
+    // A setting's name where its heading is missing: the event log and the reports.
+    const settingName = def => def.group ? groupName(def.group) + ', ' + def.meaning : capital(def.meaning);
+
+    // A threshold and what it sets off stay together, under labels that read as one.
+    const PAIRS = [
+        ['Slightly dry', 'target', 'Below target', 'topup_pulse', 'mist for'],
+        ['Dry', 'dry_below', 'Below', 'dry_pulse', 'mist for'],
+        ['Very dry', 'very_dry_below', 'Below', 'emergency_pulse', 'mist for'],
+        ['Too dry', 'dry_limit', 'Drier than', 'dry_time', 'for at least']
+    ];
+    // One heading's settings as blocks of {title, boxed, rows: [{def, label}]}.
+    function settingBlocks(defs) {
+        const left = new Map(defs.map(d => [d.name, d]));
+        const out = [];
+        for (const [title, a, aLabel, b, bLabel] of PAIRS) {
+            if (!left.has(a) || !left.has(b)) continue;
+            out.push({ title, boxed: true, rows: [{ def: left.get(a), label: aLabel }, { def: left.get(b), label: bLabel }] });
+            left.delete(a);
+            left.delete(b);
+        }
+        if (left.size) out.push({
+            title: out.length && defs[0].group === 'humidity' ? 'After each mist' : '', boxed: false,
+            rows: [...left.values()].map(def => ({ def, label: capital(def.meaning) }))
+        });
+        return out;
+    }
+
     const FAULTS = {
         sensor: 'Sensor failed', tank: 'Water tank probably empty', cold: 'Too cold', hot: 'Too hot',
         dry: 'Too dry', crashes: 'Repeated crashes', storage: 'Saved data damaged'
@@ -148,7 +177,7 @@ const Lib = (() => {
             case 'fault': text = faultName(e.fault); break;
             case 'fault-end': text = faultName(e.fault) + ': cleared'; break;
             case 'setting':
-                text = capital(defs[e.name] ? defs[e.name].meaning : e.name.replace(/_/g, ' ')) + ': changed from ' +
+                text = (defs[e.name] ? settingName(defs[e.name]) : capital(e.name.replace(/_/g, ' '))) + ': changed from ' +
                     settingText(e.name, e.before) + ' to ' + settingText(e.name, e.after) +
                     (e.by === 'telegram' ? ' by ' + (e.who || 'Telegram') : e.by === 'console' ? ' over USB' : '');
                 break;
@@ -342,7 +371,7 @@ const Lib = (() => {
     return {
         MONTHS, parts, clock, day, longDay, dateTime, dateSpan, when, inputDate, dateFromInput,
         duration, ago, hours, grams, number, capital, flushName, signal, bytes, oneLine, setting, stepped,
-        faultName, FAULTS, chartAges, listed, eventText, placePoints, scale, path, humidityAxis, temperatureAxis,
+        faultName, FAULTS, groupName, settingName, settingBlocks, chartAges, listed, eventText, placePoints, scale, path, humidityAxis, temperatureAxis,
         nearest, backoff, pages, Client
     };
 })();

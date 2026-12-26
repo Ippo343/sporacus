@@ -122,6 +122,9 @@ input,textarea,select{width:100%;min-height:48px;padding:10px 14px;border-radius
 .row,.kv{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;min-height:48px;border-bottom:1px solid var(--line)}
 .row:last-child,.kv:last-child,.row.last{border-bottom:0}
 .setting .small:empty{display:none}
+.pair{background:var(--field);border-radius:12px;padding:8px 12px 0}
+.pair .row{border-color:var(--edge)}
+.pair .row:last-child{border-bottom:0}
 .stepper{display:flex;align-items:center;gap:2px;flex:none}
 .value{width:72px;min-height:44px;background:none;border:0;border-radius:8px;color:var(--ink);font:700 15px Arial,Helvetica,sans-serif;cursor:pointer;padding:0}
 .switch{width:56px;height:44px;padding:6px 0;border:0;background:transparent;cursor:pointer;flex:none}

@@ -339,7 +339,7 @@
             const used = h('details', { class: 'card' }, h('summary', null, 'Settings used'),
                 parts.settings.items.map(([name, value]) => {
                     const def = app.defs[name];
-                    return h('div', { class: 'kv' }, h('div', { class: 'muted' }, def ? Lib.capital(def.meaning) : name), h('strong', null, def ? Lib.setting(def, value) : String(value)));
+                    return h('div', { class: 'kv' }, h('div', { class: 'muted' }, def ? Lib.settingName(def) : name), h('strong', null, def ? Lib.setting(def, value) : String(value)));
                 }));
 
             fill(body, stats, harvests, final, charts,
