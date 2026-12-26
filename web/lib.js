@@ -5,16 +5,20 @@ const Lib = (() => {
         'September', 'October', 'November', 'December'];
     const pad = n => String(n).padStart(2, '0');
 
+    // Building one is costly, and a list of events asks for hundreds.
+    const formats = {};
+    const format = zone => formats[zone] || (formats[zone] = new Intl.DateTimeFormat('en-GB', {
+        timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric',
+        day: 'numeric', hour: 'numeric', minute: 'numeric'
+    }));
+
     // Calendar fields of a unix time in the box's zone; the phone's own when none is set.
     function parts(t, zone) {
         const date = new Date(t * 1000);
         if (zone) {
             try {
                 const out = {};
-                for (const p of new Intl.DateTimeFormat('en-GB', {
-                    timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric',
-                    day: 'numeric', hour: 'numeric', minute: 'numeric'
-                }).formatToParts(date)) out[p.type] = +p.value;
+                for (const p of format(zone).formatToParts(date)) out[p.type] = +p.value;
                 return { y: out.year, m: out.month, d: out.day, H: out.hour % 24, M: out.minute };
             } catch (e) { /* a zone this browser does not know */ }
         }

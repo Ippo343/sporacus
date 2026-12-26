@@ -90,7 +90,7 @@
         const key = h('span');
         const el = UI.card(null, UI.heading('Humidity, last hour', UI.link('#history', 'History', { class: 'more' })), svg,
             h('div', { class: 'key' }, h('span', { class: 'dash' }), key));
-        let points = null, loading = false, last = 0;
+        let points = null, loading = false, last = 0, drawn = '';
         const known = () => app.state.time !== 0;
         const now = () => app.state.time || app.state.uptime_s;
         async function load() {
@@ -131,8 +131,11 @@
                     const prev = points[points.length - 1];
                     points.push({ x: now(), h: state.sensor.humidity, gap: !prev || now() - prev.x > 90, clock: known() });
                     points = points.filter(p => p.x >= now() - 3600);
+                    drawn = '';
                 }
-                draw();
+                // Not rebuilt every second: it moves a pixel in twelve.
+                const next = [app.defs.target && app.defs.target.value, state.sensor.trusted_min, state.sensor.trusted_max, known()].join();
+                if (next !== drawn) { drawn = next; draw(); }
             }
         };
     }
