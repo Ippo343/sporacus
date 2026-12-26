@@ -173,7 +173,11 @@ class Persistence
                uint32_t& storedSize)
     {
         if (size == storedSize && std::memcmp(data, stored, size) == 0) return true;
-        if (!record.save(mStore, data, size)) return false;
+        if (!record.save(mStore, data, size))
+        {
+            storedSize = 0;  // one copy may hold it: whatever is wanted next is written
+            return false;
+        }
         std::memcpy(stored, data, size);
         storedSize = size;
         return true;
