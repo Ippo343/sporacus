@@ -98,6 +98,15 @@ The UI always shows the current reason, see "Explaining itself".
 
 Fans and mister stay off until a grow is started. Live readings and manual override still work.
 
+### Settings
+
+- Every number in the control rules is a setting with a default, not a constant. Changes apply at once, no restart.
+- Each is defined once, with its default, limits and step. Validation, storage, console and web page all use that.
+- The app shows the everyday ones (see the mockups). The rest, such as band limits and empty-tank limits, can be changed
+  from the console. **(split proposed)**
+- "Longest mist run" and rest are settings too, but `OutputGuard`'s absolute limits (120 s, 10 s) are fixed in code on
+  purpose. The guard can't be changed at runtime yet: to be added with settings storage.
+
 ### Explaining itself
 
 So nobody has to remember the rules, and friends can look them up instead of asking.
