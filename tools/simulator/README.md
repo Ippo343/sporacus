@@ -14,6 +14,11 @@ g++ -std=c++17 -O2 -Wall -Wextra -Werror -static -I include tools/simulator/simu
 It prints a summary. The same scenarios are tested in `test/test_native_suite/test_simulator.cpp`.
 The test scenarios also cut the power (`Simulation::powerCut`): the board then starts from what it had saved.
 
+## The long random run
+
+`soak.cpp` runs the whole box through random faults and power cuts and checks its invariants (`test/support/soak.h`):
+`g++ -std=c++17 -O2 -Wno-stringop-truncation -static -I include -I test/support tools/simulator/soak.cpp -o .pio/soak.exe`, then `.pio\soak.exe <first seed> <days> <seeds>`.
+
 ## The app's development server
 
 `web-sim.cpp` puts the same core behind [`docs/web-api.md`](../../docs/web-api.md), on `127.0.0.1`
