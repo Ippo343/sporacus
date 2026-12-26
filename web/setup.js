@@ -232,7 +232,7 @@
             const list = wifi ? wifi.saved : [];
             fill(saved, h('h3', null, 'Saved networks' + (wifi ? ' (' + list.length + ')' : '')), list.map(n => h('div', { class: 'row' },
                 h('div', { class: 'grow1' }, h('div', { class: 'wrap' }, n.ssid), h('div', { class: 'small' }, n.failed ? 'Failed: ' + n.failed.replace('-', ' ') : n.open ? 'Open network' : '')),
-                UI.button('Remove', () => UI.confirm('Remove this network?', 'Sporacus forgets “' + n.ssid + '”. If it is the one in use, it disconnects.', 'Remove', async () => {
+                UI.button('Remove', () => UI.confirm('Remove this network?', 'Sporacus forgets “' + n.ssid + '”. If it is the one in use, it stays connected until that connection drops.', 'Remove', async () => {
                     await app.send('wifi_remove', { ssid: n.ssid, confirm: true });
                     load();
                 }), { class: 'tight', 'aria-label': 'Remove ' + n.ssid }))), wifi && !list.length ? UI.muted('None yet.') : null);
