@@ -7,6 +7,7 @@
 #include "../support/grow-rig.h"
 #include "../support/registry.h"
 #include "event-recorder.h"
+#include "http-conditional.h"
 #include "web-csv.h"
 #include "web-hub.h"
 #include "web-inbox.h"
@@ -356,6 +357,18 @@ TEST(a_grow_is_kept_finished_and_read_back_as_a_report)
     TEST_ASSERT_TRUE(web->ok("{\"cmd\":\"report_delete\",\"n\":1,\"confirm\":true}"));
     web->board.idle(3);
     TEST_ASSERT_FALSE(has(web->send("{\"cmd\":\"reports\"}"), "\"n\":1,"));
+}
+
+TEST(the_app_is_not_sent_again_to_whoever_has_it)
+{
+    const char* tag = "\"0123456789abcdef\"";
+    for (const char* had : {"\"0123456789abcdef\"", "W/\"0123456789abcdef\"", "*",
+                            "\"old\", \"0123456789abcdef\"", " \"old\" ,W/\"0123456789abcdef\" "})
+        TEST_ASSERT_TRUE_MESSAGE(HttpConditional::ifNoneMatch(had, tag), had);
+    for (const char* had :
+         {"", "\"old\"", "0123456789abcdef", "\"0123456789abcdef\"x", "\"0123456789abcde\"", " , "})
+        TEST_ASSERT_FALSE_MESSAGE(HttpConditional::ifNoneMatch(had, tag), had);
+    TEST_ASSERT_FALSE(HttpConditional::ifNoneMatch(nullptr, tag));
 }
 
 TEST(history_comes_in_pages_that_neither_lose_nor_repeat)

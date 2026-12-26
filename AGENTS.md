@@ -20,7 +20,7 @@ flash layout and build order.
 | finishing a branch | [`.claude/skills/prep-pr/SKILL.md`](.claude/skills/prep-pr/SKILL.md) |
 
 Otherwise search: headers `include/<topic>.h`, implementations `src/<topic>.cpp`, tests `test/**/test_<topic>.cpp`. The web app is `web/`
-(no build step, embedded in flash), its tests `test/web/`.
+(embedded in flash as one page, `build-scripts/web_bundle.py`), its tests `test/web/`.
 
 ## Invariants
 

@@ -2,13 +2,14 @@
 behind HTTP and a WebSocket on 127.0.0.1, speaking docs/web-api.md. Standard library only; needs
 g++ on the PATH.
 
-    python tools/simulator/web-server.py [scenario] [--speed 60] [--port 8080] [--static DIR]
+    python tools/simulator/web-server.py [scenario] [--speed 60] [--port 8080] [--static <web folder>]
 """
 
 import argparse
 import base64
 import hashlib
 import http.server
+import importlib.util
 import os
 import struct
 import subprocess
@@ -23,8 +24,10 @@ PROGRAM = os.path.join(ROOT, ".pio", "web-sim.exe" if os.name == "nt" else "web-
 SCENARIOS = ("normal", "dry", "tank", "dead-sensor", "no-grow", "reports", "wifi-setup")
 MAX_MESSAGE = 1023  # WebApi::kMessageSize less its end
 TICK_S = 0.1
-TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
-         ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png"}
+_SPEC = importlib.util.spec_from_file_location(
+    "web_bundle", os.path.join(ROOT, "build-scripts", "web_bundle.py"))
+web_bundle = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(web_bundle)
 
 
 def build():
@@ -137,11 +140,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def reply(self, status, body=b"", kind="text/plain", headers=()):
+    def reply(self, status, body=b"", kind="text/plain", headers=(), length=None):
         self.send_response(status)
-        self.send_header("Content-Type", kind)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        if status != 304:
+            self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body) if length is None else length))
+        # "no-cache": kept, but asked about every time.
+        self.send_header("Cache-Control", "no-cache")
         for name, value in headers:
             self.send_header(name, value)
         self.end_headers()
@@ -158,7 +163,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif url.path.startswith("/csv/"):
             self.csv(url.path[5:], urllib.parse.parse_qs(url.query).get("n", ["0"])[0])
         else:
-            self.file(url.path)
+            self.page(url.path)
 
     def csv(self, what, number):
         if what not in ("fine", "medium", "coarse", "events", "report") or not number.isdigit():
@@ -172,16 +177,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.reply(200, body, "text/csv; charset=utf-8", [
             ("Content-Disposition", 'attachment; filename="sporacus-%s.csv"' % what)])
 
-    def file(self, path):
-        folder = self.server.static
-        if folder:
-            name = os.path.realpath(os.path.join(folder, path.lstrip("/") or "index.html"))
-            if name.startswith(os.path.realpath(folder) + os.sep) and os.path.isfile(name):
-                with open(name, "rb") as file:
-                    self.reply(200, file.read(),
-                               TYPES.get(os.path.splitext(name)[1], "application/octet-stream"))
-                return
-        self.reply(404, b"not found")
+    def page(self, path):
+        """The app as the board serves it, built anew from the sources on every request."""
+        if path not in ("/", "/index.html"):
+            self.reply(404, b"not found")
+            return
+        try:
+            data, tag = web_bundle.build(self.server.static)
+        except (OSError, ValueError) as failure:
+            self.reply(500, str(failure).encode("utf-8"))
+            return
+        had = self.headers.get("If-None-Match", "").encode("latin-1").hex()
+        headers = [("ETag", tag), ("Vary", "Accept-Encoding")]
+        if self.server.sim.command("cached %s %s" % (had or "00", tag)) == ["ok"]:
+            self.reply(304, headers=headers, length=len(data))
+        else:
+            self.reply(200, data, "text/html; charset=utf-8",
+                       headers + [("Content-Encoding", "gzip")])
 
     def websocket(self, host):
         sim = self.server.sim
@@ -278,7 +290,7 @@ def main():
     parser.add_argument("scenario", nargs="?", default="normal", choices=SCENARIOS)
     parser.add_argument("--speed", type=int, default=1, help="simulated seconds per second")
     parser.add_argument("--port", type=int, default=8080)
-    parser.add_argument("--static", help="a folder of files to serve")
+    parser.add_argument("--static", help="the app's sources, instead of web/")
     args = parser.parse_args()
     server = serve(args.scenario, args.speed, args.port, args.static)
     print("http://127.0.0.1:%d  (ws://127.0.0.1:%d/ws), Ctrl+C to stop" %

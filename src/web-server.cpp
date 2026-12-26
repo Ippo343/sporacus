@@ -14,6 +14,7 @@
 #include <optional>
 
 #include "history-task.h"
+#include "http-conditional.h"
 #include "net.h"
 #include "serial-console.h"
 #include "telegram-task.h"
@@ -154,24 +155,23 @@ void onSocket(AsyncWebSocket*, AsyncWebSocketClient* client, AwsEventType type, 
         onData(client, *static_cast<const AwsFrameInfo*>(arg), data, static_cast<uint32_t>(length));
 }
 
-void sendFile(AsyncWebServerRequest* request, const char* path)
+// Asked for again every time, answered 304 while the firmware's app is the same.
+void sendPage(AsyncWebServerRequest* request)
 {
-    for (const WebFile& file : kWebFiles)
-    {
-        if (std::strcmp(path, file.path) != 0) continue;
-        // Asked for again every time, answered 304 while the firmware is the same.
-        const AsyncWebHeader* had = request->getHeader("If-None-Match");
-        const bool same = had != nullptr && had->value() == kWebTag;
-        AsyncWebServerResponse* response =
-            same ? request->beginResponse(304)
-                 : request->beginResponse(200, file.type, file.data, file.size);
-        if (!same) response->addHeader("Content-Encoding", "gzip");
-        response->addHeader("Cache-Control", "no-cache");
-        response->addHeader("ETag", kWebTag);
-        request->send(response);
-        return;
-    }
-    request->send(404, "text/plain", "not found");
+    const AsyncWebHeader* had = request->getHeader("If-None-Match");
+    const bool same = had != nullptr && HttpConditional::ifNoneMatch(had->value().c_str(), kWebTag);
+    AsyncWebServerResponse* response =
+        same ? request->beginResponse(304)
+             : request->beginResponse(200, "text/html; charset=utf-8", kWebPage, sizeof(kWebPage));
+    // A 304 carries the length of the 200 it stands for; the library's own default is 0.
+    if (same)
+        response->setContentLength(sizeof(kWebPage));
+    else
+        response->addHeader("Content-Encoding", "gzip");
+    response->addHeader("Cache-Control", "no-cache");
+    response->addHeader("ETag", kWebTag);
+    response->addHeader("Vary", "Accept-Encoding");
+    request->send(response);
 }
 
 void sendCsv(AsyncWebServerRequest* request, const char* what)
@@ -248,8 +248,10 @@ void onRequest(AsyncWebServerRequest* request)
     }
     else if (std::strncmp(path, "/csv/", 5) == 0)
         sendCsv(request, path + 5);
+    else if (std::strcmp(path, "/") == 0 || std::strcmp(path, "/index.html") == 0)
+        sendPage(request);
     else
-        sendFile(request, std::strcmp(path, "/") == 0 ? "/index.html" : path);
+        request->send(404, "text/plain", "not found");
 }
 
 // Everything but the socket. A handler of its own, and "trivial": the library then skips a

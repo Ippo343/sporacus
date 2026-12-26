@@ -1,9 +1,12 @@
 """The whole of docs/web-api.md against the development server: the firmware's own core on a model
 of the box. Needs g++ to build it, as test_harness.py does."""
 
+import gzip
 import http.client
 import importlib.util
 import os
+import shutil
+import tempfile
 import time
 import unittest
 
@@ -26,6 +29,74 @@ def get(server, path, host=None):
     body = response.read().decode("utf-8")
     connection.close()
     return response, body
+
+
+def fetch(server, path, **headers):
+    connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=10)
+    connection.request("GET", path, headers=headers)
+    response = connection.getresponse()
+    body = response.read()
+    connection.close()
+    return response, body
+
+
+class App(unittest.TestCase):
+    """The one page the firmware embeds, served as the board serves it."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.web = os.path.join(folder.name, "web")
+        shutil.copytree(web_server.WEB, self.web)
+
+    def change(self, name, old, new):
+        with open(os.path.join(self.web, name), encoding="utf-8") as file:
+            text = file.read()
+        self.assertIn(old, text)
+        with open(os.path.join(self.web, name), "w", encoding="utf-8") as file:
+            file.write(text.replace(old, new))
+
+    def test_it_is_one_page_sent_once(self):
+        server = web_server.serve("normal", static=self.web)
+        self.addCleanup(web_server.stop, server)
+        first, body = fetch(server, "/")
+        self.assertEqual(first.status, 200)
+        page = gzip.decompress(body).decode()
+        self.assertNotIn('<script src', page)
+        self.assertNotIn('rel="stylesheet"', page)
+        self.assertIn("App.start();", page)
+        self.assertGreater(page.index("<script>"), page.index('id="sheet"'))
+        self.assertEqual(first.getheader("Content-Encoding"), "gzip")
+        self.assertEqual(first.getheader("Cache-Control"), "no-cache")
+        self.assertEqual(first.getheader("Vary"), "Accept-Encoding")
+        tag = first.getheader("ETag")
+        again, nothing = fetch(server, "/index.html", **{"If-None-Match": 'W/"x", ' + tag})
+        self.assertEqual((again.status, nothing), (304, b""))
+        for name in ("ETag", "Cache-Control", "Content-Length", "Vary"):
+            self.assertEqual(again.getheader(name), first.getheader(name), name)
+        self.assertEqual(fetch(server, "/app.js")[0].status, 404)
+        self.change("start.js", "App.start();", "App.start(); // changed")
+        new, _ = fetch(server, "/", **{"If-None-Match": tag})
+        self.assertEqual(new.status, 200)
+        self.assertNotEqual(new.getheader("ETag"), tag)
+
+    def refused(self, error=ValueError):
+        with self.assertRaises(error):
+            web_server.web_bundle.build(self.web)
+
+    def test_what_would_be_fetched_fails_the_build(self):
+        self.change("index.html", "</body>", '<img src="logo.png"></body>')
+        self.refused()
+
+    def test_a_missing_file_fails_the_build(self):
+        os.remove(os.path.join(self.web, "lib.js"))
+        self.refused(FileNotFoundError)
+
+    def test_a_script_that_would_end_early_fails_the_build(self):
+        self.change("start.js", "App.start();", "App.start('</SCRIPT>');")
+        self.refused()
+        self.change("start.js", "App.start('</SCRIPT>');", "App.start(); // <!--")
+        self.refused()
 
 
 class Server(unittest.TestCase):
