@@ -402,7 +402,7 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
    | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**done 2026-12-26**), then events and clearing (**done 2026-12-26**) |
    | 2 | Explanation texts (**done 2026-12-26**), then simulator (**done 2026-12-26**) | WiFi, access point, clock (**done 2026-12-26**) |
    | 3 | Saved settings, grow state, power-cut recovery (**done 2026-12-26**) | Faults and status light (**done 2026-12-26**); Telegram alerts (**done 2026-12-26**); Telegram commands (**done 2026-12-26**) |
-   | 4 | Grow lifecycle: diary, harvests, reports (**done 2026-12-26**); learned misting (**running**) | Web server and its data interface |
+   | 4 | Grow lifecycle: diary, harvests, reports (**done 2026-12-26**); learned misting (**done 2026-12-26**) | Web server and its data interface (**running**) |
    | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups |
 
    If one lane is ahead, it may start its next task early when nothing it needs is missing.
@@ -446,6 +446,8 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
 - **Diary limits per grow:** 100 notes of up to 240 characters, 128 pickings.
 - **The oldest harvest report goes only once the new one is safely written.** This uses 16 KB of spare flash.
 - **If a harvest report can't be written, the grow goes on** and misting resumes, with an error shown.
+- **Learned misting leaves out hours with fans or mister switched by hand**, since both change how much mist the box needs.
+- **After a restart with a dead sensor**, the first mist pulse comes after half the usual wait, since nobody knows when it last misted.
 
 ### Simulator findings, for the user to decide
 
@@ -457,4 +459,8 @@ From simulated weeks with guessed box and sensor constants. Nothing was changed.
 - **Fresh air can start while the mister is switched on by hand.** Kept as it is: whoever switches it on is looking at the box.
 - Defaults otherwise look sound: average humidity 93 % in a normal room (55 %) and 91 % in a very dry one (30 %), at or above 85 % for
   98 % and 95 % of the time, and never more than 34 min without fresh air.
-- With a dead sensor and the fixed timer, the box fell to 63 %. The learned misting (round 4) should do better.
+- With a dead sensor for 3 days, learned misting keeps a normal room (55 %) at 91 % on average, lowest 81 %. The fixed timer gave 69 % and 63 %.
+- In a very dry room (30 %) learned misting reaches 79 % on average, lowest 67 %, because "never more than 10 s every 5 min" holds it back:
+  the healthy box mists 3463 s a day there and blind it may only do 2880 s. To decide: raise that limit?
+- The fixed timer (10 s every 20 min), used only in the first 6 hours of a grow, is too little in every simulated room but a humid one. To
+  decide: 10 s every 10 min?
