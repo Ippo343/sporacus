@@ -54,11 +54,13 @@
     function reading(name, color) {
         const value = h('span'), unit = h('span', { class: 'unit' }), sub = h('div', { class: 'small' });
         const big = h('div', { class: 'big' }, value, unit);
+        const el = UI.card({ class: 'reading' }, h('div', { class: 'label' }, h('span', { class: 'dot ' + color }), name), big, sub);
         return {
-            el: UI.card({ class: 'reading' }, h('div', { class: 'label' }, h('span', { class: 'dot ' + color }), name), big, sub),
-            set(v, u, note) {
+            el,
+            set(v, u, note, tone) {
                 text(value, v); text(unit, u); text(sub, note);
                 big.classList.toggle('words', v.length > 3);
+                for (const t of ['bad', 'warn', 'ok']) el.classList.toggle(t, t === tone);
             }
         };
     }
@@ -70,10 +72,12 @@
             if (overridden) await app.cmd('override', { output, mode: 'auto' });
             else override(output);
         }, { class: 'tight' });
+        const el = UI.card({ class: 'machine ' + output }, icon(iconName, 30), h('div', { class: 'grow1' }, title, why), button);
         return {
-            el: UI.card({ class: 'machine' }, h('div', { class: output }, icon(iconName, 30)), h('div', { class: 'grow1' }, title, why), button),
+            el,
             set(state) {
                 const o = state[output];
+                el.classList.toggle('on', o.on);
                 const paused = output === 'mister' && state.status.tank_empty && !o.on;
                 overridden = !!o.override;
                 text(title, name + ': ' + (paused ? 'paused' : o.on ? 'on' : 'off'));
@@ -168,16 +172,18 @@
                     hum.set('–', '', sensor.state === 'failed' ? 'Sensor not answering' : 'Waiting for the sensor');
                     temp.set('–', '', sensor.state === 'failed' ? 'Sensor not answering' : 'Waiting for the sensor');
                 } else {
-                    if (sensor.range === 'above') hum.set('Over ' + Lib.number(sensor.trusted_max), '%', 'Out of sensor range, which is fine');
-                    else if (sensor.range === 'below') hum.set('Under ' + Lib.number(sensor.trusted_min), '%', 'Out of sensor range: very dry');
+                    // Against the limits themselves: the alert only comes after minutes.
+                    const tone = Lib.humidityTone(sensor, app.defs, grow.on);
+                    if (sensor.range === 'above') hum.set('Over ' + Lib.number(sensor.trusted_max), '%', 'Out of sensor range, which is fine', tone);
+                    else if (sensor.range === 'below') hum.set('Under ' + Lib.number(sensor.trusted_min), '%', 'Out of sensor range: very dry', tone);
                     else {
                         const words = { fine: 'At or above your', 'top-up': 'Just under your', dry: 'Below your', emergency: 'Far below your' }[state.status.band];
-                        hum.set(String(Math.round(sensor.humidity)), '%', words && target !== null ? words + ' ' + Lib.number(target) + '% target' : '');
+                        const limit = app.defs.dry_limit && app.defs.dry_limit.value;
+                        hum.set(String(Math.round(sensor.humidity)), '%', grow.on && sensor.humidity < limit ? 'Too dry: under ' + Lib.number(limit) + '%'
+                            : words && target !== null ? words + ' ' + Lib.number(target) + '% target' : '', tone);
                     }
-                    // Against the limits themselves: the alert only comes after minutes.
-                    const limit = name => app.defs[name] && app.defs[name].value;
-                    const t = sensor.temperature_c;
-                    temp.set(String(Math.round(t)), ' °C', t > limit('hot_limit') ? 'Too hot' : t < limit('cold_limit') ? 'Too cold' : grow.on ? 'Normal' : '');
+                    temp.set(String(Math.round(sensor.temperature_c)), ' °C', Lib.temperatureWords(sensor, app.defs, grow.on),
+                        Lib.temperatureTone(sensor, app.defs, grow.on));
                 }
                 show(startCard, !grow.on);
                 text(say, state.status.say);

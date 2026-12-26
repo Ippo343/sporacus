@@ -1,4 +1,4 @@
-:root{--bg:#101311;--card:#1a1f1b;--line:#323a34;--ink:#f2f4f0;--mut:#aab4ac;--blue:#3987e5;--btn:#1c69b8;--org:#d95926;--blue-t:#7db4f2;--green:#2e7d32;--green-t:#7ccf82;--warn:#f0b25f;--field:#262c28;--edge:#47514a;--red-t:#ff9a92;--red:#b3372f}
+:root{--bg:#101311;--card:#1a1f1b;--line:#323a34;--ink:#f2f4f0;--mut:#aab4ac;--blue:#3987e5;--btn:#1c69b8;--org:#d95926;--blue-t:#7db4f2;--green:#2e7d32;--green-t:#7ccf82;--warn:#f0b25f;--field:#262c28;--edge:#47514a;--red-t:#ff9a92;--yellow:#f2d24b;--alarm:#f4564a;--red:#b3372f}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{background:var(--bg);color-scheme:dark}
@@ -58,7 +58,10 @@ nav{position:fixed;left:0;right:0;bottom:0;z-index:4;height:68px;background:#161
 nav a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-decoration:none;font-size:12px;font-weight:700;color:var(--mut)}
 nav a[aria-current]{color:var(--ink)}
 nav a[aria-current] .icon{color:var(--warn)}
-.reading{gap:4px;padding:14px}
+.reading{gap:4px;padding:13px;border-width:2px}
+.reading.ok{border-color:var(--green-t)}
+.reading.warn{border-color:var(--yellow)}
+.reading.bad{border-color:var(--alarm)}
 .label,.key{display:flex;align-items:center;gap:8px;font-size:14px}
 .label{color:var(--mut)}
 .dot{width:10px;height:10px;border-radius:5px;flex:none}
@@ -76,9 +79,13 @@ nav a[aria-current] .icon{color:var(--warn)}
 .explain{padding-bottom:6px}
 .rulelink{display:flex;align-items:center;justify-content:space-between;min-height:44px;border-top:1px solid var(--line);padding-top:4px;font-weight:700;text-decoration:none}
 .more{font-size:14px;min-height:44px;display:flex;align-items:center;margin:-10px 0}
-.machine{flex-direction:row;align-items:center;padding:14px}
-.machine .fans{color:var(--green-t)}
-.machine .mister{color:var(--blue-t)}
+.machine{flex-direction:row;align-items:center;padding:13px;border-width:2px}
+.machine.fans{--own:var(--green-t)}
+.machine.mister{--own:var(--blue-t)}
+.machine>.icon{color:var(--own)}
+.machine.on{border-color:var(--own);animation:pulse 2.4s ease-in-out infinite}
+@keyframes pulse{50%{border-color:var(--line)}}
+body.stale .machine{animation:none}
 .chart{width:100%;height:auto;display:block}
 .chart.scrub{touch-action:pan-y;cursor:crosshair}
 .chart text{font-size:11px;fill:var(--mut)}

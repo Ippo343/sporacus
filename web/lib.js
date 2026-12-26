@@ -134,6 +134,28 @@ const Lib = (() => {
         return out;
     }
 
+    // A reading card's outline: 'bad' outside the alert limits, 'warn' near them, '' says nothing.
+    function humidityTone(sensor, defs, grow) {
+        if (!grow || sensor.state !== 'ok' || !defs.dry_limit || !defs.dry_below) return '';
+        if (sensor.range === 'above') return 'ok';
+        const h = sensor.humidity;
+        return sensor.range === 'below' || h < defs.dry_limit.value ? 'bad' : h < defs.dry_below.value ? 'warn' : 'ok';
+    }
+    function temperatureTone(sensor, defs, grow) {
+        if (!grow || sensor.state !== 'ok' || !defs.cold_limit || !defs.hot_limit) return '';
+        const t = sensor.temperature_c, cold = defs.cold_limit.value, hot = defs.hot_limit.value;
+        return t < cold || t > hot ? 'bad' : t <= cold + 1 || t >= hot - 1 ? 'warn' : 'ok';
+    }
+    // The same in words: colour is never the only sign. The limits themselves are fine.
+    function temperatureWords(sensor, defs, grow) {
+        const t = sensor.temperature_c;
+        const cold = defs.cold_limit && defs.cold_limit.value, hot = defs.hot_limit && defs.hot_limit.value;
+        if (t > hot) return 'Too hot';
+        if (t < cold) return 'Too cold';
+        if (temperatureTone(sensor, defs, grow) === 'warn') return hot - t <= t - cold ? 'Nearly too hot' : 'Nearly too cold';
+        return grow ? 'Normal' : '';
+    }
+
     const FAULTS = {
         sensor: 'Sensor failed', tank: 'Water tank probably empty', cold: 'Too cold', hot: 'Too hot',
         dry: 'Too dry', crashes: 'Repeated crashes', storage: 'Saved data damaged'
@@ -371,7 +393,8 @@ const Lib = (() => {
     return {
         MONTHS, parts, clock, day, longDay, dateTime, dateSpan, when, inputDate, dateFromInput,
         duration, ago, hours, grams, number, capital, flushName, signal, bytes, oneLine, setting, stepped,
-        faultName, FAULTS, groupName, settingName, settingBlocks, chartAges, listed, eventText, placePoints, scale, path, humidityAxis, temperatureAxis,
+        faultName, FAULTS, groupName, settingName, settingBlocks,
+        humidityTone, temperatureTone, temperatureWords, chartAges, listed, eventText, placePoints, scale, path, humidityAxis, temperatureAxis,
         nearest, backoff, pages, Client
     };
 })();

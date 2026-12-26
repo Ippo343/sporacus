@@ -95,6 +95,23 @@ test('settings: a threshold stays with what it sets off', () => {
     assert.equal(Lib.stepped({ unit: '%', step: 10, min: 0, max: 100 }, 30, 1), 40);
 });
 
+test('reading outlines: red outside the alert limits, yellow near them', () => {
+    const value = v => ({ value: v });
+    const defs = { dry_limit: value(75), dry_below: value(85), cold_limit: value(25), hot_limit: value(30) };
+    const at = (humidity, temperature_c, range = 'within') => ({ state: 'ok', humidity, temperature_c, range });
+    assert.deepEqual([74.9, 75, 84.9, 85].map(h => Lib.humidityTone(at(h, 27), defs, true)), ['bad', 'warn', 'warn', 'ok']);
+    assert.equal(Lib.humidityTone(at(90, 27, 'above'), defs, true), 'ok');
+    assert.equal(Lib.humidityTone(at(19, 27, 'below'), defs, true), 'bad');
+    assert.deepEqual([24.9, 25, 26, 26.1, 28.9, 29, 30, 30.1].map(t => Lib.temperatureTone(at(90, t), defs, true)),
+        ['bad', 'warn', 'warn', 'ok', 'ok', 'warn', 'warn', 'bad']);
+    assert.deepEqual([24, 25, 27, 30, 31].map(t => Lib.temperatureWords(at(90, t), defs, true)),
+        ['Too cold', 'Nearly too cold', 'Normal', 'Nearly too hot', 'Too hot']);
+    for (const tone of [Lib.humidityTone, Lib.temperatureTone]) {
+        assert.equal(tone(at(50, 40), defs, false), '');
+        assert.equal(tone({ state: 'failed' }, defs, true), '');
+    }
+});
+
 test('the fan burst after mist is not listed', () => {
     assert.equal(Lib.listed({ kind: 'fan-run', reason: 'spread' }), false);
     assert.equal(Lib.listed({ kind: 'fan-run', reason: 'fresh-air' }), true);
