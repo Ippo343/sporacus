@@ -286,11 +286,14 @@ TEST(test_persistence_the_reserved_values_come_back)
     MemStore store;
     {
         Board board(store);
+        startGrow(board, "g");
         board.persistence.reserved = {1234, 2};
+        board.persistence.reserved.learnedUsableS = 30000;
         TEST_ASSERT_TRUE(board.save());
     }
     Board board(store);
-    TEST_ASSERT_EQUAL_UINT32(1234, board.persistence.reserved.learnedFallbackS);
+    TEST_ASSERT_EQUAL_UINT32(1234, board.persistence.reserved.learnedMistS);
+    TEST_ASSERT_EQUAL_UINT32(30000, board.persistence.reserved.learnedUsableS);
     TEST_ASSERT_EQUAL_UINT8(2, board.persistence.reserved.finishStage);
 }
 
@@ -479,4 +482,96 @@ TEST(test_persistence_a_told_alert_is_not_announced_again_after_a_restart)
     for (uint32_t s = 0; s < 400; ++s) board.step(s);
     TEST_ASSERT_TRUE(board.control.alerts.active(Fault::SensorFailed));
     TEST_ASSERT_FALSE(board.control.alerts.next(m));
+}
+
+namespace
+{
+// Fine humidity, so that the learner counts and nothing mists.
+void live(Board& board, uint32_t fromS, uint32_t seconds)
+{
+    board.real.set(215, 950);
+    for (uint32_t s = fromS; s < fromS + seconds; ++s)
+    {
+        board.real.update(s * 1000);
+        board.step(s);
+        TEST_ASSERT_TRUE(board.save());
+    }
+}
+}  // namespace
+
+TEST(test_persistence_the_learned_misting_is_saved_once_an_hour)
+{
+    MemStore store;
+    {
+        Board board(store);
+        startGrow(board, "g");
+        live(board, 11, 60);
+        const uint32_t writes = store.writes;
+        live(board, 71, 3500);
+        TEST_ASSERT_EQUAL_UINT32(writes, store.writes);
+        live(board, 3571, 3 * 3600);
+        TEST_ASSERT_EQUAL_UINT32(writes + 6, store.writes);  // two copies, three hours
+    }
+    Board board(store);
+    TEST_ASSERT_UINT32_WITHIN(60, 3 * 3600, board.control.learner.usableS());
+}
+
+TEST(test_persistence_power_cuts_every_90_minutes_still_learn_enough)
+{
+    MemStore store;
+    {
+        Board board(store);
+        startGrow(board, "g");
+        TEST_ASSERT_TRUE(board.save());
+    }
+    for (uint32_t cut = 0; cut < 6; ++cut)
+    {
+        Board board(store);
+        live(board, 1, 5400);
+    }
+    Board board(store);
+    TEST_ASSERT_TRUE(board.control.learner.intervalMs(10000) != 0);
+}
+
+TEST(test_persistence_the_learned_misting_goes_with_the_grow)
+{
+    for (const bool another : {false, true})
+    {
+        MemStore store;
+        {
+            Board board(store);
+            startGrow(board, "g");
+            board.control.learner.restore(900, 30000);
+            board.persistence.reserved.learnedMistS = 900;
+            board.persistence.reserved.learnedUsableS = 30000;
+            TEST_ASSERT_TRUE(board.save());
+            if (another)
+            {
+                board.control.growInfo = GrowInfo();  // abandoned and started between two saves
+            }
+            else
+                board.control.grow = false;
+            board.step(20);
+            TEST_ASSERT_EQUAL_UINT32(0, board.control.learner.mistS());
+            TEST_ASSERT_TRUE(board.save());
+        }
+        Board board(store);
+        TEST_ASSERT_EQUAL_UINT32(0, board.control.learner.usableS());
+        TEST_ASSERT_EQUAL_UINT32(0, board.persistence.reserved.learnedMistS);
+    }
+}
+
+TEST(test_persistence_an_absurd_learned_amount_is_none)
+{
+    MemStore store;
+    {
+        Board board(store);
+        startGrow(board, "g");
+        board.persistence.reserved.learnedMistS = 5000;
+        board.persistence.reserved.learnedUsableS = 4000;
+        TEST_ASSERT_TRUE(board.save());
+    }
+    Board board(store);
+    TEST_ASSERT_EQUAL_UINT32(0, board.control.learner.usableS());
+    TEST_ASSERT_EQUAL_UINT32(0, board.persistence.reserved.learnedMistS);
 }

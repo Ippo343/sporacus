@@ -150,6 +150,8 @@ namespace Climate
 {
 // Fallback misting, which runs blind, is at most 1/30 of the time: 10 s every 5 min.
 constexpr int32_t kFallbackShare = 30;
+// And what was learned never means less than 1/360: 10 s an hour. Hand-set values may.
+constexpr int32_t kFallbackLeastShare = 360;
 
 inline int32_t clampTo(int32_t value, int32_t low, int32_t high)
 {

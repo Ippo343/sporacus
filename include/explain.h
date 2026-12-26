@@ -90,6 +90,7 @@ struct Facts
     GuardResult outputs = {false, false, GuardReason::None, GuardReason::None};  // the relays
     OutputRequest console = {false, false};  // switched on from the console
     int32_t clockS = kNoClock;               // local time of day, in seconds
+    uint32_t learnedS = 0;                   // the usable time the learned misting is from
     bool tooCold = false;                    // the alerts'
     bool tooHot = false;
 };
@@ -140,6 +141,39 @@ inline uint32_t ceilSeconds(uint32_t ms) { return ms / 1000 + (ms % 1000 != 0); 
 
 // Mist pulses are always given in seconds: "60 sec".
 inline void seconds(Text& out, uint32_t value) { out.add("%" PRIu32 " sec", value); }
+
+// "10 sec every 16 min, as much as it misted in its last day with a sensor": the blind pulses, and
+// why so.
+inline void blindPlan(Text& out, const Facts& f, const ClimateSettings& s)
+{
+    const ClimateDecision& d = f.decision;
+    const uint32_t every = d.fallbackEveryMs != 0 ? d.fallbackEveryMs / 1000
+                                                  : static_cast<uint32_t>(s.fallbackInterval);
+    seconds(out, s.fallbackPulse);
+    out.add(" every ");
+    duration(out, every < 60 ? every : (every + 30) / 60 * 60);
+    const char* lead = ", as much as it misted";
+    switch (d.fallbackSource)
+    {
+        case FallbackSource::Timer:
+            out.add(", on a fixed timer");
+            return;
+        case FallbackSource::Most:
+            lead = ", the most it allows itself, though it misted more";
+            break;
+        case FallbackSource::Least:
+            lead = ", the least it allows itself, though it misted less";
+            break;
+        case FallbackSource::Learned:
+            break;
+    }
+    // 24 hourly buckets, the current one partly filled.
+    const uint32_t hours = f.learnedS / 3600;
+    if (hours >= 23)
+        out.add("%s in its last day with a sensor", lead);
+    else
+        out.add("%s in its last %" PRIu32 " hours with a sensor", lead, hours);
+}
 
 // A countdown: whole seconds under a minute, else minutes, never less than what is left.
 inline void left(Text& out, uint32_t ms)
@@ -552,9 +586,9 @@ inline void pulseStatus(const Facts& f, const ClimateSettings& s, Status& out)
     else if (blind)
     {
         why.space();
-        why.add("The sensor has failed, so it mists for ");
-        seconds(why, ceilSeconds(d.pulseLengthMs));
-        why.add(" at set times, without measuring.");
+        why.add("The sensor has failed, so it mists without measuring: ");
+        blindPlan(why, f, s);
+        why.add(".");
         if (d.tankSuspected) why.add(" The water tank also looked empty.");
     }
     else if (running)
@@ -702,9 +736,9 @@ inline void waitStatus(const Facts& f, const ClimateSettings& s, Status& out)
             break;
         case MisterReason::FallbackWait:
             say.add("The sensor has failed");
-            why.add("It cannot read the box, so it mists for ");
-            seconds(why, s.fallbackPulse);
-            why.add(" at set times without measuring, and keeps giving fresh air.");
+            why.add("It cannot read the box, so it mists without measuring: ");
+            blindPlan(why, f, s);
+            why.add(". Fresh air goes on.");
             if (d.fallbackPulseInMs != Climate::kNever)
             {
                 next.add("Next mist ");
@@ -1194,11 +1228,12 @@ void rules(const Facts& f, uint32_t section, Sink&& sink)
             duration(t, s.settle);
             t.add(" changes nothing, except that nothing new starts meanwhile.");
             w.bullet();
-            t.add("Sensor failed: it sends an alert, mists blind for ");
-            seconds(t, s.fallbackPulse);
-            t.add(" every ");
-            duration(t, s.fallbackInterval);
-            t.add(", and keeps fresh air on its timer.");
+            t.add("Sensor failed: it sends an alert, mists blind at set times, ");
+            t.add("and keeps fresh air on its timer.");
+            w.bullet();
+            t.add("Blind misting now would be ");
+            detail::blindPlan(t, f, s);
+            t.add(". With under 6 hours to go by, it uses a fixed timer.");
             w.bullet();
             t.add("Readings above ");
             percent(t, f.sensor.maxTenths);

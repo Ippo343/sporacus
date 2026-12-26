@@ -293,3 +293,74 @@ TEST(test_sim_a_suspected_tank_outlives_a_power_cut)
     TEST_ASSERT_TRUE(sim.board->control.decision().tankSuspected);
     TEST_ASSERT_TRUE(sim.stats.dryMistMs - dry <= 4 * kMinute);  // the tests only
 }
+
+namespace
+{
+// Runs a room at `humidity`, with the sensor dead or not.
+void live(Simulation& sim, double humidity, bool dead, uint64_t forMs)
+{
+    for (const uint64_t until = sim.timeMs + forMs; sim.timeMs < until;)
+    {
+        setRoom(sim, humidity, 21);
+        sim.element.dead = dead;
+        sim.step();
+    }
+}
+}  // namespace
+
+TEST(test_sim_a_dead_sensor_mists_about_as_much_as_the_day_before)
+{
+    for (const double room : {55.0, 30.0})
+    {
+        Simulation sim;
+        live(sim, room, false, kDay);
+        const uint64_t before = sim.stats.mistMs;
+        live(sim, room, false, kDay);
+        const uint64_t healthy = sim.stats.mistMs - before;
+        live(sim, room, true, kDay);
+        const uint64_t blind = sim.stats.mistMs - before - healthy;
+        // A very dry room needs more than the ceiling of 2880 s a day.
+        const uint64_t expected = healthy < 2880000 ? healthy : 2880000;
+        TEST_ASSERT_UINT32_WITHIN(expected / 8, expected, blind);
+        TEST_ASSERT_TRUE(sim.box.air.humidity > (room > 50 ? 80 : 65));
+        checkSafety(sim.stats);
+    }
+}
+
+// Cuts while learning, then while blind. What is blind stays between 10 s an hour and 10 s every
+// 5 min of the time it had power, and what was learned is not lost.
+TEST(test_sim_random_power_cuts_keep_the_learned_misting_and_its_bounds)
+{
+    for (uint32_t seed = 1; seed <= 3; ++seed)
+    {
+        std::mt19937 random(seed);
+        const auto pick = [&](uint32_t below) { return random() % below; };
+        Simulation sim(seed);
+        setRoom(sim, 55, 21);
+        live(sim, 55, false, kMinute);
+        for (uint32_t cut = 0; cut < 12; ++cut)
+        {
+            live(sim, 55, false, 70 * kMinute + pick(kHour));
+            sim.powerCut(kMinute * (1 + pick(60)));
+        }
+        const uint32_t pulseMs = 10000;
+        const uint32_t learned = sim.board->control.learner.intervalMs(pulseMs);
+        TEST_ASSERT_TRUE(learned != 0 && learned < 3600000);
+
+        const uint64_t blindBefore = sim.stats.blindMistMs;
+        const uint64_t goneBefore = sim.stats.goneMs;
+        for (uint32_t cut = 0; cut < 24; ++cut)
+        {
+            live(sim, 55, true, 40 * kMinute + pick(kHour));
+            // Frozen, and after a cut what was saved of it.
+            TEST_ASSERT_UINT32_WITHIN(learned / 5, learned,
+                                      sim.board->control.learner.intervalMs(pulseMs));
+            checkSafety(sim.stats);
+            sim.powerCut(pick(2) == 0 ? 500 + pick(5000) : kMinute * (1 + pick(60)));
+        }
+        const uint64_t blind = sim.stats.blindMistMs - blindBefore;
+        const uint64_t gone = sim.stats.goneMs - goneBefore;
+        TEST_ASSERT_TRUE(blind * 30 <= gone + 30 * pulseMs);
+        TEST_ASSERT_TRUE(blind * 360 >= gone);
+    }
+}

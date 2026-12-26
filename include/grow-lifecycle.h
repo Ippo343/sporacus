@@ -198,7 +198,6 @@ class GrowLifecycle
             return;
         }
         saved.finishStage = 0;
-        saved.learnedFallbackS = 0;
         mControl.finishing = false;
         mControl.grow = false;
         mControl.growInfo = GrowInfo();

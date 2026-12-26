@@ -76,7 +76,7 @@ inline void problem(Text& out, const Facts& f, Fault fault, bool injected = fals
     switch (fault)
     {
         case Fault::SensorFailed:
-            out.add("The sensor gives no good reading. Misting runs on a timer until it does.");
+            out.add("The sensor gives no good reading. Until it does, it mists at set times.");
             return;
         case Fault::TankEmpty:
             out.add("Misting did not raise the humidity, so it is paused. Refill the tank.");

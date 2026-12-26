@@ -63,3 +63,8 @@ nothing is running.
 | `fresh_in_s`, `fresh_left_s`, `forced_in_s` | fresh air: next due, left of this run, next forced |
 | `test_in_s`, `fallback_in_s` | next test pulse, next fallback pulse |
 | `fans_override_s`, `mister_override_s` | left on each override |
+| `fallback_every_s`, `fallback_from` | between blind pulses should the sensor fail now; `timer` (`fallback_interval`), `learned`, or bounded: `most` (10 s every 5 min), `least` (10 s an hour), both per 10 s of `fallback_pulse` |
+| `learned_mist_s`, `learned_s` | the learner: misting in, and length of, the last 24 usable hours. 6 h of them are needed |
+
+Time is usable during a grow with a working sensor, no empty tank, no injected reading and nothing switched by hand
+(mister or fans), nor for `settle` after switching by hand, injecting or a sensor failure. The totals are saved once per usable hour.
