@@ -47,19 +47,12 @@ inline const char* title(Fault fault)
 namespace detail
 {
 using Explain::Text;
-
-// Whole minutes: "40 min".
-inline void minutes(Text& out, uint32_t seconds)
-{
-    Explain::detail::duration(out, seconds < 60 ? seconds : (seconds + 30) / 60 * 60);
-}
+using Explain::detail::minutes;
 
 // "at 14:06" or "25 min ago".
 inline void ago(Text& out, const Facts& f, uint32_t seconds)
 {
-    Explain::Facts clock;
-    clock.clockS = f.clockS;
-    Explain::detail::ago(out, clock, (seconds < 90000 ? seconds : 90000) * 1000);
+    Explain::detail::ago(out, f.clockS, (seconds < 90000 ? seconds : 90000) * 1000);
 }
 
 // What is wrong, as a sentence or two.
