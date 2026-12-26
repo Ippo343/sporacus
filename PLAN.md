@@ -429,7 +429,7 @@ for bugs, streamlines the code, improves performance and removes duplication, an
 worth changing. This replaces the single bug hunt.
 
 The rounds: (1) control logic, sensor, alerts, explanations and console, **done 2026-12-26**; (2) everything saved: settings, history, grows, reports, **done 2026-12-26**; (3) WiFi, web
-server, web app and Telegram; (4) the whole program, for duplication, speed and size; (5) the whole program again, bugs only, with fresh eyes.
+server, web app and Telegram, **done 2026-12-26**; (4) the whole program, for duplication, speed and size; (5) the whole program again, bugs only, with fresh eyes.
 
 Agreed for those rounds (the user, 2026-12-26):
 
