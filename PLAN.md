@@ -30,7 +30,7 @@ One relay, several reasons to run. In priority order:
 3. **Emergency cooling**: a last resort, because it dries the box out. Vent above 35 °C (configurable), stop once it is
    1 °C below. The heating mat's own controller handles normal temperature.
 4. **Mist spread**: a burst of a few seconds, a set delay after each mist pulse. 0 disables it.
-5. **Fresh air**: every X min for Y min, starting at 1 min every 15 min, but **humidity comes first** (see Mister). With
+5. **Fresh air**: starting at 1 min every 30 min, run length adjustable in 10 s steps from 10 s to 5 min, but **humidity comes first** (see Mister). With
    a failed sensor it simply follows the timer. Needs no clock.
 
 The UI always shows the current reason, see "Explaining itself".
