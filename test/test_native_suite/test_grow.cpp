@@ -42,7 +42,104 @@ uint32_t reportsOf(const Board& b, uint32_t id)
         n += b.grows_.reports().info(i).valid && b.grows_.reports().info(i).growId == id ? 1 : 0;
     return n;
 }
+
+// Until the finishing is saved at `stage`; then a restart.
+Board& restartAt(Rig& rig, uint8_t stage)
+{
+    for (uint32_t i = 0; i < 400 && rig.board->lifecycle.stage() != stage; ++i) rig.board->step();
+    TEST_ASSERT_EQUAL_UINT8(stage, rig.board->lifecycle.stage());
+    rig.reboot();
+    return *rig.board;
+}
+
 }  // namespace
+
+TEST(test_grow_finishing_is_given_up_without_a_history)
+{
+    Rig rig;
+    fillGrow(*rig.board);
+    TEST_ASSERT_NULL(rig.board->lifecycle.finish("", false, rig.board->now()));
+    Board& b = restartAt(rig, 1);
+    b.noHistory = true;
+    b.idle(290);
+    TEST_ASSERT_TRUE(b.lifecycle.finishing());
+    TEST_ASSERT_TRUE(b.control.finishing);
+    b.idle(20);
+    TEST_ASSERT_FALSE(b.lifecycle.finishing());
+    TEST_ASSERT_FALSE(b.control.finishing);
+    TEST_ASSERT_TRUE(b.control.grow);
+    TEST_ASSERT_NOT_NULL(b.lifecycle.error());
+    // Saved: a restart does not begin the wait again.
+    rig.reboot();
+    TEST_ASSERT_FALSE(rig.board->control.finishing);
+    TEST_ASSERT_TRUE(rig.board->control.grow);
+    rig.board->idle();
+    TEST_ASSERT_EQUAL_UINT32(3, rig.board->grows_.diary().count());
+}
+
+TEST(test_grow_finishing_waits_for_a_late_history)
+{
+    Rig rig;
+    fillGrow(*rig.board);
+    TEST_ASSERT_NULL(rig.board->lifecycle.finish("", false, rig.board->now()));
+    Board& b = restartAt(rig, 1);
+    // Time counts only while it cannot be opened.
+    for (uint32_t i = 0; i < 3; ++i)
+    {
+        b.noHistory = true;
+        b.idle(200);
+        b.noHistory = false;
+        b.step();
+    }
+    TEST_ASSERT_TRUE(b.run());
+    TEST_ASSERT_NULL(b.lifecycle.error());
+    TEST_ASSERT_FALSE(b.control.grow);
+}
+
+TEST(test_grow_with_its_report_written_ends_without_a_history)
+{
+    Rig rig;
+    fillGrow(*rig.board);
+    TEST_ASSERT_NULL(rig.board->lifecycle.finish("", false, rig.board->now()));
+    Board& b = restartAt(rig, 2);
+    b.noHistory = true;
+    b.idle(310);
+    TEST_ASSERT_FALSE(b.lifecycle.finishing());
+    TEST_ASSERT_FALSE(b.control.grow);
+    TEST_ASSERT_FALSE(b.control.finishing);
+    rig.reboot();
+    TEST_ASSERT_FALSE(rig.board->control.grow);
+    rig.board->idle(20);
+    TEST_ASSERT_EQUAL_UINT32(1, rig.board->grows_.reports().count());
+    TEST_ASSERT_EQUAL_UINT32(0, rig.board->grows_.diary().count());
+}
+
+TEST(test_grow_ended_without_a_history_still_drops_the_eleventh_report)
+{
+    Rig rig;
+    for (uint32_t i = 0; i < kMaxReports; ++i)
+    {
+        TEST_ASSERT_NULL(rig.board->lifecycle.start("g"));
+        rig.board->idle();
+        TEST_ASSERT_NULL(rig.board->lifecycle.finish("", false, rig.board->now()));
+        TEST_ASSERT_TRUE(rig.board->run());
+        rig.board->idle();
+    }
+    TEST_ASSERT_NULL(rig.board->lifecycle.start("g"));
+    rig.board->idle();
+    TEST_ASSERT_NULL(rig.board->lifecycle.finish("", true, rig.board->now()));
+    Board& b = restartAt(rig, 2);
+    b.noHistory = true;
+    b.idle(310);
+    TEST_ASSERT_FALSE(b.control.grow);
+    rig.reboot();
+    rig.board->idle();
+    // As soon as there is a history again, and only the oldest.
+    const ReportStore& reports = rig.board->grows_.reports();
+    TEST_ASSERT_EQUAL_UINT32(kMaxReports, reports.count());
+    TEST_ASSERT_EQUAL_UINT32(kUnknown, reports.find(1));
+    TEST_ASSERT_TRUE(reports.find(2) != kUnknown);
+}
 
 TEST(test_grow_finishing_writes_the_report_then_clears)
 {

@@ -151,7 +151,7 @@ TEST(test_fast_clock_writes_nothing)
         Control& control = board.control;
         control.update(++board.uptimeS * 1000);
         board.persistence.update(control, {board.uptimeS, 0, board.history.boot(), 0});
-        board.lifecycle.update();
+        board.lifecycle.update(board.uptimeS);
         board.persistence.save(control);
         board.grows_.window(board.worker.window());
         events.update(board.uptimeS * 1000ULL, board.control, [&](const Event&) { ++logged; });

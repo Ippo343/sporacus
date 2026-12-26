@@ -66,6 +66,7 @@ struct Board : HistoryPort
     }
 
     bool mounted = false;  // by the history task, at the first quiet moment
+    bool lost = false;     // this boot it never is: a wrong flash layout, no memory
     bool clearAsked = false;
 
     History* acquire() override { return mounted ? &history : nullptr; }
@@ -155,6 +156,7 @@ class Run
         mBoard = std::make_unique<Board>(mElement, mMedia, mPower);
         Board& b = *mBoard;
         ++mBoots;
+        b.lost = chance(10);
         mBootMs = mTimeMs;
         // Some boots are as if they had run for 49.7 days, to meet millis() wrapping.
         mBaseMs = !warm && chance(4) ? (1ULL << 32) - below(2 * kHour) : 0;
@@ -524,7 +526,7 @@ class Run
     {
         note("calm");
         ++totals.calms;
-        if (mPower.left != UINT32_MAX) cut(1000, "disarm");
+        while (mBoard->lost || mPower.left != UINT32_MAX) cut(1000, "mend");
         mElement = SensorElement(below(1000000) + 1);
         mElement.felt = mBox.air;
         mBox.constants = BoxConstants();
@@ -594,7 +596,7 @@ class Run
             mTankLast = false;
         else if (!b.control.tankFake())
             mTankLast = b.control.tankSuspected();
-        b.lifecycle.update();
+        b.lifecycle.update(uptimeS());
 
         b.recorder.update(uptimeMs(), b.control.sensor.reading(), b.control.sensor.injected(),
                           b.control.outputs().fans, b.control.outputs().mister,
@@ -623,6 +625,12 @@ class Run
     void window()
     {
         Board& b = *mBoard;
+        if (b.lost)
+        {
+            mSamples.clear();
+            mEvents.clear();
+            return;
+        }
         if (!b.mounted)
         {
             mMedia.boots = b.history.mount(mMedia.boots);

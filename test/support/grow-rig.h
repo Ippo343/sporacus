@@ -134,6 +134,7 @@ struct Board : HistoryPort
     HistoryRecorder recorder;
     uint32_t uptimeS = 0;
     uint32_t unixAtBoot = 0;  // 0: the clock is unknown
+    bool noHistory = false;   // it cannot be opened
 
     Board(Media& media, Power& power) : flash(media.flash, power), store(media.store, power)
     {
@@ -143,7 +144,7 @@ struct Board : HistoryPort
         grows_.window(false);
     }
 
-    History* acquire() override { return &history; }
+    History* acquire() override { return noHistory ? nullptr : &history; }
     void release() override {}
     GrowStore* grows() override { return &grows_; }
     bool clear() override { return false; }
@@ -168,13 +169,13 @@ struct Board : HistoryPort
         uptimeS += seconds;
         control.update(uptimeS * 1000);
         persistence.update(control, {uptimeS, unixNow(), history.boot(), 0});
-        lifecycle.update();
+        lifecycle.update(uptimeS);
         persistence.save(control);
         SensorReading none;
         recorder.update(uptimeS * 1000ULL, reading != nullptr ? *reading : none, false, fans,
                         mister, [&](Tier tier, uint32_t startS, const Sample& sample)
                         { history.append(tier, startS, sample); });
-        grows_.window(worker.window());
+        if (!noHistory) grows_.window(worker.window());
     }
 
     void idle(uint32_t steps = 8)

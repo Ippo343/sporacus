@@ -8,7 +8,8 @@
 //   0         the grow is gone
 //
 // Nothing of a stage starts before the stage is saved. Misting and fans stop as finishing begins.
-// If the report cannot be written, finishing is given up and the grow goes on.
+// If the report cannot be written, finishing is given up and the grow goes on. So it is after
+// kNoHistoryS without a history, except that at stage 2 the report is safe: the grow ends.
 
 #include <cstdint>
 #include <cstring>
@@ -30,6 +31,9 @@ class GrowLifecycle
         : mControl(control), mPersistence(persistence), mPort(port)
     {
     }
+
+    // Far beyond the slowest mount: the history task opens it within seconds.
+    static constexpr uint32_t kNoHistoryS = 300;
 
     // All return why not, or nullptr.
     const char* start(const char* name)
@@ -96,13 +100,15 @@ class GrowLifecycle
     }
 
     // Every loop, after Persistence::update().
-    void update()
+    void update(uint32_t uptimeS)
     {
         if (mControl.fast.on()) return;
         Persistence::Reserved& saved = mPersistence.reserved;
+        bool reached = false;
         withStore(
             [&](GrowStore& store) -> const char*
             {
+                reached = store.mounted();
                 // Only once the start or the abandoning is saved, and asked again after a cut.
                 if (mUnsaved && mPersistence.stored(mControl)) mUnsaved = false;
                 if (saved.staleDiary != 0 && mPersistence.stored(mControl))
@@ -138,6 +144,12 @@ class GrowLifecycle
                     advance(store);
                 return nullptr;
             });
+        if (reached || !finishing())
+            mLost = false;
+        else if (!mLost)
+            mLost = true, mLostS = uptimeS;
+        else if (uptimeS - mLostS >= kNoHistoryS)
+            giveUp();
     }
 
     bool finishing() const
@@ -198,10 +210,30 @@ class GrowLifecycle
             saved.finishStage = kReport;
             return;
         }
-        saved.finishStage = 0;
+        end();
+    }
+
+    void end()
+    {
+        mPersistence.reserved.finishStage = 0;
         mControl.finishing = false;
         mControl.grow = false;
         mControl.growInfo = GrowInfo();
+    }
+
+    // Finishing cannot go on without a history.
+    void giveUp()
+    {
+        mPending = false;
+        if (mPersistence.reserved.finishStage == kClear)
+        {
+            mPersistence.reserved.staleDiary = 1;  // emptied once there is a history again
+            end();
+            return;
+        }
+        mPersistence.reserved.finishStage = 0;
+        mControl.finishing = false;
+        mError = "the history cannot be opened, the grow goes on";
     }
 
     GrowFacts facts() const
@@ -229,6 +261,8 @@ class GrowLifecycle
     bool mUnsaved = false;  // that the diary is emptied
     bool mPending = false;
     bool mHasNote = false;
+    bool mLost = false;  // no history, while finishing
+    uint32_t mLostS = 0;
     Now mEnd;
     uint32_t mEntries = kNotRead;
     const char* mStep = "waiting";
