@@ -8,6 +8,7 @@
 //   msg <id> <hex>                 send ...
 //   gone <id>
 //   host <host>                    ok | no
+//   cached <hex> <etag>            ok | no  (If-None-Match)
 //   csv <what> <report>            csv <hex> ..., or no
 
 #include <cinttypes>
@@ -24,6 +25,7 @@
 #include "event-recorder.h"
 #include "fake-flash.h"
 #include "history-recorder.h"
+#include "http-conditional.h"
 #include "mem-store.h"
 #include "persistence.h"
 #include "sim-sensor.h"
@@ -409,6 +411,8 @@ int main(int argc, char** argv)
             sim->gone(id);
         else if (verb == "host")
             std::puts(sim->hostAllowed(a.c_str()) ? "ok" : "no");
+        else if (verb == "cached")
+            std::puts(HttpConditional::ifNoneMatch(unhex(a).c_str(), b.c_str()) ? "ok" : "no");
         else if (verb == "csv")
             sim->csv(a.c_str(), static_cast<uint32_t>(std::strtoul(b.c_str(), nullptr, 10)));
         std::puts(".");

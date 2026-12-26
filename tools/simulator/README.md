@@ -20,7 +20,7 @@ The test scenarios also cut the power (`Simulation::powerCut`): the board then s
 only (needs g++ and Python, nothing to install):
 
 ```
-python tools/simulator/web-server.py [scenario] [--speed 60] [--port 8080] [--static <folder>]
+python tools/simulator/web-server.py [scenario] [--speed 60] [--port 8080] [--static <web folder>]
 ```
 
 | Scenario | What it shows |

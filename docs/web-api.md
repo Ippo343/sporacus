@@ -13,9 +13,12 @@ The contract between the firmware and the web app. The board and the development
 - **Limits:** 4 sockets; a message of over 1023 bytes is not taken (an error, or the socket closes); 40 messages at once,
   then 20 a second. Send the next request when the last is answered.
 
+The app is one gzipped page at `/` (and `/index.html`), its style and scripts inlined from `web/` by
+`build-scripts/web_bundle.py`. It is sent with `Cache-Control: no-cache` and an `ETag` of its content:
+`If-None-Match` naming it gets an empty 304, so a repeat load is one request.
+
 On the board also: 503 to a new socket or download while memory is low, or a second download at a
-time; only whole text messages are taken. Files are gzipped and revalidated
-against an `ETag` of the firmware's files. Over the access point, a `GET` for any other host is
+time; only whole text messages are taken. Over the access point, a `GET` for any other host is
 redirected to the box's page (the captive portal), and the access point stays 30 s after the box
 has joined a network, so that the phone learns the new address from the state. No HTTP request
 changes anything.
