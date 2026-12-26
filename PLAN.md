@@ -402,8 +402,8 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
    | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**done 2026-12-26**), then events and clearing (**done 2026-12-26**) |
    | 2 | Explanation texts (**done 2026-12-26**), then simulator (**done 2026-12-26**) | WiFi, access point, clock (**done 2026-12-26**) |
    | 3 | Saved settings, grow state, power-cut recovery (**done 2026-12-26**) | Faults and status light (**done 2026-12-26**); Telegram alerts (**done 2026-12-26**); Telegram commands (**done 2026-12-26**) |
-   | 4 | Grow lifecycle: diary, harvests, reports (**done 2026-12-26**); learned misting (**done 2026-12-26**) | Web server and its data interface (**running**) |
-   | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups |
+   | 4 | Grow lifecycle: diary, harvests, reports (**done 2026-12-26**); learned misting (**done 2026-12-26**) | Web server and its data interface (**done 2026-12-26**) |
+   | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups (**running**) |
 
    If one lane is ahead, it may start its next task early when nothing it needs is missing.
 4. First bench test, with fans and mister unplugged: relay signal, sensor, on-board tests, everything above. Decided
@@ -448,6 +448,15 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
 - **If a harvest report can't be written, the grow goes on** and misting resumes, with an error shown.
 - **Learned misting leaves out hours with fans or mister switched by hand**, since both change how much mist the box needs.
 - **After a restart with a dead sensor**, the first mist pulse comes after half the usual wait, since nobody knows when it last misted.
+
+- **Factory reset resets the settings only.** Grow, diary, reports, WiFi and Telegram stay. The approved mockup says it erases everything, past grows
+  included; the app will say what it really does. To decide: should it erase everything?
+- **The access point stays 30 s after joining WiFi** if the setup page was in use, so the phone can show the box's new address.
+- **At most 4 phones or tabs at once**, and one CSV download at a time, to keep memory for Telegram.
+- **The web server library has three known bugs that our code can't fix.** Someone already on the WiFi with a purpose-made program (not a
+  browser) could crash or restart the box. Accepted: everyone on that network is trusted, and the box recovers from restarts.
+- **Shown in the mockups but left out, since the box doesn't record it:** humidity in each misting event, "% of time humid enough" for the
+  current grow (finished reports have it), when a Telegram message was sent, a device log, and a Telegram switch per alert.
 
 ### Simulator findings, for the user to decide
 
