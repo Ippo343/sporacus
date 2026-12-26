@@ -398,8 +398,8 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 
    | Round | Lane A: control | Lane B: platform |
    |---|---|---|
-   | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**done 2026-12-26**), then events and clearing |
-   | 2 | Explanation texts (**done 2026-12-26**), then simulator (**running**) | WiFi, access point, clock |
+   | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**done 2026-12-26**), then events and clearing (**running**) |
+   | 2 | Explanation texts (**done 2026-12-26**), then simulator (**done 2026-12-26**) | WiFi, access point, clock |
    | 3 | Saved settings, grow state, power-cut recovery | Faults, Telegram alerts, status light; then Telegram commands |
    | 4 | Grow lifecycle: diary, harvests, reports; learned misting | Web server and its data interface |
    | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups |
@@ -426,3 +426,15 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
   turned out to risk losing history after a brief failure.
 - **Explainer wording:** the "How Sporacus decides" page already describes alerts, WiFi and power-cut recovery, which are still being
   built. The alternative was to leave them out and add them later.
+
+### Simulator findings, for the user to decide
+
+From simulated weeks with guessed box and sensor constants. Nothing was changed.
+
+- **Empty-tank check: 1 % is too small a rise.** That is one step of the DHT11, so sensor noise counts as "humidity rose" and clears
+  the suspicion: 3818 s of misting with an empty tank in the 3-day run, against 1000 s without noise. It would also make alerts start and clear
+  repeatedly. Proposal: raise the default `tank_rise` to 3 %, after testing it in the simulator.
+- **Fresh air can start while the mister is switched on by hand.** Kept as it is: whoever switches it on is looking at the box.
+- Defaults otherwise look sound: average humidity 93 % in a normal room (55 %) and 91 % in a very dry one (30 %), at or above 85 % for
+  98 % and 95 % of the time, and never more than 34 min without fresh air.
+- With a dead sensor and the fixed timer, the box fell to 63 %. The learned misting (round 4) should do better.
