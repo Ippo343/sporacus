@@ -174,3 +174,24 @@ TEST(test_rejects_implausible_values)
     expect(Error::Implausible, frame(50, 0, 20, 10));
     expect(Error::Implausible, frame(255, 255, 255, 255));
 }
+
+// An interrupt served late, as when the radio is busy: a failed read is fine, a wrong one is not.
+TEST(test_a_late_edge_never_changes_the_values)
+{
+    for (uint32_t humidity = 20; humidity <= 95; ++humidity)
+    {
+        const std::vector<uint32_t> clean =
+            frame(static_cast<uint8_t>(humidity), 0, 23, static_cast<uint8_t>(humidity % 10));
+        const Frame right = decode(clean);
+        for (size_t edge = 0; edge < clean.size(); ++edge)
+            for (uint32_t late = 1; late < 60; ++late)
+            {
+                std::vector<uint32_t> e = clean;
+                e[edge] += late;
+                const Frame got = decode(e);
+                if (got.error != Error::None) continue;
+                TEST_ASSERT_EQUAL_INT16(right.temperatureTenths, got.temperatureTenths);
+                TEST_ASSERT_EQUAL_UINT16(right.humidityTenths, got.humidityTenths);
+            }
+    }
+}
