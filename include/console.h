@@ -13,6 +13,8 @@
 #include "control.h"
 #include "explain.h"
 #include "history-console.h"
+#include "line-reader.h"
+#include "net-console.h"
 
 namespace Console
 {
@@ -33,6 +35,7 @@ struct DeviceInfo
     uint32_t freeHeap;
     const char* sensorError;  // why the real sensor's last read failed
     HistoryPort* history = nullptr;
+    NetCore* net = nullptr;
 };
 
 // What the caller has to do, after sending the reply.
@@ -138,6 +141,35 @@ struct Call
 
 // Returns why the command is rejected, or nullptr.
 using Handler = const char* (*)(Call&);
+
+// Cuts text into words in place. A word in double quotes may hold spaces, with \" and \\ for a
+// quote and a backslash.
+inline const char* split(char* text, const char** words, uint32_t max, uint32_t& count)
+{
+    const auto blank = [](char c) { return c == ' ' || c == '\t'; };
+    count = 0;
+    char* in = text;
+    while (true)
+    {
+        while (blank(*in)) ++in;
+        if (*in == '\0') return nullptr;
+        if (count == max) return "too many words";
+        const bool quoted = *in == '"';
+        if (quoted) ++in;
+        char* out = in;
+        words[count++] = out;
+        while (*in != '\0' && (quoted ? *in != '"' : !blank(*in)))
+        {
+            if (quoted && *in == '\\' && (in[1] == '"' || in[1] == '\\')) ++in;
+            *out++ = *in++;
+        }
+        if (quoted && (*in != '"' || (in[1] != '\0' && !blank(in[1])))) return "unbalanced quotes";
+        const bool more = *in != '\0';
+        *out = '\0';
+        if (!more) return nullptr;
+        ++in;
+    }
+}
 
 struct Verb
 {
@@ -366,9 +398,10 @@ inline const char* climate(Call& call)
     return nullptr;
 }
 
-inline Explain::Facts facts(const Control& control)
+inline Explain::Facts facts(const Control& control, const NetCore* net = nullptr)
 {
     Explain::Facts f;
+    if (net != nullptr && net->localSeconds() >= 0) f.clockS = net->localSeconds();
     f.decision = control.decision();
     f.settings = control.settings;
     f.sensor = control.trusted;
@@ -383,7 +416,7 @@ inline const char* explain(Call& call)
     if (call.argCount != 0) return "takes no arguments";
     Explain::StatusBuffers buffers;
     Explain::Status status = buffers.status();
-    Explain::status(facts(call.control), status);
+    Explain::status(facts(call.control, call.info.net), status);
     call.reply.add(",\"say\":\"%s\",\"why\":\"%s\",\"next\":\"%s\"", buffers.say, buffers.why,
                    buffers.next);
     call.reply.add(",\"fans\":\"%s\",\"mister\":\"%s\"", buffers.fans, buffers.mister);
@@ -412,7 +445,7 @@ inline const char* rules(Call& call)
     call.reply.add(",\"section\":\"%s\"", Explain::kRuleTitles[section - 1]);
     const char* separator = ",\"items\":[";
     Explain::rules(
-        facts(call.control), section - 1,
+        facts(call.control, call.info.net), section - 1,
         [&](const Explain::Rule& rule)
         {
             if (rule.kind == Explain::RuleKind::Band)
@@ -584,6 +617,13 @@ inline const char* history(Call& call)
                                call.reply);
 }
 
+template <auto Run>
+inline const char* network(Call& call)
+{
+    if (call.info.net == nullptr) return "no network";
+    return Run(call.args, call.argCount, *call.info.net, call.reply);
+}
+
 inline const char* banner(Call& call)
 {
     if (call.argCount != 0) return "takes no arguments";
@@ -621,6 +661,11 @@ constexpr Verb kVerbs[] = {
     {"settings", "settings [name]", settings},
     {"set", "set <name> <value> | set defaults", set},
     {"history", "history [status] | read <log> [from] | fill <log> <n> | clear yes", history},
+    {"wifi", "wifi [add <ssid> [pw] | remove <ssid> | scan [results] | portal | loss <s>|off]",
+     network<NetConsole::wifi<Reply>>},
+    {"name", "name [new]", network<NetConsole::name<Reply>>},
+    {"time", "time [set <unix>]", network<NetConsole::time<Reply>>},
+    {"timezone", "timezone [zone]", network<NetConsole::timezone<Reply>>},
     {"reboot", "reboot", reboot},
 };
 
@@ -650,7 +695,7 @@ inline Action handle(const char* line, uint32_t nowMs, Control& control, const D
                      char* out, uint32_t outSize)
 {
     constexpr uint32_t kMaxWords = 6;  // id, verb and four arguments
-    char text[128];
+    char text[LineReader::kCapacity];
     out[0] = '\0';
     if (std::strlen(line) >= sizeof(text))
     {
@@ -661,20 +706,11 @@ inline Action handle(const char* line, uint32_t nowMs, Control& control, const D
 
     const char* words[kMaxWords];
     uint32_t count = 0;
-    for (char* c = text; *c != '\0';)
+    const char* broken = detail::split(text, words, kMaxWords, count);
+    if (broken != nullptr)
     {
-        if (*c == ' ' || *c == '\t')
-        {
-            *c++ = '\0';
-            continue;
-        }
-        if (count == kMaxWords)
-        {
-            reject("too many words", out, outSize);
-            return Action::None;
-        }
-        words[count++] = c;
-        while (*c != '\0' && *c != ' ' && *c != '\t') ++c;
+        reject(broken, out, outSize);
+        return Action::None;
     }
     if (count == 0) return Action::None;
 

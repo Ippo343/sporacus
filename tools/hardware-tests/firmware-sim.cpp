@@ -51,12 +51,19 @@ struct Firmware
     FakeSensor real{kRange};
     Control control{real, kRange};
     LineReader reader;
+    NetCore net;  // no radio: never connects, finds nothing
     uint32_t bootMs;
     const char* resetReason;
 
     Firmware(uint32_t nowMs, const char* reason) : bootMs(nowMs), resetReason(reason)
     {
         real.set(215, 800);
+    }
+
+    void update(uint32_t upMs)
+    {
+        if (net.tick(upMs, upMs / 1000).scan) net.scanDone(nullptr, 0);
+        control.update(upMs);
     }
 };
 }  // namespace
@@ -82,14 +89,15 @@ int main()
             Console::Action action = Console::Action::None;
             if (result == LineReader::Result::Line)
             {
-                const Console::DeviceInfo info{"sim", board->resetReason, 1000, "none", &history};
+                const Console::DeviceInfo info{"sim",  board->resetReason, 1000,
+                                               "none", &history,           &board->net};
                 action = Console::handle(board->reader.line(), upMs, board->control, info, reply,
                                          sizeof(reply));
             }
             else { Console::reject("not a command", reply, sizeof(reply)); }
             if (action == Console::Action::Banner) std::puts("Sporacus sim");
             if (reply[0] != '\0') std::puts(reply);
-            board->control.update(upMs);
+            board->update(upMs);
             reboot = action == Console::Action::Reboot;
         }
         history.worker.window();
@@ -97,7 +105,7 @@ int main()
         if (reboot)
             board = std::make_unique<Firmware>(nowMs, "software");
         else
-            board->control.update(upMs);
+            board->update(upMs);
         std::puts(".");
         std::fflush(stdout);
     }

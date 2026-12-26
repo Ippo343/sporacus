@@ -231,7 +231,7 @@ HistoryPort& HistoryTask::port() { return devicePort; }
 
 bool HistoryTask::clockKnown(uint32_t unixS)
 {
-    if (task == nullptr) return false;
+    if (task == nullptr) return true;  // no history to date
     const uint32_t uptimeS = static_cast<uint32_t>(esp_timer_get_time() / 1000000);
     return send({Message::Kind::Clock, Tier::Fine, uptimeS, unixS, Sample(), Event()});
 }

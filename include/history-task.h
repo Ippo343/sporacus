@@ -27,7 +27,7 @@ void begin(uint8_t resetReason);
 void update(uint64_t uptimeMs, const Control& control);
 // Every loop: whether the sensor will not be read for kWindowMs.
 void window(bool quiet);
-// For the clock source to come. False if it could not be queued.
+// From the clock source. False if it could not be queued.
 bool clockKnown(uint32_t unixS);
 // For the console, and for finishing a grow: clear(), then wait until not working().
 HistoryPort& port();
