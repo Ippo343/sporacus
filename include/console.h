@@ -226,7 +226,7 @@ inline bool parseSeconds(const char* text, uint32_t max, uint32_t& seconds)
 }
 
 // Rounded up, so that something still running never reads 0.
-inline uint32_t wholeSeconds(uint32_t ms) { return (ms + 999) / 1000; }
+using Explain::detail::ceilSeconds;
 
 inline void addTenths(Reply& reply, const char* key, int32_t tenths)
 {
@@ -246,7 +246,7 @@ inline const char* status(Call& call)
         call.reply.add(",\"inject_left_s\":null");
     else
         call.reply.add(",\"inject_left_s\":%" PRIu32,
-                       wholeSeconds(call.control.sensor.leftMs(call.nowMs)));
+                       ceilSeconds(call.control.sensor.leftMs(call.nowMs)));
     const uint8_t damaged = call.control.faults & Condition::kDamaged;
     const Outage& outage = call.control.outage;
     call.reply.add(",\"crashes\":%" PRIu32
@@ -298,7 +298,7 @@ inline const char* outputs(Call& call)
     {
         call.reply.add(",\"%s\":{\"requested\":%s,\"on\":%s,\"reason\":\"%s\",\"left_s\":%" PRIu32,
                        name, requested ? "true" : "false", on ? "true" : "false",
-                       reasonName(reason), wholeSeconds(leftMs));
+                       reasonName(reason), ceilSeconds(leftMs));
         // On the fast clock "on" is simulated.
         if (call.control.fast.on()) call.reply.add(",\"relay\":%s", relay ? "true" : "false");
         call.reply.add("}");
@@ -388,7 +388,7 @@ inline void addSeconds(Reply& reply, const char* key, uint32_t ms)
     if (ms == Climate::kNever)
         reply.add(",\"%s\":null", key);
     else
-        reply.add(",\"%s\":%" PRIu32, key, ms / 1000 + (ms % 1000 != 0));
+        reply.add(",\"%s\":%" PRIu32, key, ceilSeconds(ms));
 }
 
 inline const char* fallbackName(FallbackSource source)
@@ -807,7 +807,7 @@ inline const char* clock(Call& call)
         call.reply.add(",\"factor\":%" PRIu32 ",\"reached\":%" PRIu32 ",\"control_s\":%" PRIu32
                        ",\"left_s\":%" PRIu32,
                        fast.factor(), fast.reached(), fast.elapsedMs() / 1000,
-                       wholeSeconds(fast.leftMs()));
+                       ceilSeconds(fast.leftMs()));
         call.reply.add(",\"mist_s\":%" PRIu32 ",\"pulses\":%" PRIu32 ",\"fan_s\":%" PRIu32
                        ",\"fresh_runs\":%" PRIu32,
                        t.mistMs / 1000, t.pulses, t.fanMs / 1000, t.freshRuns);

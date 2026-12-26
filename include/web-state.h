@@ -195,7 +195,7 @@ class WebState
         else
             reply.add(",\"override\":{\"on\":%s,\"left_s\":%" PRIu32 "}}",
                       WebJson::boolean(manual.mode == Override::On),
-                      Console::detail::wholeSeconds(manual.leftMs));
+                      Console::detail::ceilSeconds(manual.leftMs));
     }
 
     ClimateSettings mSettings;
