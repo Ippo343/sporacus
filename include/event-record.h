@@ -38,6 +38,7 @@ enum class SettingSource : uint8_t
 {
     Console,
     Telegram,
+    Web,
 };
 
 enum class Fault : uint8_t

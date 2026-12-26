@@ -1,0 +1,417 @@
+// The firmware's core behind the app's interface, on the box model: the program behind
+// web-server.py (see README.md). The core is the firmware's own; only the box, the radio,
+// Telegram's answers and the flash are made up.
+//
+// In, one command a line:        Out, any number of lines, then "."
+//   tick <ms>                      send <client|*> <json>      advances the box
+//   conn <id> <host> <origin|->    ok | no
+//   msg <id> <hex>                 send ...
+//   gone <id>
+//   host <host>                    ok | no
+//   csv <what> <report>            csv <hex> ..., or no
+
+#include <cinttypes>
+#include <cstdio>
+#include <cstdlib>
+#include <deque>
+#include <iostream>
+#include <memory>
+#include <sstream>
+#include <string>
+
+#include "box-model.h"
+#include "dht11-decoder.h"
+#include "event-recorder.h"
+#include "fake-flash.h"
+#include "history-recorder.h"
+#include "mem-store.h"
+#include "persistence.h"
+#include "sim-sensor.h"
+#include "web-csv.h"
+#include "web-hub.h"
+#include "web-state.h"
+
+namespace
+{
+constexpr uint64_t kHourMs = 3600000;
+
+struct Scenario
+{
+    const char* name;
+    uint32_t hours;  // of history before it starts
+    bool grow;
+};
+constexpr Scenario kScenarios[] = {
+    {"normal", 30, true},      {"dry", 8, true},      {"tank", 8, true},
+    {"dead-sensor", 30, true}, {"no-grow", 4, false}, {"reports", 12, true},
+    {"wifi-setup", 2, true},
+};
+
+class Sim : public HistoryPort
+{
+   public:
+    Sim(const Scenario& scenario, uint32_t unixNow) : mScenario(scenario), mName(scenario.name)
+    {
+        mHistory.mount(0);
+        mGrows.window(false);
+        mBox.refill();
+        mBox.room = mName == "dry" ? AirState{30, 21} : AirState{55, 21};
+        mStartUnix = unixNow - scenario.hours * 3600 - (mName == "reports" ? 6 * 86400 : 0);
+        mPersistence.restore(mControl);
+        mTelegram.load(mStore);
+        if (mName != "wifi-setup")
+        {
+            mNet.addNetwork("Home WiFi", "password-of-home");
+            mNet.setZone("Europe/Berlin");
+        }
+        run(1000, 1000);
+        if (mName == "reports") pastGrows();
+        if (scenario.grow)
+        {
+            mGrowsDo.start("Shiitake Happens");
+            run(5000, 1000);
+        }
+        if (mName == "tank") mBox.tankLeftSeconds = 60;
+        const uint64_t history = scenario.hours * kHourMs;
+        run(history / 2, 1000);
+        if (scenario.grow)
+        {
+            add(DiaryType::Note, "First pins, left side of the block", 0);
+            run(10000, 1000);
+            add(DiaryType::Picking, "First flush", 410);
+        }
+        run(history / 2 - 2 * kHourMs / 3, 1000);
+        if (mName == "dead-sensor") mElement.dead = true;
+        run(2 * kHourMs / 3, 500);
+    }
+
+    // HistoryPort
+    History* acquire() override { return &mHistory; }
+    void release() override {}
+    GrowStore* grows() override { return &mGrows; }
+    bool clear() override
+    {
+        mWorker.startClear();
+        return true;
+    }
+    bool fill(uint32_t, uint32_t, uint32_t) override { return false; }
+    bool working() override { return mWorker.working(); }
+    uint32_t dropped() override { return 0; }
+    uint32_t errors() override { return 0; }
+
+    void run(uint64_t ms, uint32_t stepMs)
+    {
+        while (ms > 0)
+        {
+            const uint32_t step = ms < stepMs ? static_cast<uint32_t>(ms) : stepMs;
+            ms -= step;
+            loop(step);
+        }
+    }
+
+    bool connect(uint32_t id, const char* host, const char* origin)
+    {
+        if (!mClients.connect(id, host, origin, us(), millis())) return false;
+        mPush.changed();
+        return true;
+    }
+    void gone(uint32_t id)
+    {
+        mClients.disconnect(id);
+        mApi.gone(id);
+    }
+    bool hostAllowed(const char* host) const { return WebGuard::hostAllowed(host, us()); }
+
+    void message(uint32_t id, const std::string& text)
+    {
+        const char* refused = mClients.accept(id, text.size(), mRealMs);
+        if (refused == nullptr && mQueue.size() >= 4) refused = "busy, try again";
+        if (refused != nullptr)
+        {
+            char answer[kRefusalSize];
+            refusal(text.data(), text.size(), refused, answer);
+            std::printf("send %u %s\n", id, answer);
+        }
+        else
+            mQueue.push_back({id, text});
+        serve();
+    }
+
+    // What the board's loop does for the web after each pass.
+    void serve()
+    {
+        const WebApi::Now now = apiNow();
+        uint32_t client = 0;
+        for (uint32_t i = 0; i < 10000; ++i)
+        {
+            if (mApi.busy())
+            {
+                if (mApi.work(now, client)) reply(client);
+                continue;
+            }
+            if (mQueue.empty()) break;
+            client = mQueue.front().first;
+            std::string text = mQueue.front().second;
+            mQueue.pop_front();
+            const WebApi::Action action = mApi.handle(client, &text[0], now);
+            if (!mApi.busy()) reply(client);
+            if (action == WebApi::Action::Restart) std::puts("restart");
+            mPush.changed();
+            loop(10);  // the command takes effect
+        }
+        if (mClients.count() > 0 && mPush.due(mRealMs)) state();
+    }
+
+    void advance(uint32_t realMs, uint32_t speed)
+    {
+        mRealMs += realMs;
+        run(static_cast<uint64_t>(realMs) * speed, speed > 1 ? 500 : 20);
+        serve();
+    }
+
+    void csv(const char* what, uint32_t report)
+    {
+        CsvDownload download;
+        if (!download.open(*this, what, report))
+        {
+            std::puts("no");
+            return;
+        }
+        char chunk[512];
+        for (;;)
+        {
+            const int32_t n = download.read(chunk, sizeof(chunk));
+            if (n == 0 || n == CsvDownload::kGone) break;
+            if (n < 0) continue;
+            std::printf("csv ");
+            for (int32_t i = 0; i < n; ++i) std::printf("%02x", static_cast<uint8_t>(chunk[i]));
+            std::puts("");
+        }
+    }
+
+   private:
+    uint32_t millis() const { return static_cast<uint32_t>(mMs); }
+    uint32_t uptimeS() const { return static_cast<uint32_t>(mMs / 1000); }
+    WebGuard::Us us() const { return {{0, 0, 0}, "sporacus", true}; }
+    GrowLifecycle::Now growNow() const { return {uptimeS(), mNet.unixNow(), mHistory.boot()}; }
+    WebApi::Now apiNow()
+    {
+        mSeed = mSeed * 1103515245 + 12345;
+        return {millis(), mSeed >> 8, growNow()};
+    }
+
+    void reply(uint32_t client)
+    {
+        if (mApi.reply()[0] != '\0') std::printf("send %u %s\n", client, mApi.reply());
+    }
+    void state()
+    {
+        static char text[WebState::kSize];
+        mState.build({mControl, mNet, &mTelegram, mGrowsDo, "sim"}, millis(), growNow(), text,
+                     sizeof(text));
+        std::printf("send * %s\n", text);
+    }
+
+    void loop(uint32_t stepMs)
+    {
+        const double seconds = stepMs / 1000.0;
+        mMs += stepMs;
+        mBox.step(seconds, mControl.outputs().fans, mControl.outputs().mister);
+        mElement.step(seconds, mBox.air);
+        radio();
+        mControl.update(millis());
+        mPersistence.update(mControl, {uptimeS(), mNet.unixNow(), mHistory.boot(), 0});
+        mGrowsDo.update();
+        if (mMs - mSavedMs >= 5000)
+        {
+            mSavedMs = mMs;
+            mPersistence.save(mControl);
+        }
+        mRecorder.update(mMs, mControl.sensor.reading(), mControl.sensor.injected(),
+                         mControl.outputs().fans, mControl.outputs().mister,
+                         [&](Tier tier, uint32_t startS, const Sample& sample)
+                         { mHistory.append(tier, startS, sample); });
+        mEvents.update(mMs, mControl, [&](const Event& event) { mHistory.append(event); });
+        mGrows.window(mWorker.window());
+        telegram();
+    }
+
+    // The network core, with a radio that joins any password but "wrong-password".
+    void radio()
+    {
+        const NetCore::Orders orders = mNet.tick(millis(), uptimeS());
+        if (orders.leave) mNet.radio.linked = false;
+        if (orders.join >= 0)
+        {
+            mJoining = orders.join;
+            mJoinMs = mMs;
+        }
+        if (mJoining >= 0 && mMs - mJoinMs >= 3000)
+        {
+            const WifiNetwork& network = mNet.networks.list[mJoining];
+            mJoining = -1;
+            if (std::strcmp(network.password, "wrong-password") == 0)
+                mNet.radio.reason = 15;
+            else
+            {
+                mNet.radio.linked = true;
+                mNet.radio.ip = 0x3201A8C0;  // 192.168.1.50
+                mNet.radio.rssi = -58;
+                std::snprintf(mNet.radio.ssid, sizeof(mNet.radio.ssid), "%s", network.ssid);
+            }
+        }
+        if (orders.accessPoint) mNet.radio.apIp = 0x0104A8C0;
+        if (orders.scan)
+        {
+            const NetCore::Found found[] = {
+                {"Home WiFi", -55, false}, {"Neighbour", -78, false}, {"Cafe \"free\"", -81, true}};
+            mNet.scanDone(found, 3);
+        }
+        if (mNet.radio.linked) mNet.ntpTime(mStartUnix + uptimeS());
+        if (mNet.clockDirty)
+        {
+            mNet.clockDirty = false;
+            mHistory.clockKnown(mNet.unixNow(), uptimeS());
+            mGrows.clockKnown(mHistory.boot(), mHistory.offset());
+        }
+    }
+
+    // Telegram as far as the app can see it: a bot, and /connect from a chat five seconds after a
+    // code was asked for.
+    void telegram()
+    {
+        const AlertText::Facts facts{mControl.alerts, mControl.settings, mNet.localSeconds()};
+        TelegramWire::Job job;
+        const auto silent = [](const Telegram::Command&, uint32_t, Explain::Text&)
+        { return false; };
+        const bool online = mNet.status().connected;
+        if (!mTelegram.next(millis(), online, mNet.unixNow(), facts, job, silent)) return;
+        TelegramWire::Result result;
+        result.net = TelegramWire::Result::Net::Replied;
+        result.epoch = job.epoch;
+        result.status = 200;
+        result.ok = true;
+        if (job.kind == TelegramWire::Job::Kind::GetMe) std::strcpy(result.bot, "sporacus_sim_bot");
+        const char* code = mTelegram.code(millis());
+        if (job.kind == TelegramWire::Job::Kind::Poll && code != nullptr &&
+            Telegram::kCodeMs - mTelegram.codeLeftMs(millis()) >= 5000)
+        {
+            result.hasUpdate = true;
+            result.update.id = ++mUpdate;
+            result.update.chat = -1001;
+            result.update.date = mNet.unixNow();
+            std::snprintf(result.update.text, sizeof(result.update.text), "/connect %s", code);
+        }
+        mTelegram.done(result, millis(), mControl.alerts);
+    }
+
+    void add(DiaryType type, const char* text, uint32_t grams)
+    {
+        DiaryOp op;
+        op.type = type;
+        std::snprintf(op.text, sizeof(op.text), "%s", text);
+        op.grams = grams;
+        op.boot = mHistory.boot();
+        op.uptimeS = uptimeS();
+        mGrows.edit(op);
+        run(3000, 1000);
+    }
+
+    void pastGrows()
+    {
+        for (const char* name : {"Henry's Revenge", "The Fungus Among Us"})
+        {
+            mGrowsDo.start(name);
+            run(24 * kHourMs, 1000);
+            add(DiaryType::Note, "First pins", 0);
+            add(DiaryType::Picking, "First flush", 520);
+            mControl.change(kSettings[0], 850);
+            run(24 * kHourMs, 1000);
+            add(DiaryType::Picking, "Second flush", 260);
+            mControl.change(kSettings[0], 900);
+            run(24 * kHourMs, 1000);
+            mGrowsDo.finish("Good block.", false, growNow());
+            run(30000, 500);
+        }
+    }
+
+    const Scenario& mScenario;
+    const std::string mName;
+    FakeFlash mFlash{FlashLayout::kReports.end()};
+    History mHistory{mFlash};
+    HistoryWorker mWorker{mHistory};
+    GrowStore mGrows{mFlash, mHistory, mWorker};
+    MemStore mStore;
+    BoxModel mBox;
+    SensorElement mElement{1};
+    SimDht11 mSensor{mElement};
+    Control mControl{mSensor, Dht11Decoder::kTrustedRange};
+    Persistence mPersistence{mStore};
+    GrowLifecycle mGrowsDo{mControl, mPersistence, *this};
+    NetCore mNet;
+    Telegram mTelegram;
+    HistoryRecorder mRecorder;
+    EventRecorder mEvents;
+    WebClients mClients;
+    StatePush mPush;
+    WebState mState;
+    WebApi mApi{{mControl, mNet, &mTelegram, mGrowsDo, *this}};
+    std::deque<std::pair<uint32_t, std::string>> mQueue;
+    uint64_t mMs = 0;
+    uint64_t mSavedMs = 0;
+    uint64_t mJoinMs = 0;
+    int32_t mJoining = -1;
+    uint32_t mStartUnix = 0;
+    uint32_t mRealMs = 0;
+    uint32_t mSeed = 7;
+    int64_t mUpdate = 0;
+};
+
+std::string unhex(const std::string& hex)
+{
+    std::string out;
+    for (size_t i = 0; i + 1 < hex.size(); i += 2)
+        out += static_cast<char>(std::strtoul(hex.substr(i, 2).c_str(), nullptr, 16));
+    return out;
+}
+}  // namespace
+
+// web-sim <scenario> <unix now> [speed]
+int main(int argc, char** argv)
+{
+    const Scenario* scenario = nullptr;
+    for (const Scenario& s : kScenarios)
+        if (argc > 2 && std::strcmp(argv[1], s.name) == 0) scenario = &s;
+    if (scenario == nullptr)
+    {
+        for (const Scenario& s : kScenarios) std::puts(s.name);
+        return 1;
+    }
+    const uint32_t speed = argc > 3 ? static_cast<uint32_t>(std::strtoul(argv[3], nullptr, 10)) : 1;
+    auto sim =
+        std::make_unique<Sim>(*scenario, static_cast<uint32_t>(std::strtoul(argv[2], nullptr, 10)));
+    std::puts("ready");
+    std::fflush(stdout);
+    std::string line;
+    while (std::getline(std::cin, line))
+    {
+        std::istringstream in(line);
+        std::string verb, a, b, c;
+        in >> verb >> a >> b >> c;
+        const uint32_t id = static_cast<uint32_t>(std::strtoul(a.c_str(), nullptr, 10));
+        if (verb == "tick")
+            sim->advance(id, speed);
+        else if (verb == "conn")
+            std::puts(sim->connect(id, b.c_str(), c == "-" ? "" : c.c_str()) ? "ok" : "no");
+        else if (verb == "msg")
+            sim->message(id, unhex(b));
+        else if (verb == "gone")
+            sim->gone(id);
+        else if (verb == "host")
+            std::puts(sim->hostAllowed(a.c_str()) ? "ok" : "no");
+        else if (verb == "csv")
+            sim->csv(a.c_str(), static_cast<uint32_t>(std::strtoul(b.c_str(), nullptr, 10)));
+        std::puts(".");
+        std::fflush(stdout);
+    }
+}

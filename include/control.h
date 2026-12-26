@@ -68,6 +68,8 @@ struct Outage
 struct Author
 {
     uint32_t seq = 0;  // goes up with each
+    SettingSource source = SettingSource::Telegram;
+    bool all = false;  // every change of this pass is theirs
     uint8_t setting = 0;
     int32_t value = 0;
     char who[kWhoSize] = {};

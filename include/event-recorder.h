@@ -129,9 +129,9 @@ class EventRecorder
             event.before = static_cast<int16_t>(mSettings.*kSettings[i].field);
             event.after = static_cast<int16_t>(value);
             const Author& by = control.author;
-            if (by.seq != mAuthorSeq && by.setting == i && by.value == value)
+            if (by.seq != mAuthorSeq && (by.all || (by.setting == i && by.value == value)))
             {
-                event.source = SettingSource::Telegram;
+                event.source = by.source;
                 std::memcpy(event.who, by.who, sizeof(event.who));
             }
             mSettings.*kSettings[i].field = value;

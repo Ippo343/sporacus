@@ -13,3 +13,25 @@ g++ -std=c++17 -O2 -Wall -Wextra -Werror -static -I include tools/simulator/simu
 
 It prints a summary. The same scenarios are tested in `test/test_native_suite/test_simulator.cpp`.
 The test scenarios also cut the power (`Simulation::powerCut`): the board then starts from what it had saved.
+
+## The app's development server
+
+`web-sim.cpp` puts the same core behind [`docs/web-api.md`](../../docs/web-api.md), on `127.0.0.1`
+only (needs g++ and Python, nothing to install):
+
+```
+python tools/simulator/web-server.py [scenario] [--speed 60] [--port 8080] [--static <folder>]
+```
+
+| Scenario | What it shows |
+|---|---|
+| `normal` | a grow of 30 h with diary entries |
+| `dry` | a very dry room |
+| `tank` | the water tank is empty |
+| `dead-sensor` | the sensor has failed |
+| `no-grow` | nothing growing |
+| `reports` | two finished grows, then a new one |
+| `wifi-setup` | nothing saved: access point, no clock. The password `wrong-password` is refused |
+
+Telegram answers by itself: any well-formed token, and `/connect` arrives 5 s after asking for a
+code. Times are now; the box's history ends at start-up.

@@ -193,3 +193,15 @@ inline ClimateSettings sanitized(ClimateSettings s, uint16_t sensorTop)
     return s;
 }
 }  // namespace Climate
+
+// Under which heading the app shows each, by the same index.
+inline constexpr const char* kSettingGroups[] = {
+    "humidity", "humidity", "humidity", "humidity",  "humidity",  "humidity",
+    "humidity", "humidity", "humidity", "fresh-air", "fresh-air", "fresh-air",
+    "cooling",  "cooling",  "cooling",  "tank",      "tank",      "tank",
+    "tank",     "sensor",   "sensor",   "safety",    "safety",    "safety",
+    "alerts",   "alerts",   "alerts",   "alerts",    "light",
+};
+static_assert(sizeof(kSettingGroups) / sizeof(*kSettingGroups) ==
+                  sizeof(kSettings) / sizeof(*kSettings),
+              "every setting needs its group");
