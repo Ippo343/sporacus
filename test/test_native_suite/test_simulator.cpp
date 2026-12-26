@@ -1,6 +1,7 @@
 #include <unity.h>
 
 #include <cstring>
+#include <random>
 
 #define TEST_SUITE_NAME "test_simulator"
 #include "../support/registry.h"
@@ -191,4 +192,62 @@ TEST(test_sim_settings_apply_mid_run_and_nonsense_is_sanitised)
     TEST_ASSERT_TRUE(sim.stats.freshRuns - before > before * 3 / 2);  // twice as often
     runChecked(sim, "settings", 2 * kDay);
     TEST_ASSERT_EQUAL_UINT16(500, sim.board->control.decision().targetTenths);
+}
+
+// Power cuts at random moments, half of them in the middle of a write, with the clock back at once,
+// later or never. The grow and the settings are saved once and must be there every time.
+TEST(test_sim_random_power_cuts_lose_neither_the_grow_nor_the_settings)
+{
+    for (uint32_t seed = 1; seed <= 3; ++seed)
+    {
+        std::mt19937 random(seed);
+        const auto pick = [&](uint32_t below) { return random() % below; };
+        Simulation sim(seed);
+        setRoom(sim, 55, 21);
+        std::strcpy(sim.board->control.growInfo.name, "g");
+        run(sim, scenario("normal"), kMinute);
+        int32_t target = 900;
+
+        for (uint32_t cut = 0; cut < 40; ++cut)
+        {
+            const uint64_t mistBefore = sim.stats.mistMs;
+            const uint64_t up = pick(4) == 0 ? 500 + pick(60000) : 20 * kMinute + pick(kHour);
+            run(sim, scenario("normal"), sim.timeMs + up);
+            if (up >= 20 * kMinute) TEST_ASSERT_TRUE(sim.stats.mistMs > mistBefore);
+
+            int32_t next = target;
+            if (pick(2) == 0)
+            {
+                next = 860 + static_cast<int32_t>(pick(41));
+                sim.board->control.settings.target = next;
+                sim.saved.store.torn = static_cast<MemStore::Torn>(pick(MemStore::kTorn));
+                sim.saved.store.writesLeft = pick(5);
+                run(sim, scenario("normal"), sim.timeMs + kSaveMs + kStepMs);
+            }
+            sim.clockAfterMs = pick(3) == 0 ? 0 : pick(2) == 0 ? 10 * kMinute : kNone;
+            sim.powerCut(pick(4) == 0 ? 500 + pick(5000) : kMinute * (1 + pick(120)));
+
+            const Control& control = sim.board->control;
+            TEST_ASSERT_TRUE(control.grow);
+            TEST_ASSERT_EQUAL_STRING("g", control.growInfo.name);
+            TEST_ASSERT_EQUAL_UINT32(1, control.growInfo.id);
+            TEST_ASSERT_EQUAL_UINT8(0, control.faults);
+            TEST_ASSERT_TRUE(control.settings.target == target || control.settings.target == next);
+            target = control.settings.target;
+            checkSafety(sim.stats);
+        }
+    }
+}
+
+TEST(test_sim_a_suspected_tank_outlives_a_power_cut)
+{
+    Simulation sim;
+    sim.element.noiseRh = 0;
+    runChecked(sim, "tank", 24 * kHour);
+    TEST_ASSERT_TRUE(sim.board->control.decision().tankSuspected);
+    sim.powerCut(10 * kMinute);
+    const uint64_t dry = sim.stats.dryMistMs;
+    runChecked(sim, "tank", sim.timeMs + 3 * kHour);
+    TEST_ASSERT_TRUE(sim.board->control.decision().tankSuspected);
+    TEST_ASSERT_TRUE(sim.stats.dryMistMs - dry <= 4 * kMinute);  // the tests only
 }

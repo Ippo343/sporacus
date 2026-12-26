@@ -11,8 +11,8 @@
 namespace Climate
 {
 constexpr uint32_t kNever = UINT32_MAX;
-// How long a refused pulse keeps asking: longer than the guard's rest.
-constexpr uint32_t kStartWaitMs = 90000;
+// How long a refused pulse keeps asking beyond the guard's rest.
+constexpr uint32_t kStartWaitMarginMs = 60000;
 }  // namespace Climate
 
 enum class Override : uint8_t
@@ -146,6 +146,15 @@ struct ClimateDecision
 class ClimateController
 {
    public:
+    // Before the first update, after a restart with a grow on: the air has been standing, so fresh
+    // air is due at once, and a suspected empty tank stays suspected, with its test owed.
+    void resume(bool tankSuspected)
+    {
+        mResume = true;
+        mSuspected = tankSuspected;
+    }
+    bool tankSuspected() const { return mSuspected; }
+
     ClimateDecision update(const ClimateInput& in)
     {
         const ClimateSettings s = Climate::sanitized(in.settings, in.sensorTopTenths);
@@ -471,7 +480,16 @@ class ClimateController
         const uint32_t sinceManualMs = mSinceManualMs;
         const uint32_t sinceRecoveryMs = mSinceRecoveryMs;
         const SensorTracker sensor = mSensor;
+        const bool resumed = mResume;
+        const bool suspected = resumed && mSuspected;
         *this = ClimateController();
+        if (resumed) mSinceFreshMs = UINT32_MAX;
+        if (suspected)
+        {
+            mSuspected = true;
+            mBaselineTenths = UINT16_MAX;  // only the test pulse gives one to rise from
+            mSinceTestMs = UINT32_MAX;
+        }
         mSensor = sensor;
         mSinceRecoveryMs = sinceRecoveryMs;
         mLastMs = lastMs;
@@ -503,7 +521,9 @@ class ClimateController
             add(mWaitedMs, delta);
         // The interval counts from when it mists, not from when it asked.
         if (mRanMs == 0) mSincePulseStartMs = 0;
-        if (mRanMs >= mLengthMs || cut || mWaitedMs >= Climate::kStartWaitMs) finishPulse(s);
+        if (mRanMs >= mLengthMs || cut ||
+            mWaitedMs >= s.misterRest * 1000U + Climate::kStartWaitMarginMs)
+            finishPulse(s);
     }
 
     void startPulse(PulseKind kind, int32_t seconds)
@@ -554,6 +574,7 @@ class ClimateController
 
     uint32_t mLastMs = 0;
     bool mActive = false;
+    bool mResume = false;
     SensorTracker mSensor;
 
     PulseKind mPulse = PulseKind::None;

@@ -23,7 +23,10 @@ enum class EventKind : uint8_t
     GrowFinished,
     Note,     // to come
     Harvest,  // to come
+    Outage,   // code: kOutageMinutes or 0 for seconds; value: how long the power was off
 };
+
+constexpr uint8_t kOutageMinutes = 1;
 
 enum class Fault : uint8_t
 {
@@ -32,6 +35,8 @@ enum class Fault : uint8_t
     TooCold,
     TooHot,
     TooDry,
+    CrashLoop,
+    StorageDamaged,  // saved settings or grow that neither copy could give
 };
 
 enum class Output : uint8_t

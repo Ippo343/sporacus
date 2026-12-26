@@ -1,0 +1,78 @@
+#pragma once
+
+// PLAN.md "After a power cut": how long the box was off. From the newest dated record in the
+// history, less the time it ran since without knowing the time. So a second cut before the clock
+// is back adds to the first, and whatever was once dated is not counted again.
+
+#include <cstdint>
+
+#include "control.h"
+#include "history.h"
+
+struct PastTime
+{
+    bool any = false;       // there are records of an earlier boot
+    uint32_t unixS = 0;     // end of the newest dated one; 0: none
+    uint32_t poweredS = 0;  // run in undated boots since
+};
+
+// Of the boots before this one. Reads the whole fine tier: not for the loop.
+inline PastTime pastTime(const History& history)
+{
+    PastTime past;
+    HistoryReader reader(history, Tier::Fine);
+    HistoryEntry entry;
+    uint32_t boot = 0;
+    uint32_t endS = 0;
+    for (HistoryReader::Step step; (step = reader.next(entry)) != HistoryReader::Step::End;)
+    {
+        if (step != HistoryReader::Step::Entry || entry.boot >= history.boot()) continue;
+        past.any = true;
+        const uint32_t end = entry.uptimeS + spec(Tier::Fine).periodS;
+        if (entry.unixS != 0)
+        {
+            past.unixS = entry.unixS + spec(Tier::Fine).periodS;
+            past.poweredS = 0;
+            boot = 0;
+            continue;
+        }
+        past.poweredS += entry.boot == boot ? end - endS : end;
+        boot = entry.boot;
+        endS = end;
+    }
+    return past;
+}
+
+class OutageWatch
+{
+   public:
+    // A shorter gap after a restart that kept power is the restart itself.
+    static constexpr uint32_t kRestartS = 30;
+
+    // `powerLost`: this start followed a loss of power.
+    void begin(bool powerLost, Control& control)
+    {
+        mPowerLost = powerLost;
+        mDone = false;
+        control.outage = {powerLost ? OutageState::Unknown : OutageState::None, 0};
+    }
+
+    // Every loop. `past` is nullptr until the history has been read; unixS 0 while unknown.
+    void update(Control& control, const PastTime* past, uint32_t unixS, uint32_t uptimeS)
+    {
+        if (mDone || past == nullptr) return;
+        if (!past->any) control.outage.state = OutageState::None;
+        if (!past->any || (past->unixS != 0 && unixS != 0)) mDone = true;
+        if (!past->any || past->unixS == 0 || unixS == 0) return;
+        const uint32_t ran = past->unixS + past->poweredS + uptimeS;
+        const uint32_t off = unixS > ran ? unixS - ran : 0;
+        if (mPowerLost || off > kRestartS)
+            control.outage = {OutageState::Known, off};
+        else
+            control.outage.state = OutageState::None;
+    }
+
+   private:
+    bool mPowerLost = false;
+    bool mDone = false;
+};

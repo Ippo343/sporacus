@@ -1,6 +1,6 @@
 """What is run on the board, and the guided relay polarity check."""
 
-from board import check
+from board import CaseSkipped, check
 
 CASES = []  # (name, function, needs the mister)
 ERASES = set()  # names of the cases that wipe the recorded history
@@ -185,6 +185,19 @@ def wait_uptime(board, ms):
         board.sleep(min((ms - uptime) / 1000.0, 1.0))
 
 
+# What the timed cases count on. Settings survive restarts, and a run leaves the board's alone.
+DEFAULTS = {"target": 90, "dry_offset": 5, "emergency_offset": 15, "dry_pulse": 20, "settle": 180,
+            "spread_delay": 5, "spread": 5, "max_run": 60, "rest": 30, "cooling_temp": 35,
+            "fresh_interval": 1800}
+
+
+def needs_defaults(board, *names):
+    settings = board.ok("settings")
+    changed = [name for name in names or DEFAULTS if settings.get(name, DEFAULTS[name]) != DEFAULTS[name]]
+    if changed:
+        raise CaseSkipped("needs the default %s" % ", ".join(changed))
+
+
 def mister_state(board, on, reason, when):
     state = board.ok("outputs")["mister"]
     check(state["on"] == on and state["reason"] == reason,
@@ -193,6 +206,7 @@ def mister_state(board, on, reason, when):
 
 @mister_case
 def mister_limits(board):
+    needs_defaults(board)
     board.reboot()
     board.ok("mister on 100")
     mister_state(board, False, "boot-rest", "just after boot")
@@ -239,7 +253,8 @@ def mister_limits(board):
 
 @mister_case
 def climate_mists_when_dry(board):
-    board.reboot()  # default settings, and no wait left over from earlier misting
+    needs_defaults(board)
+    board.reboot()  # no wait left over from earlier misting
     board.ok("inject reading 22 95")
     board.ok("grow on")
     state = board.ok("climate")
@@ -301,6 +316,28 @@ def reboot_recovers(board):
 
 
 @case
+def settings_and_grow_survive_a_reboot(board):
+    if board.ok("status").get("storage", "ok") != "ok":
+        raise CaseSkipped("saved state was lost: setting anything would hide that")
+    rest = board.ok("settings")["rest"]
+    other = rest + 1 if rest < 600 else rest - 1
+    board.ok("set rest %d" % other)
+    try:
+        board.ok('grow start "sporacus test"')
+        grow = board.ok("grow")
+        board.reboot()
+        after = board.ok("grow")
+        check(after["grow"] and (after["name"], after["grow_id"]) == (grow["name"], grow["grow_id"]),
+              "the grow did not survive: %s" % after)
+        check(board.ok("settings")["rest"] == other, "the setting did not survive")
+        board.ok("grow stop")
+        board.reboot()
+        check(not board.ok("grow")["grow"], "a stopped grow came back")
+    finally:
+        board.ok("set rest %d" % rest)
+
+
+@case
 def reboot_during_a_run(board):
     fans_released(board)
     board.ok("fans on 600")
@@ -346,6 +383,7 @@ def polarity(board, ask, out):
     if not yes("Are the mister AND the fans unplugged from their relays?"):
         out("Unplug them and run this again.")
         return 2
+    needs_defaults(board, "max_run", "rest")  # the waits below count on them
     board.ok("mister off")
     fans_released(board)
     if not yes("Both are requested off. Are BOTH relays released (relay LEDs dark)?"):

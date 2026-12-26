@@ -15,6 +15,7 @@
 
 #include "control.h"
 #include "history-port.h"
+#include "outage.h"
 
 namespace HistoryTask
 {
@@ -29,6 +30,9 @@ void update(uint64_t uptimeMs, const Control& control);
 void window(bool quiet);
 // From the clock source. False if it could not be queued.
 bool clockKnown(uint32_t unixS);
+// This boot's number, and what the history knows of earlier ones. 0 and nullptr until it is read.
+uint32_t boot();
+const PastTime* past();
 // For the console, and for finishing a grow: clear(), then wait until not working().
 HistoryPort& port();
 // One log line.

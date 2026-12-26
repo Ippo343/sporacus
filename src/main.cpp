@@ -16,6 +16,7 @@
 #include "net.h"
 #include "relays.h"
 #include "serial-console.h"
+#include "storage.h"
 #include "version.h"
 
 namespace
@@ -183,6 +184,7 @@ void setup()
     SerialConsole::begin();
     enableLoopWDT();  // the core feeds it between loop() calls
     sensor.begin(millis());
+    Storage::begin(control);  // before the first loop(), so that nothing restored is a change
     HistoryTask::begin(static_cast<uint8_t>(esp_reset_reason()));
     Net::begin();  // takes a while; the outputs are already off
 }
@@ -200,13 +202,17 @@ void loop()
     pollConsole(nowMs);
     const GuardResult outputs = control.update(nowMs);
     Relays::write(outputs);
-    HistoryTask::update(static_cast<uint64_t>(esp_timer_get_time()) / 1000, control);
+    const uint64_t uptimeMs = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
+    Storage::update(control, uptimeMs);
+    HistoryTask::update(uptimeMs, control);
     const bool quiet = sensor.idleFor(millis(), HistoryTask::kWindowMs);
     HistoryTask::window(quiet);
     Net::update(nowMs, quiet);
+    if (quiet) Storage::save(control);
     printSensor(nowMs);
     if (rebootPending && nowMs - rebootAskedMs >= kRebootDelayMs)
     {
+        Storage::save(control, true);
         Net::flush();
         ESP.restart();
     }

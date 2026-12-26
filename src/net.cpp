@@ -17,6 +17,7 @@
 
 #include "history-task.h"
 #include "serial-console.h"
+#include "storage.h"
 
 namespace
 {
@@ -42,13 +43,6 @@ int8_t pendingJoin = -1;
 uint32_t beginTookMs = 0;
 
 uint32_t uptimeS() { return static_cast<uint32_t>(esp_timer_get_time() / 1000000); }
-
-bool warmReset()
-{
-    const esp_reset_reason_t reason = esp_reset_reason();
-    return reason == ESP_RST_SW || reason == ESP_RST_PANIC || reason == ESP_RST_INT_WDT ||
-           reason == ESP_RST_TASK_WDT || reason == ESP_RST_WDT;
-}
 
 void load()
 {
@@ -182,7 +176,8 @@ void Net::begin()
 {
     const uint32_t startMs = millis();
     load();
-    net.restoreClock(clockNote, warmReset(), static_cast<uint32_t>(time(nullptr)), uptimeS());
+    net.restoreClock(clockNote, Storage::warmReset(), static_cast<uint32_t>(time(nullptr)),
+                     uptimeS());
     WiFi.persistent(false);  // the driver keeps no copy of a password
     WiFi.setAutoReconnect(false);
     WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info)

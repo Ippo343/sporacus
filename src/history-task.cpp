@@ -81,7 +81,9 @@ std::atomic<bool> mounted{false};
 std::atomic<uint32_t> requests{0};  // clears and fills still queued
 std::atomic<bool> working{false};   // worker.working(), for the loop to read without the lock
 TaskHandle_t task = nullptr;
-std::atomic<uint32_t> boot{0};
+std::atomic<uint32_t> bootNumber{0};
+PastTime earlier;  // written before pastRead
+std::atomic<bool> pastRead{false};
 std::atomic<uint32_t> dropped{0};
 
 bool send(const Message& message)
@@ -99,7 +101,9 @@ void mount()
     const uint32_t current = history.mount(stored ? preferences.getUInt(kBootKey, 0) : 0);
     if (!stored || preferences.putUInt(kBootKey, current) == 0) ++flash.errors;
     preferences.end();
-    boot = current;
+    bootNumber = current;
+    earlier = pastTime(history);
+    pastRead = true;
 }
 
 void wait() { ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(kNoWindowMs)); }
@@ -203,9 +207,9 @@ void HistoryTask::begin(uint8_t resetReason)
     queue = xQueueCreate(kQueueLength, sizeof(Message));
     lock = xSemaphoreCreateMutex();
     if (queue == nullptr || lock == nullptr) return;
-    Event boot;
-    boot.code = resetReason;
-    send({Message::Kind::Event, Tier::Fine, 0, 0, Sample(), boot});
+    Event started;
+    started.code = resetReason;
+    send({Message::Kind::Event, Tier::Fine, 0, 0, Sample(), started});
     xTaskCreatePinnedToCore(run, "history", kStackBytes, nullptr, tskIDLE_PRIORITY + 1, &task, 0);
 }
 
@@ -227,6 +231,10 @@ void HistoryTask::window(bool quiet)
     was = quiet;
 }
 
+uint32_t HistoryTask::boot() { return bootNumber; }
+
+const PastTime* HistoryTask::past() { return pastRead ? &earlier : nullptr; }
+
 HistoryPort& HistoryTask::port() { return devicePort; }
 
 bool HistoryTask::clockKnown(uint32_t unixS)
@@ -243,5 +251,5 @@ void HistoryTask::printStatus()
     else
         SerialConsole::print("history: boot %" PRIu32 ", %" PRIu32 " records dropped, %" PRIu32
                              " flash errors",
-                             boot.load(), dropped.load(), flash.errors.load());
+                             bootNumber.load(), dropped.load(), flash.errors.load());
 }

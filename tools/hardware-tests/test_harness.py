@@ -186,12 +186,11 @@ class Cases(unittest.TestCase):
                            "mMisterResting = true;\n            mMisterSinceMs",
                            "mMisterResting = wanted;\n            mMisterSinceMs")
         self.assert_caught(
-            "mister-limits", "output-guard.h", "nowMs - mMisterSinceMs >= mMinRestMs",
-            "nowMs - mMisterSinceMs >= (mRestReason == GuardReason::MaxRun ? 7000 : mMinRestMs)")
+            "mister-limits", "output-guard.h", "nowMs - mMisterSinceMs >= mRestMs",
+            "nowMs - mMisterSinceMs >= (mRestReason == GuardReason::MaxRun ? 7000 : mRestMs)")
 
     def test_a_longer_run_limit_fails(self):
-        self.assert_caught("mister-limits", "output-guard.h", "misterMaxRunMs = 60000",
-                           "misterMaxRunMs = 64000")
+        self.assert_caught("mister-limits", "output-guard.h", ">= mRunMs;", ">= mRunMs + 4000;")
 
     def test_a_missing_or_short_fan_minimum_fails(self):
         self.assert_caught("fans", "output-guard.h", "mFansHeld = true;\n        mFansSinceMs",
@@ -329,6 +328,15 @@ class Cases(unittest.TestCase):
         fake = self.busy_board()
         self.assertEqual(self.run_main(fake, "banner", "--force"), 0, self.lines)
         self.assertFalse(self.climate(fake)["grow"])
+
+    def test_a_run_leaves_changed_settings_and_skips_what_needs_the_defaults(self):
+        fake = self.firmware()
+        fake.board().ok("set rest 45")
+        self.assertEqual(self.run_main(fake, "climate-mists-when-dry",
+                                       "settings-and-grow-survive-a-reboot", "--allow-mister"),
+                         0, self.lines)
+        self.assertIn("needs the default rest", "\n".join(self.lines))
+        self.assertEqual(fake.board().ok("settings")["rest"], 45)
 
     def test_the_climate_case_notices_a_mister_that_never_runs(self):
         self.assert_caught("climate-mists-when-dry", "output-guard.h",

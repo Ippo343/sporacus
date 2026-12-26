@@ -41,6 +41,17 @@ class EventRecorder
         }
         mStarted = true;
 
+        const bool cut = control.outage.state == OutageState::Known;
+        if (cut && !mOutageSent)
+        {
+            const uint32_t seconds = control.outage.seconds;
+            const bool minutes = seconds > UINT16_MAX;
+            const uint32_t value = minutes ? (seconds + 30) / 60 : seconds;
+            send(EventKind::Outage, minutes ? kOutageMinutes : 0,
+                 static_cast<uint16_t>(value < UINT16_MAX ? value : UINT16_MAX), false);
+        }
+        mOutageSent = cut;
+
         override_(Output::Fans, control.fansOverride.state(nowMs), uptimeMs, fake, send);
         override_(Output::Mister, control.misterOverride.state(nowMs), uptimeMs, fake, send);
 
@@ -60,6 +71,8 @@ class EventRecorder
         // Misting counted against the tank on fake readings stays fake until the count is gone.
         mTankFake = fake || (mTankFake && (d.streakPulses > 0 || d.tankSuspected));
         setFault(Fault::TankEmpty, d.tankSuspected, mTankFake || fake, send);
+        setFault(Fault::CrashLoop, (control.faults & Condition::kCrashLoop) != 0, false, send);
+        setFault(Fault::StorageDamaged, (control.faults & Condition::kDamaged) != 0, false, send);
     }
 
    private:
@@ -154,6 +167,7 @@ class EventRecorder
     }
 
     bool mStarted = false;
+    bool mOutageSent = false;
     ClimateSettings mSettings;
     bool mGrow = false;
     uint32_t mRefills = 0;

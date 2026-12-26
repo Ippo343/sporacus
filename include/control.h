@@ -10,6 +10,44 @@
 #include "output-guard.h"
 #include "sensor.h"
 
+constexpr uint32_t kGrowNameSize = 33;  // 32 bytes and the end
+
+struct GrowInfo
+{
+    char name[kGrowNameSize] = {};
+    uint32_t id = 0;         // 0: not yet recorded
+    uint32_t startUnix = 0;  // 0 while unknown
+    uint32_t startBoot = 0;
+    uint32_t startUptimeS = 0;
+    bool startApprox = false;  // the real start was earlier
+    // For what the app shows; not saved.
+    uint32_t day = 1;
+    bool dayExact = false;  // false: this day or a later one
+};
+
+// Faults the climate controller knows nothing about.
+namespace Condition
+{
+constexpr uint8_t kCrashLoop = 1;
+constexpr uint8_t kSettingsDamaged = 2;
+constexpr uint8_t kGrowDamaged = 4;
+constexpr uint8_t kDamaged = kSettingsDamaged | kGrowDamaged;
+}  // namespace Condition
+
+enum class OutageState : uint8_t
+{
+    None,
+    Unknown,  // the power was lost, and there is no clock yet to say for how long
+    Known,
+};
+
+// The latest loss of power, for the alert and the console.
+struct Outage
+{
+    OutageState state = OutageState::None;
+    uint32_t seconds = 0;  // if Known
+};
+
 // Runs for a set time and then stops for good: latched, so a wrapping millis() can't revive it.
 class Countdown
 {
@@ -136,6 +174,11 @@ class Control
         in.refilled = mRefilled;
         mRefilled = false;
         mDecision = mClimate.update(in);
+        // Fake readings say nothing about the real tank, nor does what was counted on them.
+        mTankFake =
+            sensor.injected() || (mTankFake && (mDecision.streakPulses > 0 || tankSuspected()));
+        const ClimateSettings limits = Climate::sanitized(settings, sensorTopTenths);
+        mGuard.setMisterLimits(limits.misterMaxRun * 1000U, limits.misterRest * 1000U);
 
         mRequested =
             joinRequests({mDecision.fans, mDecision.mister}, {fans.running(), mister.running()});
@@ -155,6 +198,14 @@ class Control
     uint32_t refills() const { return mRefills; }
     const ClimateDecision& decision() const { return mDecision; }
 
+    // Before the first update, once `settings` and `grow` are what was saved.
+    void resume(bool tankSuspected)
+    {
+        if (grow) mClimate.resume(tankSuspected);
+    }
+    bool tankSuspected() const { return grow && mClimate.tankSuspected(); }
+    bool tankFake() const { return mTankFake; }
+
     InjectedSensor sensor;
     const TrustedRange trusted;
     const uint16_t sensorTopTenths;
@@ -164,14 +215,19 @@ class Control
     OverrideTimer fansOverride;
     OverrideTimer misterOverride;
     ClimateSettings settings;
-    bool grow = false;  // in RAM for now: a restarted board does nothing by itself
+    bool grow = false;
+    GrowInfo growInfo;   // of the grow that is on; kept by Persistence
+    uint8_t faults = 0;  // bits of Condition
+    Outage outage;
+    uint32_t recentCrashes = 0;  // within the last hour
 
    private:
     ClimateController mClimate;
     ClimateDecision mDecision;
     bool mRefilled = false;
     uint32_t mRefills = 0;
-    OutputGuard mGuard;  // private: nothing can change its limits or its clock
+    bool mTankFake = false;
+    OutputGuard mGuard;  // private: only the two mister settings reach it, inside its own bounds
     OutputRequest mRequested = {false, false};
     GuardResult mOutputs = {false, false, GuardReason::None, GuardReason::None};
 };

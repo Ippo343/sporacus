@@ -24,9 +24,8 @@ inline const char* kindName(EventKind kind)
 {
     constexpr const char* kNames[] = {
         "?",    "pulse", "fan-run",  "override",   "override-end", "fault", "fault-end", "setting",
-        "boot", "clock", "refilled", "grow-start", "grow-finish",  "note",  "harvest"};
-    static_assert(sizeof(kNames) / sizeof(*kNames) ==
-                  static_cast<uint32_t>(EventKind::Harvest) + 1);
+        "boot", "clock", "refilled", "grow-start", "grow-finish",  "note",  "harvest",   "outage"};
+    static_assert(sizeof(kNames) / sizeof(*kNames) == static_cast<uint32_t>(EventKind::Outage) + 1);
     const uint32_t i = static_cast<uint32_t>(kind);
     return i < sizeof(kNames) / sizeof(*kNames) ? kNames[i] : kNames[0];
 }

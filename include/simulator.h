@@ -8,6 +8,8 @@
 
 #include "box-model.h"
 #include "control.h"
+#include "mem-store.h"
+#include "persistence.h"
 #include "sim-sensor.h"
 
 namespace Sim
@@ -18,11 +20,13 @@ constexpr uint64_t kHour = 60 * kMinute;
 constexpr uint64_t kDay = 24 * kHour;
 constexpr uint64_t kNone = UINT64_MAX;
 
+constexpr uint32_t kUnix = 1800000000;  // at the start of a simulation, for those with a clock
+constexpr uint64_t kSaveMs = 5000;      // between the quiet moments in which flash is written
+
 // What survives a power cut.
 struct Saved
 {
-    ClimateSettings settings;
-    bool grow = true;
+    MemStore store;
 };
 
 // Everything a power cut loses.
@@ -30,9 +34,11 @@ struct Board
 {
     SimDht11 sensor;
     Control control;
-    explicit Board(SensorElement& element)
-        : sensor(element), control(sensor, Dht11Decoder::kTrustedRange)
+    Persistence persistence;
+    Board(SensorElement& element, Store& store)
+        : sensor(element), control(sensor, Dht11Decoder::kTrustedRange), persistence(store)
     {
+        persistence.restore(control);
     }
 };
 
@@ -75,6 +81,7 @@ class Simulation
     {
         box.refill();
         boot();
+        board->control.grow = true;  // somebody starts a grow
     }
 
     BoxModel box;
@@ -82,35 +89,59 @@ class Simulation
     Saved saved;
     std::unique_ptr<Board> board;
     Stats stats;
-    uint64_t timeMs = 0;  // since the simulation began
+    uint64_t timeMs = 0;        // since the simulation began
+    uint64_t clockAfterMs = 0;  // from a start until the clock is known; kNone: never
 
-    uint32_t clockMs() const { return static_cast<uint32_t>(mStartMs + timeMs); }
+    uint32_t clockMs() const { return static_cast<uint32_t>(mStartMs + timeMs - mBootMs); }
+    uint32_t unixS() const
+    {
+        return clockAfterMs != kNone && timeMs - mBootMs >= clockAfterMs
+                   ? kUnix + static_cast<uint32_t>(timeMs / 1000)
+                   : 0;
+    }
+
+    // The power goes now, for `offMs`, and the board starts again from what was saved.
+    void powerCut(uint64_t offMs)
+    {
+        board.reset();
+        for (uint64_t off = 0; off < offMs; off += kStepMs) world(false, false);
+        saved.store.powerOn();
+        mBootMs = timeMs;
+        boot();
+    }
 
     void boot()
     {
-        board = std::make_unique<Board>(element);
+        board = std::make_unique<Board>(element, saved.store);
         mMister = mFans = false;
-        mMisterSinceMs = mFansSinceMs = timeMs;
+        mMisterSinceMs = mFansSinceMs = mFreshMs = timeMs;
+        mBlindStartMs = kNone;
     }
 
     void step()
     {
         Control& control = board->control;
-        control.settings = saved.settings;
-        control.grow = saved.grow;
         const GuardResult out = control.update(clockMs());
+        board->persistence.update(
+            control, {static_cast<uint32_t>((timeMs - mBootMs) / 1000), unixS(), 0, 0});
+        if (timeMs % kSaveMs == 0) board->persistence.save(control);
         record(out);
+        world(out.fans, out.mister);
+    }
+
+   private:
+    void world(bool fans, bool mister)
+    {
         const double seconds = kStepMs / 1000.0;
-        box.step(seconds, out.fans, out.mister);
+        box.step(seconds, fans, mister);
         element.step(seconds, box.air);
         timeMs += kStepMs;
     }
 
-   private:
     // As the controller reads it.
     int32_t freshRunSeconds() const
     {
-        return Climate::sanitized(saved.settings, board->control.sensorTopTenths).freshRun;
+        return Climate::sanitized(board->control.settings, board->control.sensorTopTenths).freshRun;
     }
 
     void record(const GuardResult& out)
@@ -171,7 +202,7 @@ class Simulation
         if (gone) stats.goneMs += kStepMs;
         if (d.sensor == SensorPhase::Holding) stats.holdingMs += kStepMs;
         if (d.tankSuspected) stats.suspectedMs += kStepMs;
-        if (!saved.grow)
+        if (!board->control.grow)
         {
             mFreshMs = timeMs;
             return;
@@ -189,6 +220,7 @@ class Simulation
     }
 
     const uint32_t mStartMs;
+    uint64_t mBootMs = 0;
     bool mMister = false;
     bool mFans = false;
     bool mBlind = false;
@@ -249,7 +281,7 @@ inline constexpr Scenario kScenarios[] = {
      [](Simulation& sim)
      {
          setRoom(sim, 55, 21);
-         sim.saved.grow = sim.timeMs >= kDay;
+         sim.board->control.grow = sim.timeMs >= kDay;
      }},
     {"hover", "a weak mister, so that the box stays just under the target", 2, 0,
      [](Simulation& sim)
@@ -262,7 +294,7 @@ inline constexpr Scenario kScenarios[] = {
      [](Simulation& sim)
      {
          setRoom(sim, 55, 21);
-         ClimateSettings& s = sim.saved.settings;
+         ClimateSettings& s = sim.board->control.settings;
          if (sim.timeMs == 12 * kHour)
          {
              s.target = 850;

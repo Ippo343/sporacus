@@ -4,6 +4,7 @@
 // and whatever stores or shows them later all read that table.
 
 #include <cstdint>
+#include <initializer_list>
 
 struct ClimateSettings
 {
@@ -30,6 +31,8 @@ struct ClimateSettings
     int32_t fallbackPulse;
     int32_t fallbackInterval;
     int32_t overrideMax;
+    int32_t misterMaxRun;  // OutputGuard's run limit and rest
+    int32_t misterRest;
 
     ClimateSettings();  // the defaults
 };
@@ -54,15 +57,15 @@ struct SettingDef
     int32_t step;
 };
 
-// The guard cuts a run at 60 s, so no pulse is longer. Only add rows at the end: events on flash
-// name a setting by its index.
+// The guard cuts a run at max_run, so no pulse is longer. Only add rows at the end: events on
+// flash and the saved settings name a setting by its index.
 inline constexpr SettingDef kSettings[] = {
     {"target", SettingUnit::Humidity, &ClimateSettings::target, 900, 500, 1000, 1},
     {"dry_offset", SettingUnit::Humidity, &ClimateSettings::dryOffset, 50, 10, 300, 1},
     {"emergency_offset", SettingUnit::Humidity, &ClimateSettings::emergencyOffset, 150, 20, 400, 1},
-    {"topup_pulse", SettingUnit::Seconds, &ClimateSettings::topUpPulse, 10, 1, 60, 1},
-    {"dry_pulse", SettingUnit::Seconds, &ClimateSettings::dryPulse, 20, 1, 60, 1},
-    {"emergency_pulse", SettingUnit::Seconds, &ClimateSettings::emergencyPulse, 60, 1, 60, 1},
+    {"topup_pulse", SettingUnit::Seconds, &ClimateSettings::topUpPulse, 10, 1, 120, 1},
+    {"dry_pulse", SettingUnit::Seconds, &ClimateSettings::dryPulse, 20, 1, 120, 1},
+    {"emergency_pulse", SettingUnit::Seconds, &ClimateSettings::emergencyPulse, 60, 1, 120, 1},
     // The shortest wait outlasts the latest and longest spread burst.
     {"settle", SettingUnit::Seconds, &ClimateSettings::settle, 180, 60, 900, 1},
     {"spread_delay", SettingUnit::Seconds, &ClimateSettings::spreadDelay, 5, 0, 30, 1},
@@ -78,11 +81,14 @@ inline constexpr SettingDef kSettings[] = {
     {"tank_misting", SettingUnit::Seconds, &ClimateSettings::tankMisting, 120, 20, 600, 1},
     {"tank_rise", SettingUnit::Humidity, &ClimateSettings::tankRise, 10, 1, 100, 1},
     {"test_interval", SettingUnit::Seconds, &ClimateSettings::testInterval, 3600, 600, 14400, 60},
-    {"fallback_pulse", SettingUnit::Seconds, &ClimateSettings::fallbackPulse, 10, 1, 60, 1},
+    {"fallback_pulse", SettingUnit::Seconds, &ClimateSettings::fallbackPulse, 10, 1, 120, 1},
     // PLAN.md: never more than a pulse every 5 min, never less than one an hour.
     {"fallback_interval", SettingUnit::Seconds, &ClimateSettings::fallbackInterval, 1200, 300, 3600,
      1},
     {"override_max", SettingUnit::Seconds, &ClimateSettings::overrideMax, 14400, 60, 14400, 1},
+    // OutputGuard has its own absolute limits of 120 s and 10 s.
+    {"max_run", SettingUnit::Seconds, &ClimateSettings::misterMaxRun, 60, 10, 120, 1},
+    {"rest", SettingUnit::Seconds, &ClimateSettings::misterRest, 30, 10, 600, 1},
 };
 
 static_assert(sizeof(ClimateSettings) == sizeof(kSettings) / sizeof(*kSettings) * sizeof(int32_t),
@@ -112,6 +118,8 @@ inline const char* conflict(const ClimateSettings& s, uint16_t sensorTop)
     if (s.freshMaxGap < s.freshInterval) return "fresh_max_gap must be at least fresh_interval";
     if (s.fallbackPulse * kFallbackShare > s.fallbackInterval)
         return "fallback_pulse may be at most 1/30 of fallback_interval";
+    for (const int32_t pulse : {s.topUpPulse, s.dryPulse, s.emergencyPulse, s.fallbackPulse})
+        if (pulse > s.misterMaxRun) return "a pulse may be no longer than max_run";
     return nullptr;
 }
 
@@ -127,6 +135,10 @@ inline ClimateSettings sanitized(ClimateSettings s, uint16_t sensorTop)
     if (s.freshMaxGap < s.freshInterval) s.freshMaxGap = s.freshInterval;
     if (s.fallbackPulse * kFallbackShare > s.fallbackInterval)
         s.fallbackPulse = s.fallbackInterval / kFallbackShare;
+    for (int32_t ClimateSettings::*pulse :
+         {&ClimateSettings::topUpPulse, &ClimateSettings::dryPulse,
+          &ClimateSettings::emergencyPulse, &ClimateSettings::fallbackPulse})
+        s.*pulse = clampTo(s.*pulse, 1, s.misterMaxRun);
     return s;
 }
 }  // namespace Climate
