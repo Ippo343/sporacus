@@ -11,6 +11,25 @@
 
 namespace NetConsole
 {
+// The length of the UTF-8 character at `text`, 0 if the bytes there are not one.
+inline uint32_t utf8Length(const char* text)
+{
+    const uint8_t* const c = reinterpret_cast<const uint8_t*>(text);
+    if (c[0] < 0x80) return 1;
+    const uint32_t more = c[0] >= 0xC2 && c[0] <= 0xDF   ? 1
+                          : c[0] >= 0xE0 && c[0] <= 0xEF ? 2
+                          : c[0] >= 0xF0 && c[0] <= 0xF4 ? 3
+                                                         : 0;
+    if (more == 0) return 0;
+    // Neither overlong, nor a surrogate, nor past U+10FFFF.
+    const uint8_t low = c[0] == 0xE0 ? 0xA0 : c[0] == 0xF0 ? 0x90 : 0x80;
+    const uint8_t high = c[0] == 0xED ? 0x9F : c[0] == 0xF4 ? 0x8F : 0xBF;
+    if (c[1] < low || c[1] > high) return 0;
+    for (uint32_t i = 2; i <= more; ++i)
+        if (c[i] < 0x80 || c[i] > 0xBF) return 0;
+    return more + 1;
+}
+
 // Network names are anyone's bytes.
 inline void quote(const char* text, char* out)  // out holds 6 * 32 + 1
 {
@@ -18,10 +37,13 @@ inline void quote(const char* text, char* out)  // out holds 6 * 32 + 1
     {
         const uint8_t byte = static_cast<uint8_t>(*text);
         if (byte == '"' || byte == '\\') *out++ = '\\';
-        if (byte < 0x20 || byte == 0x7F)
+        if (byte < 0x20 || byte == 0x7F || utf8Length(text) == 0)
             out += snprintf(out, 7, "\\u%04x", byte);
         else
+        {
+            for (uint32_t n = utf8Length(text); n > 1; --n) *out++ = *text++;
             *out++ = *text;
+        }
     }
     *out = '\0';
 }
