@@ -150,7 +150,17 @@ class OverrideTimer
     void start(uint32_t nowMs, bool on, uint32_t durationMs)
     {
         mOn = on;
+        mDurationMs = durationMs;
+        mServed = false;
         mCountdown.start(nowMs, durationMs);
+    }
+    // For an "on" the output guard may hold back: its time counts from when it is first let
+    // through.
+    void served(uint32_t nowMs, bool through)
+    {
+        if (!mCountdown.running() || !mOn || mServed) return;
+        mCountdown.start(nowMs, mDurationMs);
+        mServed = through;
     }
     void stop() { mCountdown.stop(); }
     void update(uint32_t nowMs) { mCountdown.update(nowMs); }
@@ -162,7 +172,9 @@ class OverrideTimer
 
    private:
     Countdown mCountdown;
+    uint32_t mDurationMs = 0;
     bool mOn = false;
+    bool mServed = false;
 };
 
 // The one place where requests meet. The climate controller's join the console's here.
@@ -213,6 +225,7 @@ class Control
         mRequested =
             joinRequests({mDecision.fans, mDecision.mister}, {fans.running(), mister.running()});
         mOutputs = mGuard.update(nowMs, mRequested);
+        if (mDecision.mister) misterOverride.served(nowMs, mOutputs.mister);
         learn(nowMs, in, limits.settle * 1000U);
         updateAlerts(nowMs);
         return mOutputs;

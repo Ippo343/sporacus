@@ -111,8 +111,11 @@ function Test-Commit([string]$Sha, [bool]$Firmware) {
         # unittest exits 0 when it finds nothing to run.
         if (-not (Select-String -Path (Join-Path $dir 'harness.err') -Pattern '^Ran [1-9]' -Quiet)) { $results.harness = 1 }
     }
-    if (Test-Path (Join-Path $repo 'package.json')) {
+    # Skipped where there is no Node.
+    if ((Test-Path (Join-Path $repo 'package.json')) -and (Get-Command npm -ErrorAction SilentlyContinue)) {
         $results.web = Invoke-Step $dir 'web' { npm run test:web }
+    } elseif (Test-Path (Join-Path $repo 'package.json')) {
+        Write-Host 'web tests SKIPPED: no npm'
     }
     if ($Firmware) {
         $results.firmware = Invoke-Step $dir 'firmware' { & $pio run -e esp32_s3_zero }

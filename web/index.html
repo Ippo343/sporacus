@@ -1,92 +1,30 @@
 <!doctype html>
+<html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101311">
+<meta name="color-scheme" content="dark">
 <title>Sporacus</title>
-<h1>Sporacus</h1>
-<p id="status">Connecting...</p>
-<h2>WiFi</h2>
-<ul id="saved"></ul>
-<form id="join">
-<p><label>Network <input id="ssid" list="found" required maxlength="32"></label><datalist id="found"></datalist>
-<p><label>Password <input id="password" type="password" maxlength="63"></label>
-<p><button>Save and connect</button> <button type="button" id="scan">Scan</button>
-</form>
-<p id="message"></p>
-<script>
-"use strict";
-const byId = id => document.getElementById(id);
-let socket, next = 0, joined;
-const waiting = {};
-
-function send(cmd, fields, done) {
-    if (socket.readyState !== 1) return;
-    waiting[++next] = done;
-    socket.send(JSON.stringify(Object.assign({id: next, cmd}, fields)));
-}
-
-function say(reply) {
-    byId("message").textContent = reply.ok ? "" : reply.error;
-}
-
-// Only when something was done or happened: a page asking by the clock would count as in use,
-// and hold the box back from the router.
-function changed(reply) {
-    say(reply);
-    lists();
-}
-
-function lists() {
-    send("wifi", {}, reply => {
-        if (!reply.ok) return say(reply);
-        byId("saved").replaceChildren(...reply.saved.map(network => {
-            const item = document.createElement("li");
-            const remove = document.createElement("button");
-            remove.textContent = "Remove";
-            remove.onclick = () => send("wifi_remove", {ssid: network.ssid, confirm: true}, changed);
-            item.append(network.ssid + " " + network.failed + " ", remove);
-            return item;
-        }));
-        byId("found").replaceChildren(...(reply.found || []).map(network => new Option(network.ssid)));
-    });
-}
-
-function connect() {
-    socket = new WebSocket("ws://" + location.host + "/ws");
-    socket.onopen = () => {
-        send("time", {unix: Math.floor(Date.now() / 1000)}, () => {});
-        send("timezone", {zone: Intl.DateTimeFormat().resolvedOptions().timeZone}, () => {});
-        lists();
-    };
-    socket.onmessage = event => {
-        const message = JSON.parse(event.data);
-        if (message.type === "reply") {
-            if (waiting[message.id]) waiting[message.id](message);
-            delete waiting[message.id];
-            return;
-        }
-        const net = message.net;
-        if (net.state + net.saved !== joined) {
-            if (joined !== undefined) lists();
-            joined = net.state + net.saved;
-        }
-        byId("status").textContent = net.state === "connected"
-            ? "Connected to " + net.network + ": http://" + net.host + " or http://" + net.ip
-            : net.state === "connecting" ? "Connecting to " + net.network + "..." : "Not connected";
-    };
-    socket.onclose = () => {
-        byId("status").textContent = "No answer from the box, trying again...";
-        setTimeout(connect, 2000);
-    };
-}
-
-byId("join").onsubmit = event => {
-    event.preventDefault();
-    send("wifi_add", {ssid: byId("ssid").value, password: byId("password").value}, changed);
-    byId("password").value = "";
-};
-byId("scan").onclick = () => {
-    send("wifi_scan", {}, say);
-    for (const seconds of [3, 8]) setTimeout(lists, seconds * 1000);
-};
-connect();
-</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23101311'/%3E%3Ctext x='16' y='25' font-size='26' font-family='serif' font-weight='700' text-anchor='middle' fill='%23f0b25f'%3ES%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="app.css">
+<script src="lib.js" defer></script>
+<script src="ui.js" defer></script>
+<script src="chart.js" defer></script>
+<script src="app.js" defer></script>
+<script src="status.js" defer></script>
+<script src="setup.js" defer></script>
+<script src="start.js" defer></script>
+</head>
+<body>
+<div id="app">
+<header><div id="lead"></div><div class="grow1"><h1 id="title">Sporacus</h1><div id="subtitle" class="muted"></div></div></header>
+<div id="offline" role="status" hidden></div>
+<main id="main" tabindex="-1"><div class="muted">Connecting to the box...</div></main>
+</div>
+<div id="notice" role="status" hidden></div>
+<nav id="nav" aria-label="Pages" hidden></nav>
+<div id="sheet"></div>
+<noscript>This page needs JavaScript.</noscript>
+</body>
+</html>

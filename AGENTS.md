@@ -19,7 +19,8 @@ flash layout and build order.
 | touching the flash layout | `partitions/sporacus_4mb.csv`, `include/flash-layout.h`, `build-scripts/flash_layout_guard.py` |
 | finishing a branch | [`.claude/skills/prep-pr/SKILL.md`](.claude/skills/prep-pr/SKILL.md) |
 
-Otherwise search: headers `include/<topic>.h`, implementations `src/<topic>.cpp`, tests `test/**/test_<topic>.cpp`.
+Otherwise search: headers `include/<topic>.h`, implementations `src/<topic>.cpp`, tests `test/**/test_<topic>.cpp`. The web app is `web/`
+(no build step, embedded in flash), its tests `test/web/`.
 
 ## Invariants
 
@@ -61,6 +62,7 @@ Run from PowerShell (Git Bash's PATH shadows the compiler the native build needs
 & "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe" test -e native         # host tests
 & "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe" run -e esp32_s3_zero   # firmware
 & "$env:USERPROFILE\.platformio\penv\Scripts\python.exe" -m unittest discover -s tools/hardware-tests   # harness
+npm run test:web                                             # web app logic, needs Node
 ```
 
 There is no CI: these runs are the only checks. The user has authorized the full sweep on battery until revoked:

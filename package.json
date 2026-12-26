@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "scripts": {
+    "test:web": "node --test test/web/lib.test.js"
+  }
+}
