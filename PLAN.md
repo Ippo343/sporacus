@@ -107,13 +107,13 @@ Fans and mister stay off until a grow is started. Live readings and manual overr
 - The app shows the everyday ones (see the mockups). The rest, such as band limits and empty-tank limits, can be changed
   from the console. **(split proposed)**
 - "Longest mist run" and rest are settings too, but `OutputGuard`'s absolute limits (120 s, 10 s) are fixed in code on
-  purpose. The guard can't be changed at runtime yet: to be added with settings storage.
+  purpose. A change during a run or rest can only make that one stricter.
 
 ### After a power cut
 
 The box picks up the grow by itself, with nobody there and without WiFi.
 
-- **Saved the moment it changes:** the active grow and its start date, settings, and "tank probably empty". The learned
+- **Saved within seconds of a change:** the active grow and its start date, settings, and "tank probably empty". The learned
   misting is saved every hour. A half-written value falls back to the last good one, never to "no grow".
 - **At start:** relays off, wait for a first good reading, then normal control. The mister rests 30 s first. Fresh air
   counts as due at once, under the usual humidity rules, because the air has been standing.
@@ -401,7 +401,7 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
    |---|---|---|
    | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**done 2026-12-26**), then events and clearing (**done 2026-12-26**) |
    | 2 | Explanation texts (**done 2026-12-26**), then simulator (**done 2026-12-26**) | WiFi, access point, clock (**done 2026-12-26**) |
-   | 3 | Saved settings, grow state, power-cut recovery (**running**) | Faults, Telegram alerts, status light; then Telegram commands |
+   | 3 | Saved settings, grow state, power-cut recovery (**done 2026-12-26**) | Faults and status light (**running**); Telegram alerts; Telegram commands |
    | 4 | Grow lifecycle: diary, harvests, reports; learned misting | Web server and its data interface |
    | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups |
 
@@ -432,6 +432,9 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
   back, but this box has no button.
 - **Up to 5 saved WiFi networks**, the last one that worked tried first.
 - **Time zone comes from the first phone that opens the app.** Until then texts say "in 2 min" instead of a clock time.
+- **If the saved grow can't be read at all, the box assumes a grow is on** and says so, rather than doing nothing. Worst case it mists an empty box
+  until someone stops it.
+- **After a restart with a suspected empty tank**, the hourly test pulse runs at once.
 
 ### Simulator findings, for the user to decide
 
