@@ -6,6 +6,8 @@ The commands of [`console.md`](console.md) that drive the climate controller. No
 | Command | Does |
 |---|---|
 | `climate` | the whole decision: what is asked of the fans and the mister, why, and the numbers behind it |
+| `explain` | the same in plain words: `say`, `why`, `next`, and a short line for `fans` and `mister` |
+| `rules`, `rules <1-7>` | how Sporacus decides: the section titles, or one section's rows and sentences |
 | `grow on`, `grow off` | starts (timers start afresh; nothing if one is on) or ends a grow |
 | `override fans\|mister on <s>` | holds the output on for that long |
 | `override fans\|mister off <s>` | holds the automatic request off for that long |
@@ -21,6 +23,9 @@ does not stop a `mister on` that runs into fresh air. `inject` readings drive th
 
 A setting takes effect at once; a pulse or spread burst already running keeps its length. A value out of range, off
 its step or at odds with another setting is rejected. `include/climate-settings.h` lists them.
+
+`explain` and `rules` come from `include/explain.h`. The console has no clock, so times are relative ("in 2 min").
+A band row of `rules` is `range`, `name`, `does` and `now`, the last true for the band that applies.
 
 ## `climate`
 

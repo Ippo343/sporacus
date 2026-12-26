@@ -110,7 +110,7 @@ class Control
 {
    public:
     Control(SensorSource& real, const TrustedRange& trusted)
-        : sensor(real, trusted), sensorTopTenths(trusted.maxTenths)
+        : sensor(real, trusted), trusted(trusted), sensorTopTenths(trusted.maxTenths)
     {
     }
 
@@ -151,6 +151,7 @@ class Control
     const ClimateDecision& decision() const { return mDecision; }
 
     InjectedSensor sensor;
+    const TrustedRange trusted;
     const uint16_t sensorTopTenths;
     // The console's requests.
     Countdown fans;

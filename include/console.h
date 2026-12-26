@@ -11,10 +11,14 @@
 #include <cstring>
 
 #include "control.h"
+#include "explain.h"
 
 namespace Console
 {
-constexpr uint32_t kReplySize = 768;
+constexpr uint32_t kReplySize = 1024;
+static_assert(Explain::kSaySize + Explain::kWhySize + Explain::kNextSize + 2 * Explain::kLineSize +
+                  128 <=
+              kReplySize);
 
 constexpr uint32_t kMaxFansS = 600;
 constexpr uint32_t kMaxMisterS = 120;  // on top of the guard's run limit and rest
@@ -359,6 +363,69 @@ inline const char* climate(Call& call)
     return nullptr;
 }
 
+inline Explain::Facts facts(const Control& control)
+{
+    Explain::Facts f;
+    f.decision = control.decision();
+    f.settings = control.settings;
+    f.sensor = control.trusted;
+    f.outputs = control.outputs();
+    f.console = {control.fans.running(), control.mister.running()};
+    return f;
+}
+
+// The status in words. The texts have no quotes or backslashes, so they need no escaping.
+inline const char* explain(Call& call)
+{
+    if (call.argCount != 0) return "takes no arguments";
+    Explain::StatusBuffers buffers;
+    Explain::Status status = buffers.status();
+    Explain::status(facts(call.control), status);
+    call.reply.add(",\"say\":\"%s\",\"why\":\"%s\",\"next\":\"%s\"", buffers.say, buffers.why,
+                   buffers.next);
+    call.reply.add(",\"fans\":\"%s\",\"mister\":\"%s\"", buffers.fans, buffers.mister);
+    return nullptr;
+}
+
+// One section of the rules at a time: all of them would not fit a reply.
+inline const char* rules(Call& call)
+{
+    if (call.argCount > 1) return "expected: [section]";
+    if (call.argCount == 0)
+    {
+        const char* separator = ",\"sections\":[";
+        for (const char* title : Explain::kRuleTitles)
+        {
+            call.reply.add("%s\"%s\"", separator, title);
+            separator = ",";
+        }
+        call.reply.add("]");
+        return nullptr;
+    }
+    uint32_t section = 0;
+    if (!parseUint(call.args[0], section) || section < 1 || section > Explain::kRuleSections)
+        return "section must be 1 to 7";
+    static_assert(Explain::kRuleSections == 7, "update the usage and error texts");
+    call.reply.add(",\"section\":\"%s\"", Explain::kRuleTitles[section - 1]);
+    const char* separator = ",\"items\":[";
+    Explain::rules(
+        facts(call.control), section - 1,
+        [&](const Explain::Rule& rule)
+        {
+            if (rule.kind == Explain::RuleKind::Band)
+                call.reply.add("%s{\"range\":\"%s\",\"name\":\"%s\",\"does\":\"%s\",\"now\":%s}",
+                               separator, rule.text, rule.name, rule.action,
+                               rule.now ? "true" : "false");
+            else
+                call.reply.add("%s{\"%s\":\"%s\"}", separator,
+                               rule.kind == Explain::RuleKind::Bullet ? "bullet" : "text",
+                               rule.text);
+            separator = ",";
+        });
+    call.reply.add("]");
+    return nullptr;
+}
+
 inline const char* grow(Call& call)
 {
     if (call.argCount != 1 || (!is(call.args[0], "on") && !is(call.args[0], "off")))
@@ -537,6 +604,8 @@ constexpr Verb kVerbs[] = {
     {"mister", "mister on <1-120 s> | off", mister},
     {"inject", "inject reading <C> <%RH> [1-600 s] | fail [1-600 s] | off", inject},
     {"climate", "climate", climate},
+    {"explain", "explain", explain},
+    {"rules", "rules [1-7]", rules},
     {"grow", "grow on|off", grow},
     {"override", "override fans|mister on|off <s> | auto", overrideOutput},
     {"refilled", "refilled", refilled},

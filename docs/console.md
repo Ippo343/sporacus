@@ -20,7 +20,8 @@ blank line gets no reply. Lines over 95 characters and non-ASCII bytes are rejec
 | `inject off` | back to the real sensor |
 | `reboot` | restarts the board |
 
-The climate controller's commands (`climate`, `grow`, `override`, `refilled`, `settings`, `set`) are in
+The climate controller's commands (`climate`, `explain`, `rules`, `grow`, `override`, `refilled`, `settings`,
+`set`) are in
 [`console-climate.md`](console-climate.md).
 
 Requests go through `OutputGuard` and expire on their own. `off` withdraws the console's request; it does not forbid
