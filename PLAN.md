@@ -107,6 +107,24 @@ Fans and mister stay off until a grow is started. Live readings and manual overr
 - "Longest mist run" and rest are settings too, but `OutputGuard`'s absolute limits (120 s, 10 s) are fixed in code on
   purpose. The guard can't be changed at runtime yet: to be added with settings storage.
 
+### After a power cut
+
+The box picks up the grow by itself, with nobody there and without WiFi. **(details proposed)**
+
+- **Saved the moment it changes:** the active grow and its start date, settings, and "tank probably empty". The learned
+  misting is saved every hour. A half-written value falls back to the last good one, never to "no grow".
+- **At start:** relays off, wait for a first good reading, then normal control. The mister rests 30 s first. Fresh air
+  counts as due at once, under the usual humidity rules, because the air has been standing.
+- **Deliberately forgotten:** manual overrides and the pulse or fan run that was in progress.
+- **Never blocked by WiFi:** a router often starts slower than the box. It keeps retrying the saved network, also while
+  its own access point is up.
+- **Visible afterwards:** the outage is in the event list and leaves a gap in the charts. Its length comes from the last
+  record and the time once known. Telegram message if it lasted more than 2 min.
+- **Finishing a grow** is resumed if the power goes halfway: report first, then clear.
+- **Repeated crashes** look different from power cuts (the board knows why it restarted): 3 crashes in an hour raise a fault.
+- Known gap: while the power is out nothing works and nobody is told. That would need a battery or an outside monitor.
+- Tests: the simulator cuts the power at random moments; the board harness reboots mid-pulse and mid-write.
+
 ### Explaining itself
 
 So nobody has to remember the rules, and friends can look them up instead of asking.
@@ -307,7 +325,7 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 1. Repository, `AGENTS.md`, adapted `/prep-pr`, build and test setup. **Done 2026-12-26.**
 2. Board bring-up, in two tasks: (a) relays, output guard, sensor, **done 2026-12-26**; (b) God mode console, **done 2026-12-26**, and board test harness. Pins: sensor GPIO4, fans GPIO5, mister GPIO6.
 3. In two tasks: (a) control logic; (b) simulator, learned misting, and the explanation texts.
-4. History store.
+4. In two tasks: (a) saved settings, grow state and power-cut recovery; (b) history store.
 5. WiFi, access point, web server.
 6. Web app, from the approved mockups.
 7. Alerts and Telegram.
