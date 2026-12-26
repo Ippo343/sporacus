@@ -7,7 +7,7 @@ import signal
 import subprocess
 import sys
 
-from board import Board, CaseFailed, HarnessError, choose_port
+from board import Board, CaseFailed, CaseSkipped, HarnessError, choose_port
 from cases import CASES, ERASES, polarity
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -50,7 +50,7 @@ OFFS = (
     ("fans off", "the fans may be ON (a console request expires within 10 min)"),
     ("mister off", "the mister may be ON (a console request expires within 2 min)"),
     ("inject off", "a fake sensor reading may be active (expires within 10 min)"),
-    ("grow off", "a grow may be ACTIVE (it lasts until the board restarts)"),
+    ("grow off", "a grow may be ACTIVE (it survives restarts: send grow stop)"),
     ("override fans auto", "a fans override may be active (expires within 4 h)"),
     ("override mister auto", "a mister override may be active (expires within 4 h)"),
 )
@@ -168,6 +168,8 @@ def run_cases(board, cases, allow_mister, out, allow_erase=False):
         verdict, detail, clean = "PASS", "", True
         try:
             function(board)
+        except CaseSkipped as skipped:
+            verdict, detail = "SKIP", str(skipped)
         except Exception as error:  # a bug in a case must not end the run with outputs on
             verdict, detail = "FAIL", "%s: %s" % (type(error).__name__, error)
             if isinstance(error, OSError):
@@ -271,7 +273,7 @@ def main(argv, ports=list_ports, opener=open_serial, out=print, ask=input, uploa
             with contextlib.suppress(KeyboardInterrupt):
                 switch_everything_off(board, out)
         return 130
-    except HarnessError as error:
+    except (HarnessError, CaseSkipped) as error:
         out(str(error))
         return 2
     except (OSError, CaseFailed, EOFError) as error:

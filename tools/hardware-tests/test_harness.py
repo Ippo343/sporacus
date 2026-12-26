@@ -329,6 +329,15 @@ class Cases(unittest.TestCase):
         self.assertEqual(self.run_main(fake, "banner", "--force"), 0, self.lines)
         self.assertFalse(self.climate(fake)["grow"])
 
+    def test_a_run_leaves_changed_settings_and_skips_what_needs_the_defaults(self):
+        fake = self.firmware()
+        fake.board().ok("set rest 45")
+        self.assertEqual(self.run_main(fake, "climate-mists-when-dry",
+                                       "settings-and-grow-survive-a-reboot", "--allow-mister"),
+                         0, self.lines)
+        self.assertIn("needs the default rest", "\n".join(self.lines))
+        self.assertEqual(fake.board().ok("settings")["rest"], 45)
+
     def test_the_climate_case_notices_a_mister_that_never_runs(self):
         self.assert_caught("climate-mists-when-dry", "output-guard.h",
                            "if (wanted && !mMisterResting)", "if (wanted && !mStarted)")

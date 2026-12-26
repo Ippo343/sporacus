@@ -488,7 +488,8 @@ inline const char* grow(Call& call)
         if (!control.grow) return nullptr;
         char name[6 * (kGrowNameSize - 1) + 1];
         NetConsole::quote(info.name, name);
-        call.reply.add(",\"name\":\"%s\",\"id\":%" PRIu32 ",\"day\":%" PRIu32 ",\"day_exact\":%s",
+        call.reply.add(",\"name\":\"%s\",\"grow_id\":%" PRIu32 ",\"day\":%" PRIu32
+                       ",\"day_exact\":%s",
                        name, info.id, info.day, info.dayExact ? "true" : "false");
         if (info.startUnix == 0)
             call.reply.add(",\"start\":null");

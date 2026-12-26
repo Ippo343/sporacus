@@ -16,6 +16,10 @@ class CaseFailed(Exception):
     pass
 
 
+class CaseSkipped(Exception):
+    pass
+
+
 def check(condition, message):
     if not condition:
         raise CaseFailed(message)

@@ -12,6 +12,8 @@
 #include "dht11-decoder.h"
 #include "fake-flash.h"
 #include "line-reader.h"
+#include "mem-store.h"
+#include "persistence.h"
 
 namespace
 {
@@ -46,10 +48,13 @@ class SimHistory : public HistoryPort
     HistoryWorker worker{history};
 };
 
+MemStore store;  // outlives a reboot, as NVS does
+
 struct Firmware
 {
     FakeSensor real{kRange};
     Control control{real, kRange};
+    Persistence persistence{store};
     LineReader reader;
     NetCore net;  // no radio: never connects, finds nothing
     uint32_t bootMs;
@@ -58,12 +63,15 @@ struct Firmware
     Firmware(uint32_t nowMs, const char* reason) : bootMs(nowMs), resetReason(reason)
     {
         real.set(215, 800);
+        persistence.restore(control);
     }
 
     void update(uint32_t upMs)
     {
         if (net.tick(upMs, upMs / 1000).scan) net.scanDone(nullptr, 0);
         control.update(upMs);
+        persistence.update(control, {upMs / 1000, net.unixNow(), 0, 0});
+        persistence.save(control);
     }
 };
 }  // namespace

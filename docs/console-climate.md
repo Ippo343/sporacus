@@ -1,21 +1,23 @@
 # Serial console: climate control
 
 The commands of [`console.md`](console.md) that drive the climate controller. Nothing happens by itself until
-`grow on`; the flag is in RAM, so a restart turns it off.
+a grow is started.
 
 | Command | Does |
 |---|---|
 | `climate` | the whole decision: what is asked of the fans and the mister, why, and the numbers behind it |
 | `explain` | the same in plain words: `say`, `why`, `next`, and a short line for `fans` and `mister` |
 | `rules`, `rules <1-7>` | how Sporacus decides: the section titles, or one section's rows and sentences |
-| `grow on`, `grow off` | starts (timers start afresh; nothing if one is on) or ends a grow |
+| `grow` | whether a grow is on; if so its `name`, `grow_id`, `day`, `day_exact` (false: this day or later) and `start` (unix time, `null` while unknown) |
+| `grow start <name>`, `grow stop` | starts a grow (name of 1 to 32 characters; refused while one is on) or ends it |
+| `grow on`, `grow off` | the same without a name; `on` does nothing while one is on |
 | `override fans\|mister on <s>` | holds the output on for that long |
 | `override fans\|mister off <s>` | holds the automatic request off for that long |
 | `override fans\|mister auto` | back to automatic |
 | `refilled` | clears a suspected empty water tank |
 | `settings` | every setting and its value |
 | `settings <name>` | one setting's unit, value, default, limits and step |
-| `set <name> <value>`, `set defaults` | changes one, or restores them all; in RAM only |
+| `set <name> <value>`, `set defaults yes` | changes one, or resets them all (the `yes` confirms it) |
 
 An override replaces what the climate controller asks. It does not withdraw a `fans on` or `mister on` request, and
 `OutputGuard` still applies. The controller waits to settle after console misting, but
@@ -23,6 +25,19 @@ does not stop a `mister on` that runs into fresh air. `inject` readings drive th
 
 A setting takes effect at once; a pulse or spread burst already running keeps its length. A value out of range, off
 its step or at odds with another setting is rejected. `include/climate-settings.h` lists them.
+
+`max_run` and `rest` are the guard's longest mist run and rest. A change never lengthens a run already going or
+shortens a rest already owed. No pulse may be longer than `max_run`.
+
+## After a restart
+
+Settings, the grow and a suspected empty tank are saved in NVS when the sensor is next quiet, and before a `reboot`.
+Overrides and running pulses are forgotten. Fresh air is due at once, under the usual humidity rules.
+
+`status` also gives `crashes` (crash restarts in the last hour of running) and `crash_loop` (three of them),
+`storage` (`ok`, or what neither saved copy could give: `settings-lost`, `grow-lost`, `all-lost`) and `outage`
+(`none`, `unknown` while there is no clock, or `known` with `outage_s`). With the grow lost, one is assumed to be on:
+`grow on`, `off` or `stop` settles that (`start` is refused while it is on). `set` settles lost settings.
 
 `explain` and `rules` come from `include/explain.h`. The console has no clock, so times are relative ("in 2 min").
 A band row of `rules` is `range`, `name`, `does` and `now`, the last true for the band that applies.

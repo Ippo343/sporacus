@@ -10,7 +10,7 @@ blank line gets no reply. Lines over 159 characters and non-ASCII bytes are reje
 | Command | Does |
 |---|---|
 | `help` | lists the commands |
-| `status` | version, uptime, reset reason, free heap, whether the sensor is injected and for how long |
+| `status` | version, uptime, reset reason, free heap, injection, crashes, lost storage, the last outage |
 | `banner` | prints the boot banner again |
 | `sensor` | source, state, temperature, humidity, range, age, the real sensor's last read error |
 | `outputs` | fans and mister: requested, on, guard reason, seconds left on the console's request |
@@ -53,11 +53,11 @@ could be run or a polarity answer came too late, 130 interrupted. `--polarity` d
 everything unplugged.
 
 A run would end a grow, so with one active the harness touches nothing and stops, unless given `--force`. So does
-`--upload` when the board answers but will not say; one that answers nothing at all is flashed. A run also lifts any `override` without asking, and its reboots and uploads
-put the settings back to their defaults.
+`--upload` when the board answers but will not say; one that answers nothing at all is flashed. A run also lifts any `override` without asking. Settings survive its reboots and uploads and are left as they were;
+cases that count on default values are skipped where the board's differ.
 
 Every case ends by switching everything off, ending the grow and lifting the overrides, and Ctrl+C waits for that. If
-the board does not confirm, a warning says what may still be on; "off" is confirmed by reading the state back. A killed harness (window closed, Ctrl+Break) says nothing: the requests then expire on the board, but a grow does not.
+the board does not confirm, a warning says what may still be on; "off" is confirmed by reading the state back. A killed harness (window closed, Ctrl+Break) says nothing: the requests then expire on the board, but a grow does not, not even on a restart (`grow stop`), and a setting a case had changed stays.
 
 The harness's own tests need no board: `& $py -m unittest discover -s tools/hardware-tests`. They run the cases against
 `firmware-sim.cpp`, the real console and guard on a virtual clock, built with the machine's `g++`.
