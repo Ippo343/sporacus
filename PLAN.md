@@ -1,6 +1,7 @@
 # Sporacus: plan
 
-Status: agreed baseline, 2026-12-25; details are settled as each step starts. Items marked **(proposed)** have not been agreed yet; everything else has.
+Status 2026-12-26: all the software is written and merged, and nothing has run on real hardware yet. Left: the bench test and the dry run
+(section 8, steps 4 and 5) and the questions to the user in section 9. Items marked **(proposed)** have not been agreed yet; everything else has.
 
 ## 1. Scope
 
@@ -65,7 +66,7 @@ The UI always shows the current reason, see "Explaining itself".
   - It is the same average duty cycle, not a replay: total mist seconds divided by usable hours, frozen when the sensor
     fails. Example: 15 min of mist in 24 h is 37.5 s an hour, so one 10 s pulse every 16 min.
   - Hours with a manual override, a suspected empty tank or no grow don't count.
-  - With less than 6 usable hours, it uses the fixed timer instead: 10 s every 20 min (configurable).
+  - With less than 6 usable hours, it uses the fixed timer instead: 10 s every 10 min (configurable).
   - Never less than 10 s an hour, never more than 10 s every 5 min, so one odd day can't flood or dry the box.
     The upper limit also applies to values set by hand; the lower one does not.
   - The learned amount is saved every hour, so it survives a restart, and is cleared when a grow is finished.
@@ -107,13 +108,13 @@ Fans and mister stay off until a grow is started. Live readings and manual overr
 - The app shows the everyday ones (see the mockups). The rest, such as band limits and empty-tank limits, can be changed
   from the console. **(split proposed)**
 - "Longest mist run" and rest are settings too, but `OutputGuard`'s absolute limits (120 s, 10 s) are fixed in code on
-  purpose. The guard can't be changed at runtime yet: to be added with settings storage.
+  purpose. A change during a run or rest can only make that one stricter.
 
 ### After a power cut
 
 The box picks up the grow by itself, with nobody there and without WiFi.
 
-- **Saved the moment it changes:** the active grow and its start date, settings, and "tank probably empty". The learned
+- **Saved within seconds of a change:** the active grow and its start date, settings, and "tank probably empty". The learned
   misting is saved every hour. A half-written value falls back to the last good one, never to "no grow".
 - **At start:** relays off, wait for a first good reading, then normal control. The mister rests 30 s first. Fresh air
   counts as due at once, under the usual humidity rules, because the air has been standing.
@@ -205,7 +206,7 @@ off; faults light up even then.
 
 ### History
 
-- Charts: day / week / month, with fan and mist activity marked.
+- Charts: hour / day / week / whole grow, as in the approved mockups, with fan and mist activity marked.
 - Event list, CSV download.
 
 ### The current grow
@@ -263,7 +264,9 @@ Andromeda's USB serial console (one JSON object per line) and its Python harness
 Always compiled in: there are no public releases, and it needs a USB cable.
 
 - **Fake sensor:** any reading, or a dead, stuck or out-of-range sensor.
-- **Fast clock** for the control logic, to check a day of cycles in minutes.
+- **Fast clock** for the control logic, to check a day of cycles in minutes. Needs a fake sensor reading. While it runs both relays stay off and nothing is
+  saved, logged or sent, except for one small mark that it ran. It ends after 30 min at the latest. The board restarts to leave it, so it goes on
+  from what was saved. **(proposed)**
 - **Read everything:** outputs and reasons, controller state, settings, history, memory.
 - **Faults:** empty tank, WiFi loss, full history, reboot in the middle of a write. **Fill the history** with made-up data.
 - `OutputGuard` always runs on real time and can't be bypassed, so a test can't leave the mister running. **(proposed)**
@@ -282,7 +285,7 @@ Three tiers, each fed directly from the live readings. Sizes are coarse; exact r
 | Coarse | 10 min, with min / average / max | about 6 months | 448 KB | Charts of the whole grow |
 | Events | each pulse, vent, fault, change, reboot | 60 days at up to about 540 a day | 512 KB | Event list, chart markers |
 | Current grow's diary | - | until the grow is finished | 64 KB | Notes and harvests |
-| Harvest reports | one line per day, plus details | last 10 grows | 160 KB (16 KB each) | Past grows |
+| Harvest reports | one line per day, plus details | last 10 grows | 176 KB (16 KB each, one spare) | Past grows |
 
 - 5 s is about as fast as is useful: the DHT11 takes 6 s or more to respond to a change.
 - Coarse records keep the minimum and maximum so short spikes don't vanish in the average.
@@ -294,9 +297,10 @@ Three tiers, each fed directly from the live readings. Sizes are coarse; exact r
 - **No long write buffer, on purpose:** wear comes from erasing, and buffering doesn't change how often a block is erased
   (the busiest tier about once a day, roughly 270 years to 100,000 erases). It would only lose more in a power cut. At
   most 1 min may be grouped.
-- **Clearing (design, not built):** each tier opens a new sector whose header says that nothing older counts. One small
-  write per tier instead of a mass erase, and safe to repeat after a power cut.
-- **Events (design, not built):** the same ring log with 8-byte slots. 16-byte slots would hold only 59 days.
+- **Clearing:** each log opens a new sector whose header says that nothing older counts. One small
+  write per log instead of a mass erase, and safe to repeat after a power cut.
+- **Events:** the same ring log with 8-byte slots (16-byte ones would hold only 59 days). Runs are logged when they end, so one cut
+  short by a power cut is missing.
 - **Time:** records made before the clock is known are stored against a boot number and uptime, then dated once the
   time arrives. If the power goes again first, they stay undated.
 
@@ -398,20 +402,49 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 
    | Round | Lane A: control | Lane B: platform |
    |---|---|---|
-   | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**done 2026-12-26**), then events and clearing (**running**) |
-   | 2 | Explanation texts (**done 2026-12-26**), then simulator (**done 2026-12-26**) | WiFi, access point, clock |
-   | 3 | Saved settings, grow state, power-cut recovery | Faults, Telegram alerts, status light; then Telegram commands |
-   | 4 | Grow lifecycle: diary, harvests, reports; learned misting | Web server and its data interface |
-   | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups |
+   | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**done 2026-12-26**), then events and clearing (**done 2026-12-26**) |
+   | 2 | Explanation texts (**done 2026-12-26**), then simulator (**done 2026-12-26**) | WiFi, access point, clock (**done 2026-12-26**) |
+   | 3 | Saved settings, grow state, power-cut recovery (**done 2026-12-26**) | Faults and status light (**done 2026-12-26**); Telegram alerts (**done 2026-12-26**); Telegram commands (**done 2026-12-26**) |
+   | 4 | Grow lifecycle: diary, harvests, reports (**done 2026-12-26**); learned misting (**done 2026-12-26**) | Web server and its data interface (**done 2026-12-26**) |
+   | 5 | Long simulated runs with random power cuts and lost clocks (**done 2026-12-26**) | Web app, from the approved mockups (**done 2026-12-26**) |
 
    If one lane is ahead, it may start its next task early when nothing it needs is missing.
 4. First bench test, with fans and mister unplugged: relay signal, sensor, on-board tests, everything above. Decided
    2026-12-26: write all the software first, debug on hardware afterwards. Until then every PR says what is untested.
 5. Run on the real box without mushrooms for a few days and tune.
 
-Agreed 2026-12-26 for unattended work: the simulator's findings about default numbers are reported, not applied. When the
-software is complete, one bug hunt (a careful review of the whole firmware plus long simulated runs), then stop. Usage may
-be used up.
+Agreed 2026-12-26 for unattended work: the simulator's findings about default numbers are reported, not applied. Usage may be used up.
+
+Order agreed with the user on 2026-12-26: long simulated runs, then the items below, then the consolidation rounds last, so that they
+cover all the code. The goal set for today includes these nice-to-haves.
+
+- A status message in the Telegram chat that updates itself. `/live` posts it and `/live off` stops it, so nobody gets one unasked. The box edits it at
+  most once a minute, without a sound, and carries on with the same message after a restart. If someone deletes it, it stops. **Done 2026-12-26.**
+- A control page for the simulated box, like Andromeda's simulator has. In a second tab the user sets humidity and temperature by hand,
+  fails the sensor or empties the tank, and watches the app react. Simulator only, never in the firmware. **Done 2026-12-26**, at `/sim`; the
+  user's look at it is still to come.
+- God mode's fast clock (section 3), found missing in a check of this plan against the code. **Done 2026-12-26.**
+
+When all that is merged: up to five consolidation rounds over the whole program, one after the other. Each looks
+for bugs, streamlines the code, improves performance and removes duplication, and ends in a reviewed PR. Stop early if a round finds nothing
+worth changing. This replaces the single bug hunt.
+
+The rounds: (1) control logic, sensor, alerts, explanations and console, **done 2026-12-26**; (2) everything saved: settings, history, grows, reports, **done 2026-12-26**; (3) WiFi, web
+server, web app and Telegram, **done 2026-12-26**; (4) the whole program, for duplication, speed and size, **done 2026-12-26**; (5) the whole program again, bugs only, with fresh eyes. **Done 2026-12-26.**
+
+What they found (PRs 39 to 43): one serious bug, a bad flash sector could leave a finishing grow stuck with misting and fans off; eight or so small ones in saved
+values, reports, dates and time zones. Actions that the app, the console and Telegram share now have one implementation, and the simulations run the
+board's own restart code. By the end they found little: the next bugs will show on the real board.
+
+Agreed for those rounds (the user, 2026-12-26):
+
+- Restructure freely, as long as behaviour stays the same, all tests pass and an independent review agrees.
+- Better behaviour: use judgement and list it, except for misting and fans, which are only reported.
+- Stop cleanly when weekly usage reaches 75 %.
+
+The web app loads as Andromeda's does: one gzipped page with everything inlined, revalidated by `ETag`, so that a repeat load is one empty 304.
+
+The user tried the web app on the simulated box on 2026-12-26 and approved its look ("nearly perfect already"). Small feedback will follow from use.
 
 The status light's look is agreed (see section 2). Colours and brightness on the real LED are checked on the bench.
 
@@ -427,14 +460,68 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
 - **Explainer wording:** the "How Sporacus decides" page already describes alerts, WiFi and power-cut recovery, which are still being
   built. The alternative was to leave them out and add them later.
 
+- **Own access point stays up until the box is back on WiFi.** Andromeda switches it off after a while on lamps with a button to bring it
+  back, but this box has no button.
+- **Up to 5 saved WiFi networks**, the last one that worked tried first.
+- **Time zone comes from the first phone that opens the app.** Until then texts say "in 2 min" instead of a clock time.
+- **If the saved grow can't be read at all, the box assumes a grow is on** and says so, rather than doing nothing. Worst case it mists an empty box
+  until someone stops it.
+- **After a restart with a suspected empty tank**, the hourly test pulse runs at once.
+- **Alerts wait a little before starting and ending:** temperature must be out of range for 5 min to raise one and back for 10 min to clear it, so a
+  reading that wobbles around a limit doesn't send a stream of messages.
+- **Status light brightness:** 30 % by default. Switched off, faults still show at 10 %.
+- **A Telegram message may arrive twice, but is not dropped** when the connection breaks halfway through sending.
+- **The connecting code** has 6 digits, lasts 10 min and allows 5 wrong tries.
+- **A Telegram command never runs twice.** If the power fails at the wrong moment it is lost instead, without an answer.
+- **Telegram commands keep a secure connection open** (about 50 KB of memory, estimated). `telegram commands off` on the console frees it; alerts still work.
+- **A new flush is suggested** when the last picking was more than 5 days ago; it can always be changed.
+- **Diary limits per grow:** 100 notes of up to 240 characters and 8 KB of text in all, 128 pickings.
+- **The oldest harvest report goes only once the new one is safely written.** This uses 16 KB of spare flash.
+- **If a harvest report can't be written, the grow goes on** and misting resumes, with an error shown.
+- **Learned misting leaves out hours with fans or mister switched by hand**, since both change how much mist the box needs.
+- **After a restart with a dead sensor**, the first mist pulse comes after half the usual wait, since nobody knows when it last misted.
+
+- **Factory reset resets the settings only (confirmed 2026-12-26).** Grow, diary, reports, WiFi and Telegram stay, unlike in the mockup.
+- **The access point stays 30 s after joining WiFi** if the setup page was in use, so the phone can show the box's new address.
+- **At most 4 phones or tabs at once**, and one CSV download at a time, to keep memory for Telegram.
+- **The web server library has three known bugs that our code can't fix.** Someone already on the WiFi with a purpose-made program (not a
+  browser) could crash or restart the box. Accepted: everyone on that network is trusted, and the box recovers from restarts.
+- **Shown in the mockups but left out, since the box doesn't record it:** humidity in each misting event, "% of time humid enough" for the
+  current grow (finished reports have it), when a Telegram message was sent, a device log, and a Telegram switch per alert.
+
+- **A mist asked for by hand during the mister's 30 s rest now runs its full time once the rest is over.** Before, a 10 or 20 s one could pass
+  without any mist. All safety limits still apply.
+- **The app's event list leaves out the fan burst after each mist**, which drowned everything else. The CSV download has it.
+- **The note on a harvest isn't kept in the finished report**, and the field says so. Keeping it would change the report's format.
+
+- **The live Telegram status starts with `/live`**, instead of appearing in the group by itself. It also ends when Telegram commands are switched
+  off (nobody could stop it then) or when the group gets a new id.
+
 ### Simulator findings, for the user to decide
 
 From simulated weeks with guessed box and sensor constants. Nothing was changed.
 
 - **Empty-tank check: 1 % is too small a rise.** That is one step of the DHT11, so sensor noise counts as "humidity rose" and clears
   the suspicion: 3818 s of misting with an empty tank in the 3-day run, against 1000 s without noise. It would also make alerts start and clear
-  repeatedly. Proposal: raise the default `tank_rise` to 3 %, after testing it in the simulator.
+  repeatedly. **Decided 2026-12-26:** raise the default `tank_rise` to 3 %, after testing it in the simulator.
+  **Tested: it stays at 1 %.** At 2 or 3 % a box with a weak mister (0.3 %/s) in a dry room (30 %) got a false "tank empty" in 20 runs out of 20, and its
+  average humidity fell from 83 % to 81 or 68 %. At 1 % there were none. An empty tank is found equally fast (20 to 30 min) at any value. The price of 1 %: noise
+  keeps clearing the suspicion, so the mister runs dry for about 6,500 s in the 24 h after the tank empties, against about 1,550 s at 3 %. **For the user:**
+  once the real mister's strength is known, 3 % is probably better if it is a strong one.
+- **In a room already at 85 % an empty tank is never noticed**, since pulses at 85 % or more don't count. **For the user:** reported only.
+- **A long `rest` setting can delay forced fresh air** by up to that rest. **For the user:** reported only.
 - **Fresh air can start while the mister is switched on by hand.** Kept as it is: whoever switches it on is looking at the box.
 - Defaults otherwise look sound: average humidity 93 % in a normal room (55 %) and 91 % in a very dry one (30 %), at or above 85 % for
   98 % and 95 % of the time, and never more than 34 min without fresh air.
-- With a dead sensor and the fixed timer, the box fell to 63 %. The learned misting (round 4) should do better.
+- With a dead sensor for 3 days, learned misting keeps a normal room (55 %) at 91 % on average, lowest 81 %. The fixed timer gave 69 % and 63 %.
+- In a very dry room (30 %) learned misting reaches 79 % on average, lowest 67 %, because "never more than 10 s every 5 min" holds it back:
+  the healthy box mists 3463 s a day there and blind it may only do 2880 s. **Decided 2026-12-26:** the limit stays.
+- The fixed timer (10 s every 20 min), used only in the first 6 hours of a grow, is too little in every simulated room but a humid one. **Decided 2026-12-26:** 10 s every 10 min (done). In a
+  normal room (55 %) that gives 82 % on average instead of 69 %.
+- **Found in the consolidation rounds. For the user:** reported only.
+  - Fresh air can start during a mist asked for by hand.
+  - If the box restarts in the seconds while a grow is being finished with "tank empty" suspected, the next grow may start with that suspicion
+    (found by reading, not tested). "I refilled it" clears it.
+  - If the history can't be opened at start-up while a grow is being finished, misting and fans stay off. Only a wrong flash layout or a lack of memory
+    at start-up could cause it. Proposed: give up on the finishing after a while and look after the grow again.
+- **Long random runs** (8,652 simulated days, 122,828 power cuts, half of them in the middle of a write): no bug found in the firmware.
