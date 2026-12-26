@@ -30,6 +30,7 @@ struct Job
         Send,
         Poll,
         Menu,  // setMyCommands
+        Edit,  // editMessageText
     };
     Kind kind = Kind::GetMe;
     uint32_t epoch = 0;  // of the token it was made with
@@ -39,6 +40,8 @@ struct Job
     uint32_t unixS = 0;  // for the certificate's dates
     uint32_t waitS = 0;  // long poll
     char text[kTextSize] = {};
+    int64_t messageId = 0;  // to be edited
+    bool silent = false;
 };
 
 struct Update
@@ -70,6 +73,8 @@ struct Result
     bool ok = false;
     uint32_t retryAfter = 0;
     int64_t migrateTo = 0;
+    int64_t messageId = 0;     // of what was sent
+    bool notModified = false;  // the edit changed nothing
     bool hasUpdate = false;
     Update update;
     char bot[kBotSize] = {};
@@ -357,17 +362,26 @@ inline uint32_t request(const Job& job, char* out, uint32_t size)
             snprintf(body, sizeof(body), "%s",
                      "{\"commands\":["
                      "{\"command\":\"status\",\"description\":\"How the box is doing\"},"
+                     "{\"command\":\"live\",\"description\":\"A status that updates itself\"},"
                      "{\"command\":\"settings\",\"description\":\"Every setting and its value\"},"
                      "{\"command\":\"set\",\"description\":\"Change one: /set target 88\"},"
                      "{\"command\":\"help\",\"description\":\"What I understand\"}]}");
     }
-    else if (job.kind == Job::Kind::Send)
+    else if (job.kind == Job::Kind::Send || job.kind == Job::Kind::Edit)
     {
-        method = "sendMessage";
-        char text[sizeof(body) - 64];
+        char text[sizeof(body) - 128];
         if (!Json::escape(job.text, text, sizeof(text))) return 0;
-        length = snprintf(body, sizeof(body), "{\"chat_id\":%" PRId64 ",\"text\":\"%s\"}", job.chat,
-                          text);
+        char extra[40] = "";
+        method = "sendMessage";
+        if (job.kind == Job::Kind::Edit)
+        {
+            method = "editMessageText";
+            snprintf(extra, sizeof(extra), ",\"message_id\":%" PRId64, job.messageId);
+        }
+        else if (job.silent)
+            std::strcpy(extra, ",\"disable_notification\":true");
+        length = snprintf(body, sizeof(body), "{\"chat_id\":%" PRId64 "%s,\"text\":\"%s\"}",
+                          job.chat, extra, text);
     }
     else if (job.kind == Job::Kind::Poll)
     {
@@ -570,9 +584,13 @@ inline bool parse(Job::Kind kind, const char* body, uint32_t size, Result& resul
             result.retryAfter = static_cast<uint32_t>(value < 86400 ? value : 86400);
         if (integer(member(parameters, end, "migrate_to_chat_id"), end, value))
             result.migrateTo = value;
+        char why[64];
+        Json::string(member(body, end, "description"), end, why, sizeof(why));
+        result.notModified = std::strstr(why, "message is not modified") != nullptr;
         return true;
     }
     const char* found = member(body, end, "result");
+    if (kind == Job::Kind::Send) integer(member(found, end, "message_id"), end, result.messageId);
     if (kind == Job::Kind::GetMe)
     {
         Json::string(member(found, end, "username"), end, result.bot, sizeof(result.bot));

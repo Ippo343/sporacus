@@ -21,6 +21,7 @@ Everyone in the connected chat may use these, with the same rights; nobody else 
 | Send | You get |
 |---|---|
 | `/status` | humidity, temperature, what the box is doing and why, what comes next, problems, the grow and the last fresh air |
+| `/live` | a short status in one message, which the box then edits at most once a minute; `/live off` stops it |
 | `/settings` | every setting with its value and meaning, in a few messages |
 | `/set target 88` | changes one setting and shows the old and the new value |
 | `/help` or `/start` | this list |
@@ -33,11 +34,20 @@ Everyone in the connected chat may use these, with the same rights; nobody else 
 - A command older than 2 minutes (the box was off or offline) is not carried out; the box says so once.
 - Nothing else can be done from the chat: no misting or fans, refill, WiFi, token or starting and finishing a grow.
 
+### The live status
+
+- The first message makes no sound; edits never do. "Updated 14:06" is left out while the box knows no time zone.
+- `/live` again posts a fresh one at the bottom and leaves the old one as it is.
+- It carries on with the same message after a restart, and is edited once when WiFi returns.
+- It stops by itself if the message can no longer be edited (deleted, the bot removed), if the group gets a new id,
+  and with `telegram off`, another chat or bot, or `telegram commands off` (nobody could send `/live off`).
+- Alerts and answers go first. An edit that gets no reply is not repeated; the next one has the newer text.
+
 ## Console commands
 
 | Command | Does |
 |---|---|
-| `telegram` | the state, the bot's name, the code if one is on, the last HTTP status |
+| `telegram` | the state, whether a live status is running, the bot's name, the code if one is on, the last HTTP status |
 | `telegram token <token>` | saves a token; a different bot forgets the chat |
 | `telegram code` | a new code (5 wrong tries end it); the chat that sends it replaces the one there was |
 | `telegram test` | sends a test message |

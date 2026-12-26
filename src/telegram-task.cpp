@@ -145,10 +145,12 @@ void TelegramTask::update(uint32_t nowMs, Control& control, bool quiet)
 
     const ClimateSettings limits = Climate::sanitized(control.settings, control.sensorTopTenths);
     const AlertText::Facts facts{control.alerts, limits, Net::core().localSeconds()};
-    const auto answer = [&](const Telegram::Command& c, uint32_t part, Explain::Text& out)
+    const auto answer = [&](Telegram::Command& c, uint32_t part, Explain::Text& out)
     { return TelegramCommands::answer(c, control, Net::core().localSeconds(), part, out); };
+    const auto live = [&](Explain::Text& out)
+    { TelegramCommands::live(control, Net::core().localSeconds(), out); };
     if (telegram.next(nowMs, Net::core().status().connected, Net::core().unixNow(), facts, job,
-                      answer))
+                      answer, live))
         xQueueSend(jobs, &job, 0);  // empty: next() gives out one at a time
 
     static Telegram::State shown = Telegram::State::Off;

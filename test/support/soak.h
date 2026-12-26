@@ -678,9 +678,12 @@ class Run
 
         const AlertText::Facts facts{b.control.alerts, b.control.settings, b.net.localSeconds()};
         TelegramWire::Job job;
-        const auto answer = [&](const Telegram::Command& c, uint32_t part, Explain::Text& out)
+        const auto answer = [&](Telegram::Command& c, uint32_t part, Explain::Text& out)
         { return TelegramCommands::answer(c, b.control, b.net.localSeconds(), part, out); };
-        if (b.telegram.next(nowMs, b.net.status().connected, b.net.unixNow(), facts, job, answer))
+        const auto live = [&](Explain::Text& out)
+        { TelegramCommands::live(b.control, b.net.localSeconds(), out); };
+        if (b.telegram.next(nowMs, b.net.status().connected, b.net.unixNow(), facts, job, answer,
+                            live))
         {
             TelegramWire::Result result;
             result.net = chance(10) ? TelegramWire::Result::Net::Unclear
@@ -688,6 +691,7 @@ class Run
             result.epoch = job.epoch;
             result.status = chance(20) ? 400 + below(200) : 200;
             result.ok = result.status == 200;
+            result.messageId = ++mUpdate;
             if (job.kind == TelegramWire::Job::Kind::GetMe) std::strcpy(result.bot, "soak_bot");
             const char* code = b.telegram.code(nowMs);
             const bool chat = b.telegram.chat() != 0 && chance(40);
@@ -698,13 +702,14 @@ class Run
                 result.update.chat = -1001;
                 result.update.date = b.net.unixNow();
                 constexpr const char* kChat[] = {"/status",       "/set target 87",   "/settings",
-                                                 "/set rest 45s", "/set cooling off", "/help"};
+                                                 "/set rest 45s", "/set cooling off", "/help",
+                                                 "/live",         "/live off"};
                 if (code != nullptr)
                     std::snprintf(result.update.text, sizeof(result.update.text), "/connect %s",
                                   code);
                 else
                     std::snprintf(result.update.text, sizeof(result.update.text), "%s",
-                                  kChat[below(6)]);
+                                  kChat[below(8)]);
             }
             b.telegram.done(result, nowMs, b.control.alerts);
         }

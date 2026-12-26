@@ -21,7 +21,7 @@ using Explain::detail::duration;
 using Explain::detail::percent;
 
 constexpr uint32_t kWordSize = 24;  // longer than any command or setting
-constexpr const char* kCommands[] = {"status", "settings", "set", "help", "start"};
+constexpr const char* kCommands[] = {"status", "live", "settings", "set", "help", "start"};
 
 // Takes the next word, in lower case; what does not fit leaves it empty.
 inline void word(const char*& text, char (&out)[kWordSize])
@@ -333,14 +333,18 @@ inline bool settings(const ClimateSettings& s, uint32_t part, Text& out, uint32_
     return page == part;
 }
 
-inline void status(const Control& control, int32_t clockS, Text& out)
+// `brief`: as the live status has it, without the reasons and with the time it was written.
+inline void status(const Control& control, int32_t clockS, Text& out, bool brief = false)
 {
     Explain::Facts facts = Console::detail::facts(control);
     facts.clockS = clockS;
     Explain::StatusBuffers buffers;
     Explain::Status said = buffers.status();
     Explain::status(facts, said);
-    out.add("%s\n%s %s\n\n", buffers.say, buffers.why, buffers.next);
+    if (brief)
+        out.add("%s\n%s\n\n", buffers.say, buffers.next);
+    else
+        out.add("%s\n%s %s\n\n", buffers.say, buffers.why, buffers.next);
 
     const ClimateDecision& d = control.decision();
     if (d.sensor == SensorPhase::Ok)
@@ -359,12 +363,15 @@ inline void status(const Control& control, int32_t clockS, Text& out)
         TelegramWire::cleanName(control.growInfo.name, name, sizeof(name));
         out.add("Grow%s%s, day %" PRIu32 "%s\n", name[0] != '\0' ? " " : "", name,
                 control.growInfo.day, control.growInfo.dayExact ? "" : " or later");
-        out.add("Last full fresh air: ");
-        if (d.lastFreshAgoMs == Climate::kNever)
-            out.add("none since the restart");
-        else
-            Explain::detail::ago(out, facts, d.lastFreshAgoMs);
-        out.add("\n");
+        if (!brief)
+        {
+            out.add("Last full fresh air: ");
+            if (d.lastFreshAgoMs == Climate::kNever)
+                out.add("none since the restart");
+            else
+                Explain::detail::ago(out, facts, d.lastFreshAgoMs);
+            out.add("\n");
+        }
     }
     else
         out.add("No grow.\n");
@@ -379,13 +386,24 @@ inline void status(const Control& control, int32_t clockS, Text& out)
         separator = ", ";
     }
     if (std::strcmp(separator, ", ") != 0) out.add("No problems.");
+    if (brief && clockS != Explain::kNoClock)
+    {
+        out.add("\nUpdated ");
+        Explain::detail::clockTime(out, clockS);
+    }
 }
 }  // namespace detail
 
+// The live status message.
+inline void live(const Control& control, int32_t clockS, Explain::Text& out)
+{
+    detail::status(control, clockS, out, true);
+}
+
 // Carries the command out at part 0 and writes the reply's `part`th message into `out`, which must
 // be Telegram's text buffer's size. False: nothing (more) to say.
-inline bool answer(const Telegram::Command& command, Control& control, int32_t clockS,
-                   uint32_t part, Explain::Text& out)
+inline bool answer(Telegram::Command& command, Control& control, int32_t clockS, uint32_t part,
+                   Explain::Text& out)
 {
     const char* rest = command.line;
     char name[detail::kWordSize];
@@ -416,9 +434,30 @@ inline bool answer(const Telegram::Command& command, Control& control, int32_t c
         detail::status(control, clockS, out);
     else if (std::strcmp(name, "set") == 0)
         detail::set(command, rest, control, out);
+    else if (std::strcmp(name, "live") == 0)
+    {
+        char argument[detail::kWordSize];
+        const bool bare = rest[std::strspn(rest, " ")] == '\0';
+        detail::word(rest, argument);
+        if (bare)
+        {
+            command.live = Telegram::Command::Live::Start;
+            live(control, clockS, out);
+        }
+        else if (std::strcmp(argument, "off") != 0)
+            out.add("/live starts a status that updates itself, /live off stops it.");
+        else if (command.liveOn)
+        {
+            command.live = Telegram::Command::Live::Stop;
+            out.add("Live status stopped.");
+        }
+        else
+            out.add("No live status is running.");
+    }
     else
         out.add(
             "/status - how the box is doing\n"
+            "/live - a status that updates itself, /live off stops it\n"
             "/settings - every setting and its value\n"
             "/set <name> <value> - change one, for example /set target 88\n"
             "/help - this list, also as /start");
