@@ -192,6 +192,13 @@ class Alerts
         if (mTest.active) clear(mTest);
     }
 
+    // There is a new reader: everything still on is news to it.
+    void forget()
+    {
+        for (Slot& slot : mReal) slot.told = slot.remind = false;
+        mTest.told = mTest.remind = false;
+    }
+
     // What the reader has been told is on, to be saved and given back at the next start.
     uint8_t told() const
     {
