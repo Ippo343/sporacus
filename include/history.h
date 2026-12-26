@@ -81,7 +81,7 @@ class History
         RingLog& log = mLogs[kTiers];
         const uint32_t slots = EventRecord::slotsOf(event);
 
-        uint8_t buffer[kMarkSize + 2 * kEventSlot];
+        uint8_t buffer[kMarkSize + EventRecord::kMaxSlots * kEventSlot];
         uint32_t used = 0;
         // nextS holds the mark's uptime.
         if (!writer.open || event.uptimeS < writer.nextS ||
@@ -334,7 +334,7 @@ class LogWalker
         mUptimeS = uptimeS;
     }
 
-    void skip() { ++mAt.slot; }
+    void skip(uint32_t slots) { mAt.slot += slots; }
 
     HistoryRecord::Mark mMark{};  // of the sector being read
     uint16_t mSeed = 0;
@@ -438,13 +438,23 @@ class EventReader : public LogWalker
             {
                 Event event;
                 if (!EventRecord::decode(bytes, mMark.uptimeS, mSeed, event)) return false;
-                if (EventRecord::slotsOf(event) == 2)
+                if (event.kind == EventKind::Setting)
                 {
                     uint8_t extra[kEventSlot];
+                    uint32_t length = 0;
                     if (slot + 1 >= mLog.slots() || !mLog.readSlots(sector, slot + 1, extra, 1) ||
-                        !EventRecord::decodeExtra(extra, mSeed, event))
+                        !EventRecord::decodeExtra(extra, mSeed, event, length))
                         return false;
-                    skip();
+                    // Only what was read is passed over: after a power cut the rest may hold the
+                    // next boot's records. A name that cannot be read whole is dropped.
+                    const uint32_t more = EventRecord::whoSlots(length);
+                    uint32_t got = 0;
+                    while (got < more && slot + 2 + got < mLog.slots() &&
+                           mLog.readSlots(sector, slot + 2 + got, extra, 1) &&
+                           EventRecord::decodeName(extra, mSeed, got, length, event))
+                        ++got;
+                    if (got < more) std::memset(event.who, 0, sizeof(event.who));
+                    skip(1 + got);
                 }
                 const uint32_t offset = offsetOf(mMark.boot);
                 entry = {mMark.boot, offset == 0 ? 0 : offset + event.uptimeS, event};

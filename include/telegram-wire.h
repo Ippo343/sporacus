@@ -9,11 +9,14 @@
 #include <cstdio>
 #include <cstring>
 
+#include "event-record.h"
+
 namespace TelegramWire
 {
 constexpr uint32_t kTokenSize = 64;
 constexpr uint32_t kBotSize = 33;
-constexpr uint32_t kTextSize = 256;  // of an outgoing message
+constexpr uint32_t kTextSize = 1024;  // of an outgoing message
+constexpr uint32_t kLineSize = 96;    // of an incoming one, kept
 constexpr uint32_t kRequestSize = 2048;
 constexpr uint32_t kBodySize = 4096;       // of a reply, kept
 constexpr uint32_t kMaxReply = 64 * 1024;  // beyond this the connection is dropped
@@ -26,6 +29,7 @@ struct Job
         GetMe,
         Send,
         Poll,
+        Menu,  // setMyCommands
     };
     Kind kind = Kind::GetMe;
     uint32_t epoch = 0;  // of the token it was made with
@@ -43,7 +47,12 @@ struct Update
     int64_t chat = 0;  // 0: no message in it
     int64_t date = 0;
     int64_t migrateTo = 0;
-    char text[64] = {};  // cut to fit
+    int64_t senderChat = 0;  // written in a chat's name, such as by an anonymous admin
+    bool fromBot = false;
+    bool forwarded = false;  // or made by another bot
+    char who[64] = {};       // the sender's first name, as sent
+    char text[kLineSize] = {};
+    bool textCut = false;
 };
 
 struct Result
@@ -181,39 +190,90 @@ inline bool integer(const char* p, const char* end, int64_t& value)
     return true;
 }
 
-// The string at p, cut to fit; what is not ASCII becomes '?'.
-inline bool string(const char* p, const char* end, char* out, uint32_t size)
+inline bool hex4(const char* p, const char* end, uint32_t& value)
+{
+    if (end - p < 4) return false;
+    value = 0;
+    for (uint32_t i = 0; i < 4; ++i)
+    {
+        const char c = static_cast<char>(p[i] | 0x20);
+        if (p[i] >= '0' && p[i] <= '9')
+            value = value * 16 + static_cast<uint32_t>(p[i] - '0');
+        else if (c >= 'a' && c <= 'f')
+            value = value * 16 + static_cast<uint32_t>(c - 'a' + 10);
+        else
+            return false;
+    }
+    return true;
+}
+
+// The string at p as UTF-8, cut between characters to fit; control characters become spaces and
+// what is not a character '?'. False if it does not end; `cut` says that not all of it is there.
+inline bool string(const char* p, const char* end, char* out, uint32_t size, bool* cut = nullptr)
 {
     out[0] = '\0';
+    if (cut != nullptr) *cut = false;
     if (p == nullptr || p >= end || *p != '"') return false;
     uint32_t length = 0;
-    for (++p; p < end; ++p)
+    bool full = false;
+    for (++p; p < end;)
     {
-        char c = *p;
+        uint32_t c = static_cast<uint8_t>(*p++);
         if (c == '"') return true;
         if (c == '\\')
         {
-            if (++p >= end) break;
-            c = *p;
+            if (p >= end) break;
+            c = static_cast<uint8_t>(*p++);
             if (c == 'u')
             {
+                uint32_t low = 0;
+                if (!hex4(p, end, c)) break;
                 p += 4;
-                c = '?';
+                if (c >= 0xD800 && c < 0xDC00 && end - p >= 6 && p[0] == '\\' && p[1] == 'u' &&
+                    hex4(p + 2, end, low) && low >= 0xDC00 && low < 0xE000)
+                {
+                    c = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00);
+                    p += 6;
+                }
+                else if (c >= 0xD800 && c < 0xE000)
+                    c = '?';
             }
             else if (c == 'n' || c == 'r' || c == 't' || c == 'b' || c == 'f')
                 c = ' ';
         }
-        else if (static_cast<uint8_t>(c) >= 0x80)
+        else if (c >= 0x80)
         {
-            if ((static_cast<uint8_t>(c) & 0xC0) == 0x80) continue;  // the rest of a character
-            c = '?';
+            const uint32_t more = c >= 0xC2 && c < 0xE0   ? 1
+                                  : c >= 0xE0 && c < 0xF0 ? 2
+                                  : c >= 0xF0 && c < 0xF5 ? 3
+                                                          : 0;
+            c &= 0x3FU >> more;
+            uint32_t got = 0;
+            for (; got < more && p < end && (static_cast<uint8_t>(*p) & 0xC0) == 0x80; ++got)
+                c = (c << 6) | (static_cast<uint8_t>(*p++) & 0x3F);
+            const uint32_t least = more == 2 ? 0x800 : more == 3 ? 0x10000 : 0x80;
+            if (more == 0 || got < more || c < least || c > 0x10FFFF || (c >= 0xD800 && c < 0xE000))
+                c = '?';
         }
-        if (length + 1 < size)
+        if (c < 0x20) c = ' ';
+        const uint32_t bytes = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+        full = full || length + bytes >= size;
+        if (full)
         {
-            out[length++] = c;
-            out[length] = '\0';
+            if (cut != nullptr) *cut = true;
+            continue;
         }
+        if (bytes == 1)
+            out[length++] = static_cast<char>(c);
+        else
+        {
+            out[length++] = static_cast<char>((0xF00U >> bytes) | (c >> (6 * (bytes - 1))));
+            for (uint32_t i = bytes - 1; i > 0; --i)
+                out[length++] = static_cast<char>(0x80 | ((c >> (6 * (i - 1))) & 0x3F));
+        }
+        out[length] = '\0';
     }
+    if (cut != nullptr) *cut = true;
     return false;
 }
 
@@ -226,7 +286,12 @@ inline bool escape(const char* text, char* out, uint32_t size)
         const uint8_t byte = static_cast<uint8_t>(*text);
         if (length + 7 > size) return false;
         if (byte == '"' || byte == '\\') out[length++] = '\\';
-        if (byte < 0x20)
+        if (byte == '\n')
+        {
+            out[length++] = '\\';
+            out[length++] = 'n';
+        }
+        else if (byte < 0x20)
             length += static_cast<uint32_t>(snprintf(out + length, 7, "\\u%04x", byte));
         else
             out[length++] = *text;
@@ -235,6 +300,41 @@ inline bool escape(const char* text, char* out, uint32_t size)
     return true;
 }
 }  // namespace Json
+
+// A name as other people chose it, made fit to be kept and exported: valid UTF-8 (as
+// Json::string gives it) without control or direction characters, quotes or separators, and not
+// starting like a spreadsheet formula. Cut between characters.
+inline void cleanName(const char* name, char* out, uint32_t size)
+{
+    uint32_t length = 0;
+    out[0] = '\0';
+    while (*name != '\0')
+    {
+        const uint8_t lead = static_cast<uint8_t>(*name);
+        uint32_t bytes = lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+        uint32_t c = bytes == 1 ? lead : lead & (0x7FU >> bytes);
+        for (uint32_t i = 1; i < bytes; ++i)
+        {
+            if (name[i] == '\0') return;
+            c = (c << 6) | (static_cast<uint8_t>(name[i]) & 0x3F);
+        }
+        const bool unsafe = c < 0x20 || (c >= 0x7F && c < 0xA0) || (c >= 0x200B && c <= 0x200F) ||
+                            (c >= 0x2028 && c <= 0x202E) || (c >= 0x2060 && c <= 0x206F) ||
+                            c == 0xFEFF ||
+                            (c < 0x80 && std::strchr("\"\\,;<>", static_cast<int>(c)));
+        const bool leading =
+            length == 0 && c < 0x80 && std::strchr(" =+-@'|%", static_cast<int>(c)) != nullptr;
+        if (!unsafe && !leading)
+        {
+            if (length + bytes >= size) break;
+            std::memcpy(out + length, name, bytes);
+            length += bytes;
+            out[length] = '\0';
+        }
+        name += bytes;
+    }
+    while (length > 0 && out[length - 1] == ' ') out[--length] = '\0';
+}
 
 // Whether a certificate valid from one day to another is so now. Days as 20270103. A day of grace
 // on the early side only: a new certificate and a clock a little behind.
@@ -250,7 +350,18 @@ inline uint32_t request(const Job& job, char* out, uint32_t size)
     const char* method = "getMe";
     int32_t length = 2;
     std::strcpy(body, "{}");
-    if (job.kind == Job::Kind::Send)
+    if (job.kind == Job::Kind::Menu)
+    {
+        method = "setMyCommands";
+        length =
+            snprintf(body, sizeof(body), "%s",
+                     "{\"commands\":["
+                     "{\"command\":\"status\",\"description\":\"How the box is doing\"},"
+                     "{\"command\":\"settings\",\"description\":\"Every setting and its value\"},"
+                     "{\"command\":\"set\",\"description\":\"Change one: /set target 88\"},"
+                     "{\"command\":\"help\",\"description\":\"What I understand\"}]}");
+    }
+    else if (job.kind == Job::Kind::Send)
     {
         method = "sendMessage";
         char text[sizeof(body) - 64];
@@ -487,7 +598,17 @@ inline bool parse(Job::Kind kind, const char* body, uint32_t size, Result& resul
         if (!integer(member(member(message, end, "chat"), end, "id"), end, u.chat)) u.chat = 0;
         integer(member(message, end, "date"), end, u.date);
         integer(member(message, end, "migrate_to_chat_id"), end, u.migrateTo);
-        Json::string(member(message, end, "text"), end, u.text, sizeof(u.text));
+        const char* text = member(message, end, "text");
+        Json::string(text, end, u.text, sizeof(u.text), &u.textCut);
+        const char* from = member(message, end, "from");
+        const char* isBot = member(from, end, "is_bot");
+        u.fromBot = isBot != nullptr && *isBot == 't';
+        Json::string(member(from, end, "first_name"), end, u.who, sizeof(u.who));
+        integer(member(member(message, end, "sender_chat"), end, "id"), end, u.senderChat);
+        for (const char* key :
+             {"forward_origin", "forward_date", "forward_from", "forward_from_chat",
+              "forward_sender_name", "is_automatic_forward", "via_bot"})
+            u.forwarded = u.forwarded || member(message, end, key) != nullptr;
     }
     return true;
 }

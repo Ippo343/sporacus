@@ -71,6 +71,7 @@ class Text
         if (mSize > 0) mBuffer[0] = '\0';
     }
     bool empty() const { return mLength == 0; }
+    uint32_t length() const { return mLength; }
     bool truncated() const { return mTruncated; }
     const char* str() const { return mSize > 0 ? mBuffer : ""; }
 

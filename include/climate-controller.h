@@ -128,7 +128,8 @@ struct ClimateDecision
     uint32_t nextCheckInMs = Climate::kNever;
     uint32_t freshDueInMs = Climate::kNever;
     uint32_t freshLeftMs = 0;
-    bool freshForced = false;  // the running or owed run ignores humidity
+    uint32_t lastFreshAgoMs = Climate::kNever;  // since a full run ended
+    bool freshForced = false;                   // the running or owed run ignores humidity
     uint32_t forcedFreshInMs = Climate::kNever;
     uint32_t testPulseInMs = Climate::kNever;
     uint32_t fallbackPulseInMs = Climate::kNever;
@@ -265,7 +266,7 @@ class ClimateController
             mSinceTestMs = 0;
         }
 
-        if (mVentMs >= runMs) mSinceFreshMs = mSinceCompleteMs = 0;
+        if (mVentMs >= runMs) mSinceFreshMs = mSinceCompleteMs = mSinceVentedMs = 0;
         const bool overdue = mSinceCompleteMs >= maxGapMs;
         const bool due = mSinceFreshMs >= intervalMs;
         const bool fansFree = in.fans.mode == Override::Auto && !mCooling;
@@ -411,6 +412,7 @@ class ClimateController
                                     ? remaining(mLengthMs, mRanMs) + settleMs
                                     : max(remaining(settleMs, sinceMist), d.freshLeftMs);
         if (ok) d.nextCheckInMs = waitMs;
+        d.lastFreshAgoMs = mSinceVentedMs;
         d.freshDueInMs = remaining(intervalMs, mSinceFreshMs);
         d.freshForced = overdue;
         d.forcedFreshInMs = remaining(maxGapMs, mSinceCompleteMs);
@@ -506,6 +508,7 @@ class ClimateController
         add(mSinceRecoveryMs, delta);
         add(mSinceManualMs, delta);
         add(mSinceFreshMs, delta);
+        add(mSinceVentedMs, delta);
         add(mSinceCompleteMs, delta);
         add(mSinceTestMs, delta);
         add(mRunMs, delta);
@@ -603,6 +606,7 @@ class ClimateController
     uint32_t mRunMs = 0;
     uint32_t mVentMs = 0;  // unbroken: fresh air, cooling or fans forced on
     uint32_t mSinceFreshMs = 0;
+    uint32_t mSinceVentedMs = UINT32_MAX;  // UINT32_MAX: not since the restart
     uint32_t mSinceCompleteMs = 0;
 
     bool mSuspected = false;

@@ -15,7 +15,7 @@ namespace HistoryConsole
 constexpr uint32_t kMaxFill = 10000;
 constexpr uint32_t kStepsPerPage = 10;  // of LogWalker::kSlotsPerStep slots each
 // Characters: the longest entry, and what follows the last one.
-constexpr uint32_t kMaxEntry = 100;
+constexpr uint32_t kMaxEntry = 160;
 constexpr uint32_t kPageEnd = 80;
 
 constexpr const char* kLogNames[kLogs] = {"fine", "medium", "coarse", "events"};
@@ -73,8 +73,13 @@ void addEntry(Reply& reply, const char* separator, const EventEntry& e)
     if (event.kind == EventKind::Setting)
     {
         const bool known = event.code < sizeof(kSettings) / sizeof(*kSettings);
-        reply.add("\"%s\",%d,%d]", known ? kSettings[event.code].name : "?", event.before,
+        reply.add("\"%s\",%d,%d", known ? kSettings[event.code].name : "?", event.before,
                   event.after);
+        // The name is clean of quotes, backslashes and control characters.
+        if (event.source == SettingSource::Telegram)
+            reply.add(",\"telegram\",\"%s\"]", event.who);
+        else
+            reply.add(",\"console\"]");
     }
     else
         reply.add("%u,%u]", event.code, event.value);

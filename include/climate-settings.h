@@ -102,6 +102,42 @@ inline constexpr SettingDef kSettings[] = {
     {"light", SettingUnit::Percent, &ClimateSettings::light, 30, 0, 100, 1},
 };
 
+// What each means, in one line, by the same index.
+inline constexpr const char* kSettingMeanings[] = {
+    "humidity to keep",
+    "this far under the target gets a top-up mist",
+    "this far under the target gets the longest mist",
+    "a top-up mist",
+    "a mist when dry",
+    "a mist when very dry",
+    "wait after a mist before judging it",
+    "pause before the fans spread a mist",
+    "how long they spread it (0: not at all)",
+    "one fresh-air run",
+    "time between fresh-air runs",
+    "longest without fresh air, however dry",
+    "fans cool the box when it is hot",
+    "temperature that starts cooling",
+    "how far it falls before cooling stops",
+    "mists without effect before the tank counts as empty",
+    "or this much misting without effect",
+    "rise that shows the mister works",
+    "how often an empty tank is tried",
+    "mist length while the sensor has failed",
+    "time between those mists",
+    "longest manual override",
+    "longest the mister runs in one go",
+    "shortest pause of the mister",
+    "colder than this raises an alert",
+    "hotter than this raises an alert",
+    "drier than this raises an alert",
+    "for this long",
+    "status light brightness",
+};
+static_assert(sizeof(kSettingMeanings) / sizeof(*kSettingMeanings) ==
+                  sizeof(kSettings) / sizeof(*kSettings),
+              "every setting needs its meaning");
+
 static_assert(sizeof(ClimateSettings) == sizeof(kSettings) / sizeof(*kSettings) * sizeof(int32_t),
               "every field needs its row in kSettings");
 

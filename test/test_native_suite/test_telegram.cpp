@@ -7,9 +7,13 @@
 #include <vector>
 
 #define TEST_SUITE_NAME "test_telegram"
+#include "../support/history-fixture.h"
 #include "../support/registry.h"
 #include "console.h"
+#include "event-recorder.h"
+#include "history.h"
 #include "mem-store.h"
+#include "telegram-commands.h"
 
 namespace
 {
@@ -54,6 +58,7 @@ struct Server : TelegramWire::Transport
     std::vector<std::string> requests;
     std::vector<std::string> sent;  // the bodies of the sendMessage calls that were confirmed
     std::string pending;
+    std::string menu;
     size_t at = 0;
     int64_t nextId = 100;
 
@@ -74,6 +79,11 @@ struct Server : TelegramWire::Transport
         }
         else if (request.find("/getMe ") != std::string::npos)
             pending = http(200, "{\"ok\":true,\"result\":{\"id\":1,\"username\":\"spore_bot\"}}");
+        else if (request.find("/setMyCommands ") != std::string::npos)
+        {
+            menu = request.substr(request.find("\r\n\r\n") + 4);
+            pending = http(200, "{\"ok\":true,\"result\":true}");
+        }
         else if (request.find("/sendMessage ") != std::string::npos)
         {
             sent.push_back(request.substr(request.find("\r\n\r\n") + 4));
@@ -82,6 +92,8 @@ struct Server : TelegramWire::Transport
         else
         {
             const int64_t offset = std::stoll(request.substr(request.find("\"offset\":") + 9));
+            // Asking from an offset confirms what came before: Telegram forgets it.
+            while (!updates.empty() && updates.front().id < offset) updates.erase(updates.begin());
             std::string result;
             for (const Message& m : updates)
                 if (m.id >= offset)
@@ -102,6 +114,13 @@ struct Server : TelegramWire::Transport
         return n;
     }
 
+    // An update with these members beside update_id.
+    void post(int64_t chat, const std::string& members)
+    {
+        const int64_t id = nextId++;
+        updates.push_back(
+            {id, chat, 0, "{\"update_id\":" + std::to_string(id) + "," + members + "}"});
+    }
     void say(int64_t chat, const std::string& text, uint32_t date, const std::string& extra = "")
     {
         const int64_t id = nextId++;
@@ -130,8 +149,12 @@ struct Rig
     char out[TelegramWire::kRequestSize];
     char body[TelegramWire::kBodySize];
 
+    FakeSensor sensor{{200, 900}};
+    Control control{sensor, {200, 900}};
+
     Rig()
     {
+        tg.setCommands(false);  // the alert tests count requests
         in.sensor = SensorPhase::Ok;
         in.temperatureTenths = 270;
         in.humidityTenths = 900;
@@ -140,11 +163,18 @@ struct Rig
     uint32_t unix() const { return clock ? kNoon + nowMs / 1000 : 0; }
     AlertText::Facts facts() const { return {alerts, settings, -1}; }
 
+    // What the loop asks for next.
+    bool take(TelegramWire::Job& job)
+    {
+        const auto answer = [&](const Telegram::Command& c, uint32_t part, Explain::Text& text)
+        { return TelegramCommands::answer(c, control, 43200, part, text); };
+        return tg.next(nowMs, online, unix(), facts(), job, answer);
+    }
     // One loop: at most one job, answered at once. Returns it.
     bool step(TelegramWire::Job* seen = nullptr)
     {
         TelegramWire::Job job;
-        if (!tg.next(nowMs, online, unix(), facts(), job)) return false;
+        if (!take(job)) return false;
         if (seen != nullptr) *seen = job;
         tg.done(TelegramWire::exchange(server, job, out, body), nowMs, alerts);
         return true;
@@ -164,8 +194,10 @@ struct Rig
         TEST_ASSERT_NULL(tg.startCode(random++, nowMs));
         return tg.code(nowMs);
     }
+    bool commanding = false;
     void connect()
     {
+        tg.setCommands(commanding);
         TEST_ASSERT_NULL(tg.setToken(kToken.c_str()));
         server.say(kGroup, "/connect " + code(), unix());
         run(10);
@@ -501,8 +533,8 @@ TEST(test_telegram_drops_an_answer_for_a_token_that_has_gone)
     rig.run(10);
     rig.tg.test();
     TelegramWire::Job job;
-    TEST_ASSERT_TRUE(rig.tg.next(rig.nowMs, true, rig.unix(), rig.facts(), job));
-    TEST_ASSERT_FALSE(rig.tg.next(rig.nowMs, true, rig.unix(), rig.facts(), job));  // one at a time
+    TEST_ASSERT_TRUE(rig.take(job));
+    TEST_ASSERT_FALSE(rig.take(job));  // one at a time
     rig.tg.off();
     const TelegramWire::Result r = TelegramWire::exchange(rig.server, job, rig.out, rig.body);
     rig.tg.done(r, rig.nowMs, rig.alerts);
@@ -569,7 +601,7 @@ TEST(test_telegram_reads_a_chunked_reply_and_escapes_what_it_sends)
         "chunked\r\n\r\n5\r\n{\"ok\"\r\n6\r\n:true}\r\n0\r\n\r\n";
     const TelegramWire::Result r = TelegramWire::exchange(rig.server, job, rig.out, rig.body);
     TEST_ASSERT_TRUE(r.net == Net::Replied && r.ok);
-    TEST_ASSERT_TRUE(has(rig.server.requests[0], "\"text\":\"a \\\"b\\\" \\\\ \\u000a\""));
+    TEST_ASSERT_TRUE(has(rig.server.requests[0], "\"text\":\"a \\\"b\\\" \\\\ \\n\""));
     TEST_ASSERT_TRUE(has(rig.server.requests[0], "Content-Length: "));
     TEST_ASSERT_TRUE(has(rig.server.requests[0], std::string("/bot") + job.token + "/sendMessage"));
 }
@@ -629,4 +661,536 @@ TEST(test_telegram_gives_no_code_for_a_rejected_token)
     rig.server.scripted = failure(401);
     rig.run(5);
     TEST_ASSERT_EQUAL_STRING("token rejected", rig.tg.startCode(1, rig.nowMs));
+}
+
+namespace
+{
+std::string chatJson(int64_t chat)
+{
+    return "\"chat\":{\"id\":" + std::to_string(chat) + ",\"type\":\"supergroup\"}";
+}
+// A message of the given chat, from a member called `name`.
+std::string message(const Rig& rig, const std::string& text, const std::string& extra = "",
+                    const std::string& name = "Ann", int64_t chat = kGroup, bool bot = false)
+{
+    return "\"message\":{\"message_id\":1,\"from\":{\"id\":7,\"is_bot\":" +
+           std::string(bot ? "true" : "false") + ",\"first_name\":\"" + name + "\"}," +
+           chatJson(chat) + ",\"date\":" + std::to_string(rig.unix()) + extra + ",\"text\":\"" +
+           text + "\"}";
+}
+
+// A connected rig that takes commands, with a box that is being read.
+struct Chat : Rig
+{
+    Chat()
+    {
+        commanding = true;
+        connect();
+        control.grow = true;
+        std::strcpy(control.growInfo.name, "oysters");
+        control.growInfo.day = 5;
+        control.growInfo.dayExact = true;
+        box(10);
+        server.sent.clear();
+    }
+    void box(uint32_t seconds)
+    {
+        for (uint32_t i = 0; i < seconds; ++i)
+        {
+            sensor.set(270, 890);
+            control.update(nowMs);
+            run(1);
+        }
+    }
+    // What the box answers to one message.
+    std::string ask(const std::string& text, uint32_t seconds = 20)
+    {
+        server.sent.clear();
+        server.post(kGroup, message(*this, text));
+        box(seconds);
+        std::string all;
+        for (const std::string& s : server.sent) all += s + "\n";
+        return all;
+    }
+    uint32_t asked(const std::string& method) const
+    {
+        uint32_t n = 0;
+        for (const std::string& r : server.requests)
+            if (r.find("/" + method + " ") != std::string::npos) ++n;
+        return n;
+    }
+};
+
+int32_t target(const Chat& c) { return c.control.settings.target; }
+}  // namespace
+
+TEST(test_telegram_commands_only_from_members_own_messages)
+{
+    Chat c;
+    const int64_t before = target(c);
+    const std::string set = "/set target 60";
+    c.server.post(kStranger, message(c, set, "", "Eve", kStranger));  // private, a stranger
+    c.server.post(7, message(c, set, "", "Ann", 7));                  // private, even from a member
+    c.server.post(kGroup, message(c, set, "", "B", kGroup, true));    // a bot
+    c.server.post(kGroup, message(c, set, ",\"forward_origin\":{\"type\":\"user\"}"));
+    c.server.post(kGroup, message(c, set, ",\"forward_date\":5"));
+    c.server.post(kGroup, message(c, set, ",\"via_bot\":{\"id\":1}"));
+    c.server.post(kGroup, message(c, set, ",\"sender_chat\":{\"id\":-100999}"));
+    c.server.post(kGroup, "\"edited_" + message(c, set).substr(1));
+    c.server.post(kGroup, "\"channel_post\":{" + chatJson(kGroup) + ",\"text\":\"" + set + "\"}");
+    c.server.post(kGroup, "\"message\":{" + chatJson(kGroup) + ",\"date\":" +
+                              std::to_string(c.unix()) + ",\"caption\":\"" + set + "\"}");
+    c.server.post(kGroup, message(c, "/set@other_bot target 60"));
+    for (const char* chatter :
+         {"hello", "set target 60", " /set target 60", "/", "//x", "/connect 123456", "/play",
+          "/get", "/hello", "/yes", "/top", "target /set 60"})
+        c.server.post(kGroup, message(c, chatter));
+    c.box(60);
+    TEST_ASSERT_EQUAL_INT32(before, target(c));
+    TEST_ASSERT_EQUAL_UINT32(0, c.server.sent.size());
+
+    // Any member, an anonymous admin among them; addressed by name in any case.
+    TEST_ASSERT_TRUE(has(c.ask("/SET@Spore_Bot Target 88"), "target: 90% -> 88%"));
+    c.server.post(kGroup, message(c, "/set target 87",
+                                  ",\"sender_chat\":{\"id\":" + std::to_string(kGroup) + "}",
+                                  "Group", kGroup, true));
+    c.box(10);
+    TEST_ASSERT_EQUAL_INT32(870, target(c));
+    TEST_ASSERT_EQUAL_STRING("an admin", c.control.author.who);
+}
+
+TEST(test_telegram_commands_answer_status_help_and_unknown)
+{
+    Chat c;
+    const std::string status = c.ask("/status");
+    for (const char* part : {"Humidity 89%", "temperature 27", "Grow oysters, day 5",
+                             "Last full fresh air: ", "No problems."})
+        TEST_ASSERT_TRUE_MESSAGE(has(status, part), status.c_str());
+    const std::string help = c.ask("/help");
+    TEST_ASSERT_TRUE(has(help, "/set target 88"));
+    TEST_ASSERT_EQUAL_STRING(help.c_str(), c.ask("/start").c_str());
+    TEST_ASSERT_TRUE(has(c.ask("/mist@spore_bot 10"), "/help"));
+    TEST_ASSERT_TRUE(has(c.ask("/stauts"), "/help"));
+    for (const char* forbidden : {"/wifi@spore_bot", "/grow@spore_bot stop",
+                                  "/telegram@spore_bot off", "/refilled@spore_bot"})
+        TEST_ASSERT_TRUE(has(c.ask(forbidden), "I don't know that command"));
+    TEST_ASSERT_TRUE(c.control.grow);
+    TEST_ASSERT_TRUE(c.tg.configured());
+
+    c.control.grow = false;
+    TEST_ASSERT_TRUE(has(c.ask("/status"), "No grow."));
+    c.control.grow = true;
+    c.server.sent.clear();
+    c.server.post(kGroup, message(c, "/status"));
+    c.sensor.fail();
+    for (uint32_t i = 0; i < 900; ++i)
+    {
+        c.control.update(c.nowMs);
+        c.run(1);
+    }
+    c.server.sent.clear();
+    c.server.post(kGroup, message(c, "/status"));
+    c.run(20);
+    TEST_ASSERT_TRUE(has(c.server.sent.back(), "No reading from the sensor."));
+    TEST_ASSERT_TRUE(has(c.server.sent.back(), "Problems: Sensor failed"));
+}
+
+TEST(test_telegram_commands_list_every_setting_in_order)
+{
+    Chat c;
+    const std::string all = c.ask("/settings", 60);
+    TEST_ASSERT_TRUE(c.server.sent.size() > 1);
+    size_t at = 0;
+    for (const SettingDef& def : kSettings)
+    {
+        const size_t found = all.find(std::string(def.name) + ": ", at);
+        TEST_ASSERT_TRUE_MESSAGE(found != std::string::npos, def.name);
+        at = found;
+    }
+    TEST_ASSERT_TRUE(has(all, "Change one"));
+    // The longest the values get still fits.
+    ClimateSettings longest;
+    for (const SettingDef& def : kSettings) longest.*def.field = def.max - (def.max > 60);
+    uint32_t parts = 0;
+    char text[TelegramWire::kTextSize];
+    char request[TelegramWire::kRequestSize];
+    for (;; ++parts)
+    {
+        Explain::Text out(text);
+        if (!TelegramCommands::detail::settings(longest, parts, out, sizeof(text))) break;
+        TEST_ASSERT_FALSE(out.truncated());
+        TelegramWire::Job job;
+        job.kind = TelegramWire::Job::Kind::Send;
+        std::strcpy(job.text, text);
+        TEST_ASSERT_TRUE(TelegramWire::request(job, request, sizeof(request)) > 0);
+    }
+    TEST_ASSERT_TRUE(parts > 1 && parts <= 4);
+}
+
+TEST(test_telegram_commands_read_values_as_people_write_them)
+{
+    using TelegramCommands::detail::parseValue;
+    struct Case
+    {
+        const char* text;
+        SettingUnit unit;
+        int32_t value;
+    };
+    const Case good[] = {
+        {"90", SettingUnit::Humidity, 900},
+        {"90%", SettingUnit::Humidity, 900},
+        {"90 %RH", SettingUnit::Humidity, 900},
+        {"25.5", SettingUnit::Temperature, 255},
+        {"25,5", SettingUnit::Temperature, 255},
+        {"25 C", SettingUnit::Temperature, 250},
+        {"25\xC2\xB0"
+         "C",
+         SettingUnit::Temperature, 250},
+        {"10 min", SettingUnit::Seconds, 600},
+        {"30s", SettingUnit::Seconds, 30},
+        {"1.5 h", SettingUnit::Seconds, 5400},
+        {"2 Hours", SettingUnit::Seconds, 7200},
+        {"  40  ", SettingUnit::Percent, 40},
+        {"ON", SettingUnit::Switch, 1},
+        {"0", SettingUnit::Switch, 0},
+        {"5", SettingUnit::Count, 5},
+    };
+    for (const Case& k : good)
+    {
+        const char* text = k.text;
+        while (*text == ' ') ++text;
+        int32_t value = -1;
+        TEST_ASSERT_TRUE_MESSAGE(parseValue(text, k.unit, value), k.text);
+        TEST_ASSERT_EQUAL_INT32_MESSAGE(k.value, value, k.text);
+    }
+    const Case bad[] = {
+        {"", SettingUnit::Count, 0},
+        {"ten", SettingUnit::Seconds, 0},
+        {"10 m", SettingUnit::Seconds, 0},
+        {"1,000", SettingUnit::Seconds, 0},
+        {"1.2.3", SettingUnit::Humidity, 0},
+        {"90 91", SettingUnit::Humidity, 0},
+        {"1 min 30 s", SettingUnit::Seconds, 0},
+        {"90 min", SettingUnit::Humidity, 0},
+        {"25 F", SettingUnit::Temperature, 0},
+        {"0.5 s", SettingUnit::Seconds, 0},
+        {"2.5", SettingUnit::Count, 0},
+        {".5", SettingUnit::Humidity, 0},
+        {"5.", SettingUnit::Humidity, 0},
+        {"9999999999", SettingUnit::Count, 0},
+    };
+    for (const Case& k : bad)
+    {
+        int32_t value = 0;
+        TEST_ASSERT_FALSE_MESSAGE(parseValue(k.text, k.unit, value), k.text);
+    }
+}
+
+TEST(test_telegram_commands_set_with_the_consoles_limits_and_plain_refusals)
+{
+    Chat c;
+    TEST_ASSERT_TRUE(has(c.ask("/set target 88,5 %"), "target: 90% -> 88.5%"));
+    TEST_ASSERT_TRUE(has(c.ask("/set target 88.5"), "target is already 88.5%."));
+    TEST_ASSERT_TRUE(has(c.ask("/set settle 4 min"), "settle: 3 min -> 4 min"));
+    TEST_ASSERT_TRUE(has(c.ask("/set target 40"), "from 50% to 100%"));
+    TEST_ASSERT_TRUE(has(c.ask("/set target -5"), "from 50% to 100%"));
+    TEST_ASSERT_TRUE(has(c.ask("/set target 95"), "what the sensor can confirm"));
+    TEST_ASSERT_TRUE(has(c.ask("/set fresh_run 65"), "steps of 10 sec"));
+    TEST_ASSERT_TRUE(has(c.ask("/set cold_limit 31"), "cold_limit must be below hot_limit"));
+    TEST_ASSERT_TRUE(has(c.ask("/set target soon"), "I can't read that"));
+    TEST_ASSERT_TRUE(has(c.ask("/set target"), "target is 88.5%"));
+    TEST_ASSERT_TRUE(has(c.ask("/set targt 90"), "Did you mean target?"));
+    TEST_ASSERT_TRUE(has(c.ask("/set pulse 90"), "Did you mean "));
+    TEST_ASSERT_TRUE(has(c.ask("/set xyzzy 90"), "/settings lists them all"));
+    TEST_ASSERT_TRUE(has(c.ask("/set"), "/set target 88"));
+    TEST_ASSERT_TRUE(has(c.ask("/set target 80" + std::string(200, ' ') + "1"), "too long"));
+    TEST_ASSERT_EQUAL_INT32(885, target(c));
+    TEST_ASSERT_EQUAL_INT32(240, c.control.settings.settle);
+    TEST_ASSERT_EQUAL_INT32(250, c.control.settings.coldLimit);
+}
+
+TEST(test_telegram_commands_say_in_the_log_who_changed_a_setting)
+{
+    Chat c;
+    EventRecorder recorder;
+    std::vector<Event> events;
+    const auto record = [&]()
+    {
+        recorder.update(c.nowMs, c.control,
+                        [&](const Event& e)
+                        {
+                            if (e.kind == EventKind::Setting) events.push_back(e);
+                        });
+    };
+    record();
+    // A formula, quotes, a line break, direction marks, and more than fits.
+    c.server.post(kGroup, message(c, "/set target 88", "",
+                                  "=+@-HY\\\"a\\\\n,n\\u202eJos\\u00e9 \\ud83c\\udf44\\u00e9\\u00e9"
+                                  "\\u00e9\\u00e9\\u00e9\\u00e9"));
+    c.box(10);
+    record();
+    c.control.change(kSettings[0], 870);  // the console
+    record();
+    TEST_ASSERT_EQUAL_UINT32(2, events.size());
+    TEST_ASSERT_TRUE(events[0].source == SettingSource::Telegram);
+    const std::string who = events[0].who;
+    TEST_ASSERT_EQUAL_STRING("HYannJos\xC3\xA9 \xF0\x9F\x8D\x84\xC3\xA9\xC3\xA9", who.c_str());
+    TEST_ASSERT_TRUE(events[1].source == SettingSource::Console);
+    TEST_ASSERT_EQUAL_STRING("", events[1].who);
+
+    // To flash and back, for names of every length.
+    FakeFlash flash{HistoryFixture::kBytes};
+    History history(flash);
+    history.mount(0);
+    std::vector<std::string> names = {""};
+    for (uint32_t n = 1; n < kWhoSize; ++n) names.push_back(std::string(n, 'a' + n % 26));
+    for (uint32_t i = 0; i < 300; ++i)
+    {
+        Event e = events[0];
+        e.uptimeS = i;
+        std::memset(e.who, 0, sizeof(e.who));
+        std::strcpy(e.who, names[i % names.size()].c_str());
+        e.source = i % 7 == 0 ? SettingSource::Console : SettingSource::Telegram;
+        TEST_ASSERT_TRUE(history.append(e));
+    }
+    EventReader reader(history);
+    EventEntry entry;
+    uint32_t read = 0;
+    for (;;)
+    {
+        const LogWalker::Step step = reader.next(entry);
+        if (step == LogWalker::Step::End) break;
+        if (step != LogWalker::Step::Entry) continue;
+        TEST_ASSERT_EQUAL_UINT32(read, entry.event.uptimeS);
+        TEST_ASSERT_EQUAL_STRING(names[read % names.size()].c_str(), entry.event.who);
+        TEST_ASSERT_EQUAL_INT16(880, entry.event.after);
+        ++read;
+    }
+    TEST_ASSERT_EQUAL_UINT32(300, read);
+}
+
+TEST(test_telegram_commands_run_once_whatever_is_lost)
+{
+    Chat c;
+    // Restart before Telegram knows the command has arrived: not yet carried out, so once after.
+    c.server.post(kGroup, message(c, "/set target 88"));
+    TelegramWire::Job job;
+    c.nowMs += 2000;
+    TEST_ASSERT_TRUE(c.step(&job));
+    TEST_ASSERT_TRUE(job.kind == TelegramWire::Job::Kind::Poll);
+    TEST_ASSERT_EQUAL_INT32(900, target(c));
+    c.reboot();
+    c.box(10);
+    TEST_ASSERT_EQUAL_INT32(880, target(c));
+    TEST_ASSERT_EQUAL_UINT32(1, c.count("target: 90% -> 88%"));
+
+    // Restart after: never offered again, also when its reply was never sent.
+    c.server.sent.clear();
+    c.server.post(kGroup, message(c, "/set target 87"));
+    c.nowMs += 2000;
+    TEST_ASSERT_TRUE(c.step());  // the poll that brings it
+    TEST_ASSERT_TRUE(c.step());  // the acknowledgement
+    c.control.settings.target = 900;
+    c.reboot();
+    c.control.settings.target = 900;
+    c.box(30);
+    TEST_ASSERT_EQUAL_INT32(900, target(c));
+    TEST_ASSERT_EQUAL_UINT32(0, c.server.sent.size());
+
+    // A lost reply is sent again, without carrying the command out again.
+    c.server.post(kGroup, message(c, "/set target 86"));
+    c.nowMs += 2000;
+    TEST_ASSERT_TRUE(c.step());
+    TEST_ASSERT_TRUE(c.step());
+    c.server.replies = false;
+    TEST_ASSERT_TRUE(c.step(&job));
+    TEST_ASSERT_TRUE(job.kind == TelegramWire::Job::Kind::Send);
+    c.server.replies = true;
+    c.control.settings.target = 900;
+    c.box(30);
+    TEST_ASSERT_EQUAL_INT32(900, target(c));
+    TEST_ASSERT_EQUAL_UINT32(1, c.count("target: 90% -> 86%"));
+}
+
+TEST(test_telegram_commands_older_than_two_minutes_do_nothing)
+{
+    Chat c;
+    c.online = false;
+    for (uint32_t i = 0; i < 5; ++i) c.server.post(kGroup, message(c, "/set target 60"));
+    c.server.post(kGroup, message(c, "/play"));
+    c.box(600);
+    c.online = true;
+    c.box(30);
+    TEST_ASSERT_EQUAL_INT32(900, target(c));
+    TEST_ASSERT_EQUAL_UINT32(1, c.server.sent.size());
+    TEST_ASSERT_TRUE(has(c.server.sent[0], "too late"));
+    TEST_ASSERT_TRUE(has(c.ask("/set target 89"), "90% -> 89%"));
+}
+
+TEST(test_telegram_commands_flood_is_slowed_and_alerts_go_first)
+{
+    Chat c;
+    c.run(60);
+    for (uint32_t i = 0; i < 100; ++i) c.server.post(kGroup, message(c, "/help"));
+    c.box(30);
+    TEST_ASSERT_TRUE(c.server.sent.size() <= 11);
+    c.heat(true);
+    c.in.nowMs = c.nowMs;
+    const size_t before = c.server.sent.size();
+    uint32_t waited = 0;
+    while (c.count("Too hot!") == 0 && waited < 1200)
+    {
+        c.run(1);
+        ++waited;
+    }
+    const uint32_t due = waited;
+    Chat quiet;
+    quiet.heat(true);
+    uint32_t alone = 0;
+    while (quiet.count("Too hot!") == 0 && alone < 1200)
+    {
+        quiet.run(1);
+        ++alone;
+    }
+    TEST_ASSERT_TRUE(due <= alone + 5);
+    TEST_ASSERT_TRUE(c.server.sent.size() > before);
+    const size_t sent = c.server.sent.size();
+    c.run(60);
+    TEST_ASSERT_TRUE(c.server.sent.size() - sent <= Telegram::kRepliesPerMinute + 1);
+}
+
+TEST(test_telegram_commands_can_be_off_and_register_their_menu_once)
+{
+    Chat c;
+    TEST_ASSERT_EQUAL_UINT32(1, c.asked("setMyCommands"));
+    TEST_ASSERT_TRUE(has(c.server.menu, "\"command\":\"status\""));
+    c.box(120);
+    TEST_ASSERT_EQUAL_UINT32(1, c.asked("setMyCommands"));
+    TEST_ASSERT_TRUE(has(c.console("telegram commands off"), "\"commands\":false"));
+    TEST_ASSERT_TRUE(has(c.console("telegram commands maybe"), "expected"));
+    const size_t before = c.server.requests.size();
+    c.box(600);
+    TEST_ASSERT_EQUAL_UINT32(before, c.server.requests.size());
+    c.reboot();
+    TEST_ASSERT_FALSE(c.tg.commands());
+    TEST_ASSERT_TRUE(has(c.console("telegram commands on"), "\"commands\":true"));
+    c.box(5);
+    TEST_ASSERT_TRUE(c.server.requests.size() > before);
+}
+
+TEST(test_telegram_commands_survive_removal_and_a_new_group_id)
+{
+    Chat c;
+    c.server.scripted = failure(403);
+    c.tg.test();
+    c.box(2);
+    TEST_ASSERT_TRUE(has(c.ask("/status"), "Grow oysters"));  // added again: answered at once
+    assertState(State::Connected, c);
+    c.server.post(kGroup, "\"message\":{" + chatJson(kGroup) + ",\"date\":" +
+                              std::to_string(c.unix()) + ",\"migrate_to_chat_id\":-100777}");
+    c.box(30);
+    TEST_ASSERT_EQUAL_INT64(-100777, c.tg.chat());
+    c.server.sent.clear();
+    c.server.post(-100777, message(c, "/set target 80", "", "Ann", -100777));
+    c.box(20);
+    TEST_ASSERT_EQUAL_INT32(800, target(c));
+    TEST_ASSERT_TRUE(has(c.server.sent.back(), "-100777"));
+    // A conflicting poller holds back the polls, not the alerts.
+    c.server.scripted = failure(409);
+    c.box(1);
+    c.heat(true);
+    c.run(900);
+    TEST_ASSERT_EQUAL_UINT32(1, c.count("Too hot!"));
+}
+
+TEST(test_telegram_commands_survive_garbage)
+{
+    Chat c;
+    uint32_t seed = 1;
+    const auto random = [&](uint32_t below)
+    {
+        seed = seed * 1103515245 + 12345;
+        return (seed >> 8) % below;
+    };
+    const char* pieces[] = {"/",          "set",  "settings", "status",  " ",        "target",
+                            "@spore_bot", "90",   "%",        ",",       ".",        "-",
+                            "\\n",        "\\\"", "\\u0000",  "\\ud800", "\xF0\x9F", "\xC3\xA9",
+                            "\xFF",       "min",  "{",        "}",       "\\",       "99999999999"};
+    for (uint32_t i = 0; i < 1500; ++i)
+    {
+        std::string text = random(2) != 0 ? "/set " : "/";
+        for (uint32_t n = random(12); n > 0; --n) text += pieces[random(24)];
+        std::string json = message(c, text, "", text);
+        if (random(8) == 0) json = json.substr(0, random(static_cast<uint32_t>(json.size())));
+        if (random(16) == 0) json += std::string(random(8000), 'x');
+        c.server.post(kGroup, json);
+        c.box(random(4) + 1);
+    }
+    c.box(400);
+    TEST_ASSERT_TRUE(Climate::conflict(c.control.settings, 900) == nullptr);
+    for (const std::string& s : c.server.sent) TEST_ASSERT_FALSE(has(s, kSecretPart));
+    TEST_ASSERT_TRUE(has(c.ask("/status", 60), "Grow oysters"));
+}
+
+TEST(test_telegram_commands_an_evening_of_friends_and_an_alert)
+{
+    Chat c;
+    const char* lines[] = {"/status",           "so how are the mushrooms",
+                           "/set target 88",    "lol",
+                           "/settings",         "/set target 89",
+                           "/set taget 70",     "/help",
+                           "/status@spore_bot", "/set light 10"};
+    const char* names[] = {"Ann", "Ben", "Cleo"};
+    for (uint32_t minute = 0; minute < 180; ++minute)
+    {
+        if (minute % 3 == 0)
+            c.server.post(kGroup, message(c, lines[minute / 3 % 10], "", names[minute % 7 % 3]));
+        if (minute == 45) c.heat(true);
+        if (minute == 90) c.heat(false);
+        c.box(60);
+    }
+    TEST_ASSERT_EQUAL_UINT32(1, c.count("Too hot!"));
+    TEST_ASSERT_EQUAL_UINT32(1, c.count("Fixed: Too hot"));
+    TEST_ASSERT_EQUAL_UINT32(12, c.count("Humidity 89%"));
+    TEST_ASSERT_EQUAL_UINT32(6, c.count("Change one"));
+    TEST_ASSERT_EQUAL_INT32(890, target(c));
+    TEST_ASSERT_EQUAL_INT32(10, c.control.settings.light);
+    TEST_ASSERT_EQUAL_UINT32(0, c.count("too late"));
+}
+
+TEST(test_telegram_commands_a_failing_long_poll_does_not_hold_back_alerts)
+{
+    Chat c;
+    c.run(30);
+    c.server.replies = false;
+    c.run(900);  // the polls have backed off to the longest
+    c.server.replies = true;
+    c.heat(true);
+    Chat quiet;
+    quiet.heat(true);
+    uint32_t held = 0;
+    uint32_t alone = 0;
+    for (; c.count("Too hot!") == 0 && held < 1200; ++held) c.run(1);
+    for (; quiet.count("Too hot!") == 0 && alone < 1200; ++alone) quiet.run(1);
+    TEST_ASSERT_TRUE(held <= alone + 5);
+}
+
+TEST(test_telegram_loads_a_record_from_before_commands_and_keeps_them_off_through_off)
+{
+    Chat c;
+    TEST_ASSERT_TRUE(c.tg.save(c.store));
+    SavedRecord record{"tga", "tgb"};
+    uint8_t data[SavedRecord::kMaxPayload];
+    uint32_t size = 0;
+    bool redundant = false;
+    TEST_ASSERT_TRUE(record.load(c.store, data, size, redundant) == SavedRecord::Load::Ok);
+    TEST_ASSERT_TRUE(record.save(c.store, data, size - 1));
+    Telegram old;
+    old.setCommands(false);
+    TEST_ASSERT_TRUE(old.load(c.store));
+    TEST_ASSERT_TRUE(old.commands());
+    TEST_ASSERT_EQUAL_INT64(kGroup, old.chat());
+    old.setCommands(false);
+    old.off();
+    TEST_ASSERT_FALSE(old.commands());
 }

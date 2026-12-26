@@ -7,6 +7,7 @@
 
 #include "alerts.h"
 #include "climate-controller.h"
+#include "event-record.h"
 #include "fake-sensor.h"
 #include "output-guard.h"
 #include "sensor.h"
@@ -60,6 +61,15 @@ struct Outage
     OutageState state = OutageState::None;
     uint32_t seconds = 0;    // if Known
     bool undatable = false;  // Unknown, and nothing will ever say
+};
+
+// The latest change of a setting made by somebody else than the console, for the event log.
+struct Author
+{
+    uint32_t seq = 0;  // goes up with each
+    uint8_t setting = 0;
+    int32_t value = 0;
+    char who[kWhoSize] = {};
 };
 
 // Runs for a set time and then stops for good: latched, so a wrapping millis() can't revive it.
@@ -206,6 +216,20 @@ class Control
     const OutputRequest& requested() const { return mRequested; }
     const GuardResult& outputs() const { return mOutputs; }
 
+    // The one way anyone changes a setting. Returns why not, or nullptr.
+    const char* change(const SettingDef& def, int32_t value)
+    {
+        if (value < def.min || value > def.max) return "out of range, see settings <name>";
+        if (value % def.step != 0) return "not a multiple of the step, see settings <name>";
+        ClimateSettings changed = settings;
+        changed.*def.field = value;
+        const char* error = Climate::conflict(changed, sensorTopTenths);
+        if (error != nullptr) return error;
+        settings = changed;
+        faults &= static_cast<uint8_t>(~Condition::kSettingsDamaged);  // somebody has said
+        return nullptr;
+    }
+
     void refilled()
     {
         mRefilled = true;
@@ -239,6 +263,7 @@ class Control
     Outage outage;
     uint32_t recentCrashes = 0;  // within the last hour
     Alerts alerts;
+    Author author;
 
    private:
     void updateAlerts(uint32_t nowMs)
