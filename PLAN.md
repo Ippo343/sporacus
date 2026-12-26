@@ -294,9 +294,10 @@ Three tiers, each fed directly from the live readings. Sizes are coarse; exact r
 - **No long write buffer, on purpose:** wear comes from erasing, and buffering doesn't change how often a block is erased
   (the busiest tier about once a day, roughly 270 years to 100,000 erases). It would only lose more in a power cut. At
   most 1 min may be grouped.
-- **Clearing (design, not built):** each tier opens a new sector whose header says that nothing older counts. One small
-  write per tier instead of a mass erase, and safe to repeat after a power cut.
-- **Events (design, not built):** the same ring log with 8-byte slots. 16-byte slots would hold only 59 days.
+- **Clearing:** each log opens a new sector whose header says that nothing older counts. One small
+  write per log instead of a mass erase, and safe to repeat after a power cut.
+- **Events:** the same ring log with 8-byte slots (16-byte ones would hold only 59 days). Runs are logged when they end, so one cut
+  short by a power cut is missing.
 - **Time:** records made before the clock is known are stored against a boot number and uptime, then dated once the
   time arrives. If the power goes again first, they stay undated.
 
@@ -398,8 +399,8 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 
    | Round | Lane A: control | Lane B: platform |
    |---|---|---|
-   | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**done 2026-12-26**), then events and clearing (**running**) |
-   | 2 | Explanation texts (**done 2026-12-26**), then simulator (**done 2026-12-26**) | WiFi, access point, clock |
+   | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**done 2026-12-26**), then events and clearing (**done 2026-12-26**) |
+   | 2 | Explanation texts (**done 2026-12-26**), then simulator (**done 2026-12-26**) | WiFi, access point, clock (**running**) |
    | 3 | Saved settings, grow state, power-cut recovery | Faults, Telegram alerts, status light; then Telegram commands |
    | 4 | Grow lifecycle: diary, harvests, reports; learned misting | Web server and its data interface |
    | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups |
