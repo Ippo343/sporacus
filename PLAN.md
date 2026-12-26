@@ -17,7 +17,7 @@ An ESP32-S3-Zero that keeps a fruiting box humid and ventilated, records what ha
 | Status light | Colour LED built into the board (GPIO21) | No extra part |
 
 **Out of scope:** OTA updates, heating (separate mat with its own probe and controller), CO2 sensing, a colonisation
-mode, venting for high humidity (the DHT11 can't be trusted there), a web app password, inbound Telegram commands.
+mode, venting for high humidity (the DHT11 can't be trusted there), a web app password.
 
 ## 2. Features
 
@@ -168,6 +168,21 @@ So nobody has to remember the rules, and friends can look them up instead of ask
 - Telegram: one message at the start, a **reminder every hour** while it lasts, one when it clears, with sound at any hour.
   One chat, which can be a group.
 - Only during a grow. Without one, the app still shows a failed sensor.
+- **Commands from Telegram**, wanted by the user 2026-12-26. Built after the alerts, as a task of its own:
+  - `/status` answers with the live status text and readings.
+  - `/settings` lists the settings with their values; `/set <name> <value>` changes one, for example `/set target 88`. The same limits
+    and checks as everywhere else, and the answer shows the old and the new value. `/help` lists the commands.
+  - No manual mist or fan commands: the user finds them unnecessary. Not from Telegram either: WiFi, the bot's own connection,
+    starting or finishing a grow. **(this last line proposed)**
+  - The chat will be the user's friends' group: trusted people with the same rights as the user. All of them get the alerts and may
+    use every command, `/set` included (agreed). Only the connected chat is answered; everyone else is ignored.
+  - **(proposed)** Connecting: after pasting the bot's token, the app shows a one-time code, and the user sends `/connect <code>` in the
+    chat.
+  - Telegram can give a group a new id when it is upgraded: follow it, don't lose the connection.
+  - The token is a secret: never shown again after saving, nor in logs, exports or the console.
+  - Commands older than 2 min are not carried out, so nothing old runs after an outage. Each command gets an answer, and a change is logged as an event with the
+    sender's first name.
+  - The box asks Telegram for messages, so the router needs no change. Check that the memory for the open connection is there.
 - No "too humid" alert, for the same reason there is no humidity venting.
 - Known gap: with no power or no WiFi the box can't send anything. Messages queue until WiFi returns.
 
@@ -383,9 +398,9 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 
    | Round | Lane A: control | Lane B: platform |
    |---|---|---|
-   | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**done 2026-12-26**), then events and clearing |
-   | 2 | Explanation texts (**done 2026-12-26**), then simulator (**running**) | WiFi, access point, clock |
-   | 3 | Saved settings, grow state, power-cut recovery | Faults, Telegram alerts, status light |
+   | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**done 2026-12-26**), then events and clearing (**running**) |
+   | 2 | Explanation texts (**done 2026-12-26**), then simulator (**done 2026-12-26**) | WiFi, access point, clock |
+   | 3 | Saved settings, grow state, power-cut recovery | Faults, Telegram alerts, status light; then Telegram commands |
    | 4 | Grow lifecycle: diary, harvests, reports; learned misting | Web server and its data interface |
    | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups |
 
@@ -411,3 +426,15 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
   turned out to risk losing history after a brief failure.
 - **Explainer wording:** the "How Sporacus decides" page already describes alerts, WiFi and power-cut recovery, which are still being
   built. The alternative was to leave them out and add them later.
+
+### Simulator findings, for the user to decide
+
+From simulated weeks with guessed box and sensor constants. Nothing was changed.
+
+- **Empty-tank check: 1 % is too small a rise.** That is one step of the DHT11, so sensor noise counts as "humidity rose" and clears
+  the suspicion: 3818 s of misting with an empty tank in the 3-day run, against 1000 s without noise. It would also make alerts start and clear
+  repeatedly. Proposal: raise the default `tank_rise` to 3 %, after testing it in the simulator.
+- **Fresh air can start while the mister is switched on by hand.** Kept as it is: whoever switches it on is looking at the box.
+- Defaults otherwise look sound: average humidity 93 % in a normal room (55 %) and 91 % in a very dry one (30 %), at or above 85 % for
+  98 % and 95 % of the time, and never more than 34 min without fresh air.
+- With a dead sensor and the fixed timer, the box fell to 63 %. The learned misting (round 4) should do better.
