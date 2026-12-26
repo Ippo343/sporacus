@@ -34,4 +34,4 @@ if a fake sensor was injected.
 | `outage` | 0 seconds, 1 minutes | how long the box was off; logged once the clock is known |
 
 A settings change is `[boot, uptime_s, unix, fake, "setting", name, before, after, by]`, the values as held (humidity
-and temperature in tenths). `by` is `"console"`, or `"telegram"` followed by the sender's first name.
+and temperature in tenths). `by` is `"console"`, `"web"`, or `"telegram"` followed by the sender's first name.

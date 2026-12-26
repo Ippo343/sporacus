@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "event-record.h"
 #include "report.h"
 
 inline void formatDate(uint32_t unixS, char* out, uint32_t size)
@@ -92,6 +93,13 @@ class CsvLine
     char mText[kSize];
     uint32_t mLength = 0;
 };
+
+inline const char* sourceName(SettingSource source)
+{
+    return source == SettingSource::Web        ? "web"
+           : source == SettingSource::Telegram ? "telegram"
+                                               : "console";
+}
 
 class ReportCsv
 {
@@ -248,7 +256,7 @@ class ReportCsv
                         line.text(kSettings[raw[4]].name);
                         value(raw[4], static_cast<int16_t>(get16le(raw + 6)), line);
                         value(raw[4], static_cast<int16_t>(get16le(raw + 8)), line);
-                        line.text(raw[5] == 0 ? "console" : "telegram");
+                        line.text(sourceName(static_cast<SettingSource>(raw[5])));
                     }))
             return true;
         if (section(1U + s.faults,

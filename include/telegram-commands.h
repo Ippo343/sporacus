@@ -262,6 +262,8 @@ inline void set(const Telegram::Command& command, const char* rest, Control& con
     }
     Author& by = control.author;
     ++by.seq;
+    by.source = SettingSource::Telegram;
+    by.all = false;
     by.setting = static_cast<uint8_t>(def - kSettings);
     by.value = wanted;
     std::memcpy(by.who, command.who, sizeof(by.who));

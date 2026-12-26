@@ -79,7 +79,7 @@ void addEntry(Reply& reply, const char* separator, const EventEntry& e)
         if (event.source == SettingSource::Telegram)
             reply.add(",\"telegram\",\"%s\"]", event.who);
         else
-            reply.add(",\"console\"]");
+            reply.add(event.source == SettingSource::Web ? ",\"web\"]" : ",\"console\"]");
     }
     else
         reply.add("%u,%u]", event.code, event.value);
