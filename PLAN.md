@@ -161,6 +161,22 @@ So nobody has to remember the rules, and friends can look them up instead of ask
 - No "too humid" alert, for the same reason there is no humidity venting.
 - Known gap: with no power or no WiFi the box can't send anything. Messages queue until WiFi returns.
 
+### Status light
+
+"Lively", chosen 2026-12-26. The topmost line that applies wins **(order proposed)**:
+
+| State | Light |
+|---|---|
+| Fault: tank probably empty, sensor failed | Red, blinking once a second |
+| Needs attention: too hot, too cold, too dry | Amber, double blink every 3 s |
+| WiFi setup, own access point up | Purple, breathing |
+| Misting | Blue, breathing |
+| Fans running | Teal, breathing |
+| No grow | White, a short blip every 5 s |
+| All good | Green, slow breathing (4 s) |
+
+Misting and fans follow the real outputs, so an override shows too.
+
 ### History
 
 - Charts: day / week / month, with fan and mist activity marked.
@@ -244,11 +260,15 @@ Three tiers, each fed directly from the live readings. Sizes are coarse; exact r
 - Coarse records keep the minimum and maximum so short spikes don't vanish in the average.
 - Charts pick the finest tier that covers the visible period. CSV download lets you choose the tier.
 - The oldest records in each tier are overwritten first. Total: 1.53 MB of the 1.88 MB data area.
-- Ring buffers written straight to the data partition, with no file system: a power cut loses at most the record being
-  written, and flash wear is negligible.
+- Ring buffers written straight to the data partition, with no file system: a power cut loses only
+  the period being gathered (5 s, 1 min or 10 min, by tier) and a few seconds of records waiting to be written. Flash
+  wear is negligible.
 - **No long write buffer, on purpose:** wear comes from erasing, and buffering doesn't change how often a block is erased
   (the busiest tier about once a day, roughly 270 years to 100,000 erases). It would only lose more in a power cut. At
   most 1 min may be grouped.
+- **Clearing (design, not built):** each tier opens a new sector whose header says that nothing older counts. One small
+  write per tier instead of a mass erase, and safe to repeat after a power cut.
+- **Events (design, not built):** the same ring log with 8-byte slots. 16-byte slots would hold only 59 days.
 - **Time:** records made before the clock is known are stored against a boot number and uptime, then dated once the
   time arrives. If the power goes again first, they stay undated.
 
@@ -305,7 +325,7 @@ Flashing new firmware over USB leaves the history intact as long as this layout 
 
 **Limits**
 
-- Two tasks at a time at most, touching different files; each gets its own worktree, because `/prep-pr` checks out commits while testing.
+- One task at a time (since 2026-12-26, to stretch the usage limit; it was two). Each gets its own worktree, because `/prep-pr` checks out commits while testing.
 - If a subagent can't start its own reviewer, the coordinator starts it and passes the findings back.
 
 **Changes to andromeda's rules**
@@ -345,13 +365,13 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 
 1. Repository, `AGENTS.md`, adapted `/prep-pr`, build and test setup. **Done 2026-12-26.**
 2. Board bring-up, in two tasks: (a) relays, output guard, sensor, **done 2026-12-26**; (b) God mode console and board test harness, **done 2026-12-26**. Pins: sensor GPIO4, fans GPIO5, mister GPIO6.
-3. The rest of the software, two tasks at a time. A round starts when what it needs has been merged:
+3. The rest of the software, one task at a time, going through the rounds in order. A task starts when what it needs has been merged:
 
    | Round | Lane A: control | Lane B: platform |
    |---|---|---|
-   | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**running**), then events and clearing |
-   | 2 | Simulator and explanation texts (**running**) | WiFi, access point, clock |
-   | 3 | Saved settings, grow state, power-cut recovery | Faults and Telegram alerts |
+   | 1 | Control logic, then its board tests (**done 2026-12-26**) | History store: three tiers (**done 2026-12-26**), then events and clearing |
+   | 2 | Explanation texts (**running**), then simulator | WiFi, access point, clock |
+   | 3 | Saved settings, grow state, power-cut recovery | Faults, Telegram alerts, status light |
    | 4 | Grow lifecycle: diary, harvests, reports; learned misting | Web server and its data interface |
    | 5 | Long simulated runs with random power cuts and lost clocks | Web app, from the approved mockups |
 
@@ -360,4 +380,14 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
    2026-12-26: write all the software first, debug on hardware afterwards. Until then every PR says what is untested.
 5. Run on the real box without mushrooms for a few days and tune.
 
-The status light needs its own look agreed before it is built; it fits in any round after 2.
+The status light's look is agreed (see section 2). Colours and brightness on the real LED are checked on the bench.
+
+## 9. Calls made while you were away
+
+Choices the coordinator made without the user, to be confirmed or changed. Each says what the alternative was.
+
+- **The control loop pauses for up to 0.4 s while a flash sector is erased (confirmed 2026-12-26).** The chip can't run code from flash meanwhile.
+  It happens about 40 times a day, right after a sensor read, and can make a mister run at most 0.4 s longer. The
+  alternative is moving much of the firmware into RAM.
+- **A flash sector that won't erase stops only its own tier (closed 2026-12-26: too unlikely to spend more effort on; power cuts still matter)**, which keeps its older records. The alternative, skipping the sector,
+  turned out to risk losing history after a brief failure.
