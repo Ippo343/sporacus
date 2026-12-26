@@ -174,7 +174,11 @@ So nobody has to remember the rules, and friends can look them up instead of ask
     and checks as everywhere else, and the answer shows the old and the new value. `/help` lists the commands.
   - No manual mist or fan commands: the user finds them unnecessary. Not from Telegram either: WiFi, the bot's own connection,
     starting or finishing a grow. **(this last line proposed)**
-  - Only the connected chat is obeyed; everyone else is ignored. In a group, every member can use the commands.
+  - The chat will be the user's friends' group. Only the connected chat is answered; everyone else is ignored.
+  - **(proposed)** Connecting: after pasting the bot's token, the app shows a one-time code, and the user sends `/connect <code>` in the
+    chat. That fixes both the chat and the owner. In a group everyone can use `/status` and `/settings`, but only the owner `/set`.
+  - Telegram can give a group a new id when it is upgraded: follow it, don't lose the connection.
+  - The token is a secret: never shown again after saving, nor in logs, exports or the console.
   - Commands older than 2 min are not carried out, so nothing old runs after an outage. Each command gets an answer and an event.
   - The box asks Telegram for messages, so the router needs no change. Check that the memory for the open connection is there.
 - No "too humid" alert, for the same reason there is no humidity venting.
