@@ -172,6 +172,18 @@ TEST(test_access_point_a_minute_after_a_loss_and_gone_when_connected)
     TEST_ASSERT_FALSE(rig.wifi.accessPoint());
 }
 
+TEST(test_the_access_point_stays_a_moment_for_who_is_setting_up)
+{
+    Rig rig;
+    rig.run(70);
+    rig.wifi.portalActivity(rig.nowMs);
+    rig.linked = true;
+    rig.run(30);
+    TEST_ASSERT_TRUE(rig.wifi.accessPoint());
+    rig.run(1);
+    TEST_ASSERT_FALSE(rig.wifi.accessPoint());
+}
+
 TEST(test_portal_use_holds_retries_back)
 {
     Rig rig(UINT32_MAX - 200000);
