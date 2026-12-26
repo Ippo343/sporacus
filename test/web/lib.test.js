@@ -91,6 +91,8 @@ test('settings: a threshold stays with what it sets off', () => {
         [['Too dry', ['dry_limit', 'dry_time']], ['', ['cold_limit']]]);
     assert.equal(Lib.settingName(def('mist time', 'sensor')), 'Without a sensor, mist time');
     assert.equal(Lib.groupName('fresh-air'), 'Fresh air');
+    assert.equal(Lib.groupName('light'), 'Status LED');
+    assert.equal(Lib.stepped({ unit: '%', step: 10, min: 0, max: 100 }, 30, 1), 40);
 });
 
 test('the fan burst after mist is not listed', () => {

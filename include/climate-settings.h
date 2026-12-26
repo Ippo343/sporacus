@@ -98,7 +98,7 @@ inline constexpr SettingDef kSettings[] = {
     {"hot_limit", SettingUnit::Temperature, &ClimateSettings::hotLimit, 300, 150, 450, 1},
     {"dry_limit", SettingUnit::Humidity, &ClimateSettings::dryLimit, 750, 300, 900, 1},
     {"dry_time", SettingUnit::Seconds, &ClimateSettings::dryTime, 1800, 300, 14400, 60},
-    {"light", SettingUnit::Percent, &ClimateSettings::light, 30, 0, 100, 1},
+    {"light", SettingUnit::Percent, &ClimateSettings::light, 30, 0, 100, 10},
 };
 
 constexpr uint32_t kSettingsCount = sizeof(kSettings) / sizeof(*kSettings);
@@ -133,7 +133,7 @@ inline constexpr const char* kSettingMeanings[] = {
     "hotter than",
     "drier than",
     "dry this long before the alert",
-    "status light brightness",
+    "brightness",
 };
 static_assert(sizeof(kSettingMeanings) / sizeof(*kSettingMeanings) ==
                   sizeof(kSettings) / sizeof(*kSettings),

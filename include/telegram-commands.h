@@ -292,7 +292,7 @@ inline const char* groupAt(uint32_t setting)
         case 24:
             return "Alert when";
         case 28:
-            return "Light";
+            return "Status LED";
     }
     return nullptr;
 }

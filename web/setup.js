@@ -68,7 +68,7 @@
                 error.textContent = '';
                 try { await app.send('alert_test', fields()); if (close) done(); } catch (e) { error.textContent = e.message; }
             };
-            return h('div', { class: 'stack' }, UI.muted('Raises a pretend fault for 1 minute: banner, light and Telegram.'), select.node, error,
+            return h('div', { class: 'stack' }, UI.muted('Raises a pretend fault for 1 minute: banner, status LED and Telegram.'), select.node, error,
                 UI.action('Start the test', run(() => ({ fault: select.input.value, seconds: 60 }), true), { class: 'green' }),
                 UI.action('Stop a running test', run(() => ({ off: true }), true)), UI.button('Close', done));
         });

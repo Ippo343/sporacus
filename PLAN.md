@@ -470,7 +470,7 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
 - **After a restart with a suspected empty tank**, the hourly test pulse runs at once.
 - **Alerts wait a little before starting and ending:** temperature must be out of range for 5 min to raise one and back for 10 min to clear it, so a
   reading that wobbles around a limit doesn't send a stream of messages.
-- **Status light brightness:** 30 % by default. Switched off, faults still show at 10 %.
+- **Status LED brightness:** 30 % by default, in steps of 10 %. Switched off, faults still show at 10 %.
 - **A Telegram message may arrive twice, but is not dropped** when the connection breaks halfway through sending.
 - **The connecting code** has 6 digits, lasts 10 min and allows 5 wrong tries.
 - **A Telegram command never runs twice.** If the power fails at the wrong moment it is lost instead, without an answer.

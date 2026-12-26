@@ -105,7 +105,7 @@ const Lib = (() => {
         return Math.round(Math.min(def.max, Math.max(def.min, next)) * 10) / 10;
     }
 
-    const GROUPS = { tank: 'Water tank', sensor: 'Without a sensor', alerts: 'Alert when' };
+    const GROUPS = { tank: 'Water tank', sensor: 'Without a sensor', alerts: 'Alert when', light: 'Status LED' };
     const groupName = g => GROUPS[g] || capital(g.replace(/-/g, ' '));
     // A setting's name where its heading is missing: the event log and the reports.
     const settingName = def => def.group ? groupName(def.group) + ', ' + def.meaning : capital(def.meaning);
