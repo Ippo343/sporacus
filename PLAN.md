@@ -449,8 +449,7 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
 - **Learned misting leaves out hours with fans or mister switched by hand**, since both change how much mist the box needs.
 - **After a restart with a dead sensor**, the first mist pulse comes after half the usual wait, since nobody knows when it last misted.
 
-- **Factory reset resets the settings only.** Grow, diary, reports, WiFi and Telegram stay. The approved mockup says it erases everything, past grows
-  included; the app will say what it really does. To decide: should it erase everything?
+- **Factory reset resets the settings only (confirmed 2026-12-26).** Grow, diary, reports, WiFi and Telegram stay, unlike in the mockup.
 - **The access point stays 30 s after joining WiFi** if the setup page was in use, so the phone can show the box's new address.
 - **At most 4 phones or tabs at once**, and one CSV download at a time, to keep memory for Telegram.
 - **The web server library has three known bugs that our code can't fix.** Someone already on the WiFi with a purpose-made program (not a
@@ -464,12 +463,11 @@ From simulated weeks with guessed box and sensor constants. Nothing was changed.
 
 - **Empty-tank check: 1 % is too small a rise.** That is one step of the DHT11, so sensor noise counts as "humidity rose" and clears
   the suspicion: 3818 s of misting with an empty tank in the 3-day run, against 1000 s without noise. It would also make alerts start and clear
-  repeatedly. Proposal: raise the default `tank_rise` to 3 %, after testing it in the simulator.
+  repeatedly. **Decided 2026-12-26:** raise the default `tank_rise` to 3 %, after testing it in the simulator.
 - **Fresh air can start while the mister is switched on by hand.** Kept as it is: whoever switches it on is looking at the box.
 - Defaults otherwise look sound: average humidity 93 % in a normal room (55 %) and 91 % in a very dry one (30 %), at or above 85 % for
   98 % and 95 % of the time, and never more than 34 min without fresh air.
 - With a dead sensor for 3 days, learned misting keeps a normal room (55 %) at 91 % on average, lowest 81 %. The fixed timer gave 69 % and 63 %.
 - In a very dry room (30 %) learned misting reaches 79 % on average, lowest 67 %, because "never more than 10 s every 5 min" holds it back:
-  the healthy box mists 3463 s a day there and blind it may only do 2880 s. To decide: raise that limit?
-- The fixed timer (10 s every 20 min), used only in the first 6 hours of a grow, is too little in every simulated room but a humid one. To
-  decide: 10 s every 10 min?
+  the healthy box mists 3463 s a day there and blind it may only do 2880 s. **Decided 2026-12-26:** the limit stays.
+- The fixed timer (10 s every 20 min), used only in the first 6 hours of a grow, is too little in every simulated room but a humid one. **Decided 2026-12-26:** 10 s every 10 min.
