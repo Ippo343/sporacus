@@ -268,7 +268,7 @@ class Control
         mOutputs = guard.update(nowMs, mRequested);
         if (mDecision.mister) misterOverride.served(nowMs, mOutputs.mister);
         learn(nowMs, in, limits.settle * 1000U);
-        updateAlerts(nowMs);
+        updateAlerts(nowMs, limits);
         return mOutputs;
     }
 
@@ -345,7 +345,7 @@ class Control
         learner.update(nowMs, counts, mOutputs.mister);
     }
 
-    void updateAlerts(uint32_t nowMs)
+    void updateAlerts(uint32_t nowMs, const ClimateSettings& limits)
     {
         AlertInput in;
         in.nowMs = nowMs;
@@ -362,7 +362,7 @@ class Control
         in.outageKnown = outage.state == OutageState::Known;
         in.outageUndatable = outage.state == OutageState::Unknown && outage.undatable;
         in.outageS = outage.seconds;
-        alerts.update(in, Climate::sanitized(settings, sensorTopTenths));
+        alerts.update(in, limits);
     }
 
     ClimateController mClimate;
