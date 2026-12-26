@@ -38,5 +38,9 @@ python tools/simulator/web-server.py [scenario] [--speed 60] [--port 8080] [--st
 | `reports` | two finished grows, then a new one |
 | `wifi-setup` | nothing saved: access point, no clock. The password `wrong-password` is refused |
 
+A second tab, `http://127.0.0.1:8080/sim`, is the simulated box's control page: set the sensor by hand (or let
+it freeze, read too high or die), empty the tank, change the room, the speed or the WiFi, and cut the power. It
+is part of this server only.
+
 Telegram answers by itself: any well-formed token, and `/connect` arrives 5 s after asking for a
 code. Times are now; the box's history ends at start-up.
