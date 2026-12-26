@@ -23,7 +23,7 @@ struct ClimateSettings
     int32_t freshMaxGap;  // without a complete run
     int32_t cooling;      // 0 or 1
     int32_t coolingTemp;
-    int32_t coolingHysteresis;
+    int32_t coolingStop;
     int32_t tankPulses;
     int32_t tankMisting;
     int32_t tankRise;
@@ -81,8 +81,7 @@ inline constexpr SettingDef kSettings[] = {
     {"fresh_max_gap", SettingUnit::Seconds, &ClimateSettings::freshMaxGap, 7200, 1800, 14400, 60},
     {"cooling", SettingUnit::Switch, &ClimateSettings::cooling, 1, 0, 1, 1},
     {"cooling_temp", SettingUnit::Temperature, &ClimateSettings::coolingTemp, 350, 250, 450, 1},
-    {"cooling_hysteresis", SettingUnit::Temperature, &ClimateSettings::coolingHysteresis, 10, 1,
-     100, 1},
+    {"cooling_stop", SettingUnit::Temperature, &ClimateSettings::coolingStop, 340, 150, 449, 1},
     {"tank_pulses", SettingUnit::Count, &ClimateSettings::tankPulses, 5, 2, 20, 1},
     {"tank_misting", SettingUnit::Seconds, &ClimateSettings::tankMisting, 120, 20, 600, 1},
     {"tank_rise", SettingUnit::Humidity, &ClimateSettings::tankRise, 10, 1, 100, 1},
@@ -120,7 +119,7 @@ inline constexpr const char* kSettingMeanings[] = {
     "fresh air, never wait longer than",
     "emergency cooling with the fans",
     "cooling, start fans above",
-    "cooling, stop once this much cooler",
+    "cooling, stop fans at",
     "mists without effect before the tank counts as empty",
     "or this much misting without effect",
     "humidity rise that shows the mister works",
@@ -167,6 +166,7 @@ inline const char* conflict(const ClimateSettings& s, uint16_t sensorTop)
     if (s.target > sensorTop) return "target is above what the sensor can confirm";
     if (s.dryBelow >= s.target) return "dry_below must be below target";
     if (s.veryDryBelow >= s.dryBelow) return "very_dry_below must be below dry_below";
+    if (s.coolingStop >= s.coolingTemp) return "cooling_stop must be below cooling_temp";
     if (s.freshMaxGap < s.freshInterval) return "fresh_max_gap must be at least fresh_interval";
     if (s.fallbackPulse * kFallbackShare > s.fallbackInterval)
         return "fallback_pulse may be at most 1/30 of fallback_interval";
@@ -186,6 +186,7 @@ inline ClimateSettings sanitized(ClimateSettings s, uint16_t sensorTop)
     if (s.target > sensorTop) s.target = sensorTop;
     if (s.dryBelow >= s.target) s.dryBelow = s.target - 1;
     if (s.veryDryBelow >= s.dryBelow) s.veryDryBelow = s.dryBelow - 1;
+    if (s.coolingStop >= s.coolingTemp) s.coolingStop = s.coolingTemp - 1;
     if (s.freshMaxGap < s.freshInterval) s.freshMaxGap = s.freshInterval;
     if (s.hotLimit <= s.coldLimit) s.hotLimit = s.coldLimit + 1;
     if (s.fallbackPulse * kFallbackShare > s.fallbackInterval)

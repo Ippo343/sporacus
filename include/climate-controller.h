@@ -271,8 +271,7 @@ class ClimateController
         }
 
         // Kept through a dropout.
-        if (!s.cooling || gone || waiting ||
-            (ok && in.reading.temperatureTenths <= s.coolingTemp - s.coolingHysteresis))
+        if (!s.cooling || gone || waiting || (ok && in.reading.temperatureTenths <= s.coolingStop))
             mCooling = false;
         else if (ok && in.reading.temperatureTenths > s.coolingTemp)
             mCooling = true;

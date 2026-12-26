@@ -629,3 +629,28 @@ TEST(test_keeper_keeps_the_crash_note_up_to_date)
     later.update(control, 1, 0, 0, nullptr);
     TEST_ASSERT_EQUAL_UINT32(0, control.recentCrashes);
 }
+
+TEST(test_persistence_distances_saved_by_an_older_firmware_become_thresholds)
+{
+    MemStore store;
+    {
+        Board board(store);
+        board.control.settings.target = 870;
+        TEST_ASSERT_TRUE(board.save());
+    }
+    // As the older firmware stored them: target 70 %, dry_offset 5 %, emergency_offset 15 %,
+    // cooling_temp 33.0, cooling_hysteresis 2.0.
+    const uint8_t old[] = {0, 188, 2,  0,  0, 1, 50, 0,  0,  0, 2, 150, 0,
+                           0, 0,   13, 74, 1, 0, 0,  14, 20, 0, 0, 0};
+    SavedRecord record("seta", "setb");
+    uint8_t newest[SavedRecord::kMaxPayload];
+    uint32_t size = 0;
+    bool redundant = false;
+    record.load(store, newest, size, redundant);
+    TEST_ASSERT_TRUE(record.save(store, old, sizeof(old)));
+    Board board(store);
+    TEST_ASSERT_EQUAL_INT32(700, board.control.settings.target);
+    TEST_ASSERT_EQUAL_INT32(650, board.control.settings.dryBelow);
+    TEST_ASSERT_EQUAL_INT32(550, board.control.settings.veryDryBelow);
+    TEST_ASSERT_EQUAL_INT32(310, board.control.settings.coolingStop);
+}

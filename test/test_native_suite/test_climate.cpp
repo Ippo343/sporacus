@@ -135,7 +135,7 @@ TEST(test_climate_the_defaults)
     TEST_ASSERT_EQUAL_INT32(7200, s.freshMaxGap);
     TEST_ASSERT_EQUAL_INT32(1, s.cooling);
     TEST_ASSERT_EQUAL_INT32(350, s.coolingTemp);
-    TEST_ASSERT_EQUAL_INT32(10, s.coolingHysteresis);
+    TEST_ASSERT_EQUAL_INT32(340, s.coolingStop);
     TEST_ASSERT_EQUAL_INT32(5, s.tankPulses);
     TEST_ASSERT_EQUAL_INT32(120, s.tankMisting);
     TEST_ASSERT_EQUAL_INT32(10, s.tankRise);
@@ -186,6 +186,10 @@ TEST(test_climate_limits_between_fields)
     s.veryDryBelow = 850;
     TEST_ASSERT_EQUAL_STRING("very_dry_below must be below dry_below", Climate::conflict(s, 900));
     TEST_ASSERT_EQUAL_INT32(849, Climate::sanitized(s, 900).veryDryBelow);
+    s = ClimateSettings();
+    s.coolingStop = 350;
+    TEST_ASSERT_EQUAL_STRING("cooling_stop must be below cooling_temp", Climate::conflict(s, 900));
+    TEST_ASSERT_EQUAL_INT32(349, Climate::sanitized(s, 900).coolingStop);
     // A sensor that confirms less pulls the target down, and the thresholds with it.
     const ClimateSettings low = Climate::sanitized(ClimateSettings(), 700);
     TEST_ASSERT_EQUAL_INT32(700, low.target);

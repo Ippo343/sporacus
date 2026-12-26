@@ -617,7 +617,7 @@ inline void coolingStatus(const Facts& f, const ClimateSettings& s, Status& out)
     }
     else
         why.add("It was too warm when the sensor last answered, so the fans cool until it is ");
-    celsius(why, s.coolingTemp - s.coolingHysteresis);
+    celsius(why, s.coolingStop);
     why.add(". This dries the box, so it is a last resort.");
     humidity(why, f);
     lastMist(why, f);
@@ -1169,7 +1169,7 @@ void rules(const Facts& f, uint32_t section, Sink&& sink)
                 t.add("Above ");
                 detail::celsius(t, s.coolingTemp);
                 t.add(", to cool the box, until it is down to ");
-                detail::celsius(t, s.coolingTemp - s.coolingHysteresis);
+                detail::celsius(t, s.coolingStop);
                 t.add(". This is a last resort, and misting carries on meanwhile.");
                 w.bullet();
             }
