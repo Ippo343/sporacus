@@ -186,12 +186,11 @@ class Cases(unittest.TestCase):
                            "mMisterResting = true;\n            mMisterSinceMs",
                            "mMisterResting = wanted;\n            mMisterSinceMs")
         self.assert_caught(
-            "mister-limits", "output-guard.h", "nowMs - mMisterSinceMs >= mMinRestMs",
-            "nowMs - mMisterSinceMs >= (mRestReason == GuardReason::MaxRun ? 7000 : mMinRestMs)")
+            "mister-limits", "output-guard.h", "nowMs - mMisterSinceMs >= mRestMs",
+            "nowMs - mMisterSinceMs >= (mRestReason == GuardReason::MaxRun ? 7000 : mRestMs)")
 
     def test_a_longer_run_limit_fails(self):
-        self.assert_caught("mister-limits", "output-guard.h", "misterMaxRunMs = 60000",
-                           "misterMaxRunMs = 64000")
+        self.assert_caught("mister-limits", "output-guard.h", ">= mRunMs;", ">= mRunMs + 4000;")
 
     def test_a_missing_or_short_fan_minimum_fails(self):
         self.assert_caught("fans", "output-guard.h", "mFansHeld = true;\n        mFansSinceMs",

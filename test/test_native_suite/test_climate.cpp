@@ -143,6 +143,8 @@ TEST(test_climate_the_defaults)
     TEST_ASSERT_EQUAL_INT32(10, s.fallbackPulse);
     TEST_ASSERT_EQUAL_INT32(1200, s.fallbackInterval);
     TEST_ASSERT_EQUAL_INT32(14400, s.overrideMax);
+    TEST_ASSERT_EQUAL_INT32(60, s.misterMaxRun);
+    TEST_ASSERT_EQUAL_INT32(30, s.misterRest);
     TEST_ASSERT_NULL(Climate::conflict(s, 900));
 }
 
@@ -185,6 +187,53 @@ TEST(test_climate_limits_between_fields)
     s.freshMaxGap = 3600;
     TEST_ASSERT_NOT_NULL(Climate::conflict(s, 900));
     TEST_ASSERT_EQUAL_INT32(7200, Climate::sanitized(s, 900).freshMaxGap);
+}
+
+TEST(test_climate_pulses_fit_in_the_longest_run)
+{
+    ClimateSettings s;
+    s.misterMaxRun = 30;
+    TEST_ASSERT_NOT_NULL(Climate::conflict(s, 900));
+    s = Climate::sanitized(s, 900);
+    TEST_ASSERT_EQUAL_INT32(30, s.emergencyPulse);
+    TEST_ASSERT_EQUAL_INT32(20, s.dryPulse);
+    TEST_ASSERT_NULL(Climate::conflict(s, 900));
+}
+
+TEST(test_climate_resumed_fresh_air_is_due_at_once_and_a_due_pulse_still_goes_first)
+{
+    ClimateController controller;
+    controller.resume(false);
+    ClimateInput in;
+    in.growActive = true;
+    in.reading.state = SensorState::Ok;
+    in.reading.humidityTenths = 950;
+    TEST_ASSERT_TRUE(controller.update(in).fanReason == FanReason::FreshAir);
+
+    ClimateController dry;
+    dry.resume(false);
+    in.reading.humidityTenths = 870;
+    const ClimateDecision d = dry.update(in);
+    TEST_ASSERT_TRUE(d.mister && !d.fans);
+}
+
+TEST(test_climate_a_resumed_suspicion_tests_at_once_and_clears_only_on_a_rise)
+{
+    Rig rig(700);
+    rig.controller = ClimateController();
+    rig.controller.resume(true);
+    rig.ms = 0;
+    rig.d = ClimateDecision();
+    rig.tick();
+    assertReason(MisterReason::TestPulse, rig);
+    TEST_ASSERT_TRUE(rig.d.tankSuspected);
+    rig.runOut();
+    rig.wait(200);
+    TEST_ASSERT_TRUE(rig.d.tankSuspected);
+    TEST_ASSERT_FALSE(rig.d.mister);
+    rig.humidity(720);
+    rig.wait(1);
+    TEST_ASSERT_FALSE(rig.d.tankSuspected);
 }
 
 TEST(test_climate_a_run_length_rounds_to_10_s)
@@ -1449,7 +1498,7 @@ static void randomisedRun(bool changeSettings)
         if (pulse)
         {
             TEST_ASSERT_EQUAL_UINT32(0, d.freshLeftMs);
-            TEST_ASSERT_TRUE(d.pulseLengthMs > 0 && d.pulseLengthMs <= 60000);
+            TEST_ASSERT_TRUE(d.pulseLengthMs > 0 && d.pulseLengthMs <= 120000);
             // It stops asking at the first tick that sees the length reached.
             TEST_ASSERT_TRUE(onMs < d.pulseLengthMs);
             if (!wasPulse)

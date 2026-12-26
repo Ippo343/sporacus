@@ -286,3 +286,35 @@ TEST(test_absurdly_long_waits_are_capped_at_an_hour)
     TEST_ASSERT_TRUE(result.mister);
     TEST_ASSERT_TRUE(result.fans);
 }
+
+TEST(test_guard_new_limits_only_tighten_the_run_and_rest_in_progress)
+{
+    Ready ready;
+    OutputGuard& guard = ready.guard;
+    uint32_t now = ready.now;
+    const auto on = [&](uint32_t atMs) { return guard.update(atMs, {false, true}).mister; };
+    TEST_ASSERT_TRUE(on(now));
+    guard.setMisterLimits(120000, 30000);  // longer: not for this run
+    TEST_ASSERT_TRUE(on(now + 59999));
+    TEST_ASSERT_FALSE(on(now + 60000));
+    now += 60000;
+    guard.setMisterLimits(120000, 10000);  // shorter: not for this rest
+    TEST_ASSERT_FALSE(on(now + 29999));
+    TEST_ASSERT_TRUE(on(now + 30000));
+    now += 30000;
+    guard.setMisterLimits(20000, 10000);  // shorter run: at once
+    TEST_ASSERT_TRUE(on(now + 19999));
+    TEST_ASSERT_FALSE(on(now + 20000));
+    now += 20000;
+    guard.setMisterLimits(500000, 40000);  // longer rest: also now
+    TEST_ASSERT_FALSE(on(now + 39999));
+    TEST_ASSERT_TRUE(on(now + 40000));
+    now += 40000;
+    TEST_ASSERT_TRUE(on(now + 119999));
+    TEST_ASSERT_FALSE(on(now + 120000));
+    guard.setMisterLimits(60000, 1);  // never below 10 s
+    now += 120000 + 40000;
+    TEST_ASSERT_TRUE(on(now));
+    TEST_ASSERT_FALSE(on(now + 60000));
+    TEST_ASSERT_TRUE(on(now + 100000));
+}

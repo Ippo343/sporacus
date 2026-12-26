@@ -447,9 +447,10 @@ inline void manualStatus(const Facts& f, const Outputs& m, Status& out)
     else if (m.mister == Manual::On)
     {
         why.add("The mister runs ");
-        seconds(why, GuardLimits().misterMaxRunMs / 1000);
+        const ClimateSettings s = Climate::sanitized(f.settings, f.sensor.maxTenths);
+        seconds(why, s.misterMaxRun);
         why.add(" at a time at most, then rests ");
-        duration(why, GuardLimits().misterMinRestMs / 1000);
+        duration(why, s.misterRest);
         why.add(".");
     }
     else if (m.mister == Manual::Off)
@@ -584,7 +585,7 @@ inline void pulseStatus(const Facts& f, const ClimateSettings& s, Status& out)
     if (!running)
     {
         out.next.add("It starts once the mister has rested, within ");
-        duration(out.next, GuardLimits().misterMinRestMs / 1000);
+        duration(out.next, s.misterRest);
         out.next.add(".");
     }
     else if (blind)
@@ -1089,7 +1090,6 @@ void rules(const Facts& f, uint32_t section, Sink&& sink)
     using detail::percent;
     using detail::seconds;
     const ClimateSettings s = Climate::sanitized(f.settings, f.sensor.maxTenths);
-    const GuardLimits guard;
     detail::RuleWriter<Sink> w(sink);
     Text& t = w.text;
     switch (section)
@@ -1199,11 +1199,11 @@ void rules(const Facts& f, uint32_t section, Sink&& sink)
             break;
         case 4:
             t.add("The mister never runs for more than ");
-            seconds(t, guard.misterMaxRunMs / 1000);
+            seconds(t, s.misterMaxRun);
             t.add(" in one go.");
             w.bullet();
             t.add("It rests at least ");
-            duration(t, guard.misterMinRestMs / 1000);
+            duration(t, s.misterRest);
             t.add(" after each run, and after every restart.");
             w.bullet();
             t.add("Both limits also apply when you switch the mister on by hand.");

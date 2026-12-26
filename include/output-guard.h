@@ -47,10 +47,17 @@ class OutputGuard
     static constexpr uint32_t kWaitCeilingMs = 3600000;
 
     explicit OutputGuard(const GuardLimits& limits = GuardLimits())
-        : mMaxRunMs(clamp(limits.misterMaxRunMs, kMisterRunFloorMs, kMisterRunCeilingMs)),
-          mMinRestMs(clamp(limits.misterMinRestMs, kMisterRestFloorMs, kWaitCeilingMs)),
-          mFanSwitchMs(clamp(limits.fanMinSwitchMs, kFanSwitchFloorMs, kWaitCeilingMs))
+        : mFanSwitchMs(clamp(limits.fanMinSwitchMs, kFanSwitchFloorMs, kWaitCeilingMs))
     {
+        setMisterLimits(limits.misterMaxRunMs, limits.misterMinRestMs);
+    }
+
+    // At any time. A run or rest in progress can only get stricter: a shorter run limit or a
+    // longer rest applies to it, the opposite waits for the next one.
+    void setMisterLimits(uint32_t maxRunMs, uint32_t minRestMs)
+    {
+        mMaxRunMs = clamp(maxRunMs, kMisterRunFloorMs, kMisterRunCeilingMs);
+        mMinRestMs = clamp(minRestMs, kMisterRestFloorMs, kWaitCeilingMs);
     }
 
     GuardResult update(uint32_t nowMs, const OutputRequest& request)
@@ -60,6 +67,7 @@ class OutputGuard
         {
             mStarted = true;
             mMisterSinceMs = mFansSinceMs = nowMs;
+            mRestMs = mMinRestMs;
         }
         updateMister(nowMs, request.mister);
         updateFans(nowMs, request.fans);
@@ -78,20 +86,24 @@ class OutputGuard
     {
         if (mMisterOn)
         {
-            const bool expired = nowMs - mMisterSinceMs >= mMaxRunMs;
+            if (mMaxRunMs < mRunMs) mRunMs = mMaxRunMs;
+            const bool expired = nowMs - mMisterSinceMs >= mRunMs;
             if (wanted && !expired) return;
             mMisterOn = false;
             mMisterResting = true;
             mMisterSinceMs = nowMs;
+            mRestMs = mMinRestMs;
             mRestReason = wanted ? GuardReason::MaxRun : GuardReason::Rest;
             return;
         }
         // Latched, so that a long idle time can't look short again after millis() wraps.
-        if (mMisterResting && nowMs - mMisterSinceMs >= mMinRestMs) mMisterResting = false;
+        if (mMinRestMs > mRestMs) mRestMs = mMinRestMs;
+        if (mMisterResting && nowMs - mMisterSinceMs >= mRestMs) mMisterResting = false;
         if (wanted && !mMisterResting)
         {
             mMisterOn = true;
             mMisterSinceMs = nowMs;
+            mRunMs = mMaxRunMs;
         }
     }
 
@@ -104,9 +116,11 @@ class OutputGuard
         mFansSinceMs = nowMs;
     }
 
-    const uint32_t mMaxRunMs;
-    const uint32_t mMinRestMs;
     const uint32_t mFanSwitchMs;
+    uint32_t mMaxRunMs = 0;
+    uint32_t mMinRestMs = 0;
+    uint32_t mRunMs = 0;   // of the run in progress
+    uint32_t mRestMs = 0;  // of the rest in progress
 
     bool mStarted = false;
     bool mMisterOn = false;
