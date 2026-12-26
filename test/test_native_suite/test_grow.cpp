@@ -182,6 +182,29 @@ TEST(test_grow_gives_up_when_the_report_cannot_be_written)
     TEST_ASSERT_FALSE(b.control.grow);
 }
 
+// A bad sector stops its own log, not the diary, the reports or the finishing.
+TEST(test_grow_a_bad_history_sector_holds_nothing_else_up)
+{
+    for (const uint32_t area : {FlashLayout::kFine.offset, FlashLayout::kDiary.offset})
+    {
+        Rig rig;
+        Board& b = *rig.board;
+        FakeFlash& flash = rig.media.flash;
+        flash.badSector = area + Flash::kSectorSize;
+        flash.bytes[flash.badSector] = 0;  // not blank, so it wants erasing
+        fillGrow(b);
+        TEST_ASSERT_NULL(b.lifecycle.finish("", false, b.now()));
+        TEST_ASSERT_TRUE(b.run());
+        TEST_ASSERT_NULL(b.lifecycle.error());
+        TEST_ASSERT_FALSE(b.control.grow);
+        TEST_ASSERT_EQUAL_UINT32(1, b.grows_.reports().count());
+        TEST_ASSERT_NULL(b.lifecycle.start("next"));
+        b.idle();
+        // Only the diary's own sector keeps the diary from emptying.
+        TEST_ASSERT_EQUAL(area == FlashLayout::kDiary.offset, b.lifecycle.clearPending());
+    }
+}
+
 TEST(test_grow_finishing_survives_a_cut_at_every_write)
 {
     Media start;

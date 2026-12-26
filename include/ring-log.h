@@ -117,12 +117,16 @@ class RingLog
         if (sectorBlank(next))
         {
             mSpareReady = true;
+            mEraseFailed = false;
             return false;
         }
         mSpareReady = mFlash.erase(sectorAddress(next));
         mEraseFailed = !mSpareReady;
         return true;
     }
+
+    // The next sector would not erase, and has not since.
+    bool stuck() const { return !mSpareReady && mEraseFailed; }
 
     // 0 while the log is empty.
     uint32_t newestSeq() const { return mSeq; }

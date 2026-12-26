@@ -272,9 +272,10 @@ class Diary
         mClockBoot = mClockUnix = 0;
         return true;
     }
-    bool clearing() const { return mClearPending; }
-    // At most one erase. True if it tried one.
-    bool prepare() { return mLog.prepare(); }
+    // The clearing waits for a sector that will not erase.
+    bool stuck() const { return mClearPending && mLog.stuck(); }
+    // At most one try at an erase. True if a sector was erased.
+    bool prepare() { return mLog.prepare() && !mLog.stuck(); }
 
     // Live notes, pickings and the final note, oldest id first.
     uint32_t count() const { return mCount; }

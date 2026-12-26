@@ -153,7 +153,7 @@ void run(void*)
     for (;;)
     {
         wait();
-        // One erase and the records fit in a window. Records never wait on a failing erase.
+        // One erase and the records fit in a window.
         {
             const Locked locked;
             grows.window(worker.window());
