@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <cstring>
 
+#include "text-codec.h"
+
 class WebRequest
 {
    public:
@@ -134,22 +136,6 @@ class WebRequest
         return true;
     }
 
-    static int32_t hex(const char* c)
-    {
-        int32_t value = 0;
-        for (uint32_t i = 0; i < 4; ++i)
-        {
-            const char d = c[i];
-            const int32_t digit = d >= '0' && d <= '9'   ? d - '0'
-                                  : d >= 'a' && d <= 'f' ? d - 'a' + 10
-                                  : d >= 'A' && d <= 'F' ? d - 'A' + 10
-                                                         : -1;
-            if (digit < 0) return -1;
-            value = value * 16 + digit;
-        }
-        return value;
-    }
-
     // `in` is at the opening quote and ends up past the closing one. Never longer than what it
     // came from, so it is decoded onto itself. No NUL, so that nothing is silently cut short.
     static const char* string(char*& in)
@@ -174,26 +160,18 @@ class WebRequest
                 continue;
             }
             if (escape != 'u') return nullptr;
-            int32_t code = hex(in);
-            if (code <= 0) return nullptr;
+            uint32_t code = 0;
+            if (!TextCodec::hex4(in, code) || code == 0) return nullptr;
             in += 4;
             if (code >= 0xD800 && code <= 0xDFFF)
             {
                 if (code > 0xDBFF || in[0] != '\\' || in[1] != 'u') return nullptr;
-                const int32_t low = hex(in + 2);
-                if (low < 0xDC00 || low > 0xDFFF) return nullptr;
+                uint32_t low = 0;
+                if (!TextCodec::hex4(in + 2, low) || low < 0xDC00 || low > 0xDFFF) return nullptr;
                 in += 6;
                 code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
             }
-            if (code < 0x80)
-                *out++ = static_cast<char>(code);
-            else
-            {
-                const uint32_t more = code < 0x800 ? 1 : code < 0x10000 ? 2 : 3;
-                *out++ = static_cast<char>((0xFF00 >> (more + 1)) | (code >> (6 * more)));
-                for (uint32_t i = more; i > 0; --i)
-                    *out++ = static_cast<char>(0x80 | ((code >> (6 * (i - 1))) & 0x3F));
-            }
+            out += TextCodec::utf8Encode(code, out);
         }
         ++in;
         *out = '\0';

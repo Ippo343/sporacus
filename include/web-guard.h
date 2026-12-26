@@ -5,8 +5,9 @@
 // (which stops DNS rebinding) and, where the browser says where it comes from, only from there.
 
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
+
+#include "text-codec.h"
 
 namespace WebGuard
 {
@@ -53,11 +54,7 @@ inline bool hostAllowed(const char* host, const Us& us)
     for (const uint32_t ip : us.ips)
     {
         if (ip == 0) continue;
-        char text[16];
-        snprintf(text, sizeof(text), "%u.%u.%u.%u", static_cast<unsigned>(ip & 255),
-                 static_cast<unsigned>(ip >> 8 & 255), static_cast<unsigned>(ip >> 16 & 255),
-                 static_cast<unsigned>(ip >> 24));
-        if (is(text)) return true;
+        if (is(TextCodec::Ip(ip).text)) return true;
     }
     return false;
 }
