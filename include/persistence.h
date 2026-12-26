@@ -21,10 +21,10 @@ class Persistence
         uint32_t pastUnixS = 0;  // without a clock: unix time at this boot is at least this
     };
 
-    // Values a later task fills in: the learned misting, and how far a "finish grow" has come.
+    // The learned misting, as last saved, and how far a "finish grow" has come.
     struct Reserved
     {
-        uint32_t learnedFallbackS = 0;
+        uint32_t learnedMistS = 0;
         uint8_t finishStage = 0;
         // When finishing began: the end of the grow.
         uint32_t endBoot = 0;
@@ -32,6 +32,7 @@ class Persistence
         uint32_t endUnix = 0;  // 0: was unknown
         // A grow has started or been abandoned and the diary is not emptied yet.
         uint8_t staleDiary = 0;
+        uint32_t learnedUsableS = 0;  // the time learnedMistS is from
     };
 
     explicit Persistence(Store& store) : mStore(store) {}
@@ -91,10 +92,18 @@ class Persistence
         {
             grow = GrowInfo();
             mStartedHere = mApprox = mTank = false;
+            forget(control);
             return;
+        }
+        // Once an hour, to spare the flash.
+        if (control.learner.hourDone())
+        {
+            reserved.learnedMistS = control.learner.mistS();
+            reserved.learnedUsableS = control.learner.usableS();
         }
         if (grow.id == 0)
         {
+            forget(control);
             grow.id = ++mLastId;
             grow.startBoot = now.boot;
             grow.startUptimeS = now.uptimeS;
@@ -145,11 +154,17 @@ class Persistence
     static constexpr uint32_t kSettingCount = sizeof(kSettings) / sizeof(*kSettings);
     static constexpr uint32_t kSettingBytes = 5;  // index in kSettings, value
     static_assert(kSettingCount * kSettingBytes <= SavedRecord::kMaxPayload);
-    static constexpr uint32_t kStateBytes = 37 + kGrowNameSize - 1;
+    static constexpr uint32_t kStateBytes = 41 + kGrowNameSize - 1;
 
     static constexpr uint8_t kGrow = 1;
     static constexpr uint8_t kTank = 2;
     static constexpr uint8_t kApprox = 4;
+
+    void forget(Control& control)
+    {
+        control.learner.clear();
+        reserved.learnedMistS = reserved.learnedUsableS = 0;
+    }
 
     bool write(SavedRecord& record, const uint8_t* data, uint32_t size, uint8_t* stored,
                uint32_t& storedSize)
@@ -183,8 +198,8 @@ class Persistence
     }
 
     // Flags, damage, last grow id, start (unix, boot, uptime), name, learned misting, finish
-    // stage, alerts told, end (boot, uptime, unix), stale diary. Only append: a shorter record
-    // reads as zeros beyond its end.
+    // stage, alerts told, end (boot, uptime, unix), stale diary, learned time. Only append: a
+    // shorter record reads as zeros beyond its end.
     uint32_t encodeState(const Control& control, uint8_t* to) const
     {
         const GrowInfo& grow = control.growInfo;
@@ -197,13 +212,14 @@ class Persistence
         put32(to + 10, grow.startBoot);
         put32(to + 14, grow.startUptimeS);
         std::memcpy(to + 18, grow.name, kGrowNameSize - 1);
-        put32(to + 18 + kGrowNameSize - 1, reserved.learnedFallbackS);
+        put32(to + 18 + kGrowNameSize - 1, control.grow ? reserved.learnedMistS : 0);
         to[22 + kGrowNameSize - 1] = reserved.finishStage;
         to[23 + kGrowNameSize - 1] = control.alerts.told();
         put32(to + 24 + kGrowNameSize - 1, reserved.endBoot);
         put32(to + 28 + kGrowNameSize - 1, reserved.endUptimeS);
         put32(to + 32 + kGrowNameSize - 1, reserved.endUnix);
         to[36 + kGrowNameSize - 1] = reserved.staleDiary;
+        put32(to + 37 + kGrowNameSize - 1, control.grow ? reserved.learnedUsableS : 0);
         return kStateBytes;
     }
 
@@ -215,14 +231,17 @@ class Persistence
         mTank = control.grow && (all[0] & kTank) != 0;
         control.faults |= all[1] & Condition::kDamaged;
         mLastId = get32(all + 2);
-        reserved.learnedFallbackS = get32(all + 18 + kGrowNameSize - 1);
+        reserved.learnedMistS = get32(all + 18 + kGrowNameSize - 1);
         reserved.finishStage = all[22 + kGrowNameSize - 1];
         reserved.endBoot = get32(all + 24 + kGrowNameSize - 1);
         reserved.endUptimeS = get32(all + 28 + kGrowNameSize - 1);
         reserved.endUnix = get32(all + 32 + kGrowNameSize - 1);
         reserved.staleDiary = all[36 + kGrowNameSize - 1];
+        reserved.learnedUsableS = get32(all + 37 + kGrowNameSize - 1);
         if (!control.grow) return;
         control.alerts.restore(all[23 + kGrowNameSize - 1]);
+        if (!control.learner.restore(reserved.learnedMistS, reserved.learnedUsableS))
+            reserved.learnedMistS = reserved.learnedUsableS = 0;
         GrowInfo& grow = control.growInfo;
         grow.id = mLastId;
         grow.startApprox = (all[0] & kApprox) != 0;
