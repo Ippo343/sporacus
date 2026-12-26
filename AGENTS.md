@@ -14,6 +14,7 @@ flash layout and build order.
 | if you are… | read |
 |---|---|
 | changing behaviour or starting a task | `PLAN.md` |
+| working on the web app or its interface | [`docs/web-api.md`](docs/web-api.md), [`tools/simulator`](tools/simulator/README.md) |
 | using or extending the serial console, or testing on the board | [`docs/console.md`](docs/console.md) |
 | touching the flash layout | `partitions/sporacus_4mb.csv`, `include/flash-layout.h`, `build-scripts/flash_layout_guard.py` |
 | finishing a branch | [`.claude/skills/prep-pr/SKILL.md`](.claude/skills/prep-pr/SKILL.md) |
