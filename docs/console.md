@@ -73,6 +73,7 @@ otherwise.
 ## Board tests
 
 **Unplug the mister and the fans until the polarity check has passed:** if the polarity is wrong, "off" is on.
+The harness needs the [wiring](#wiring) set and otherwise stops without touching anything.
 
 ```
 $py = "$env:USERPROFILE\.platformio\penv\Scripts\python.exe"   # it has pyserial

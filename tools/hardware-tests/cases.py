@@ -462,8 +462,25 @@ def network_and_clock(board):
     board.ok("wifi loss off")
 
 
+@case
+def wiring_guards(board):
+    wiring = board.ok("wiring")
+    check(wiring["state"] == "set", "the wiring is %s" % wiring["state"])
+    check(not board.command("wiring set dht11 0 5 6 low")["ok"], "took a strapping pin")
+    check(not board.command("wiring set dht11 4 4 6 low")["ok"], "took a pin twice")
+    after = board.ok("wiring")
+    check(all(after[key] == wiring[key] for key in ("sensor_pin", "fans_pin", "mister_pin")),
+          "the wiring changed")
+
+
+def wiring_command(wiring, relay_on):
+    return "wiring set %s %d %d %d %s" % (wiring["sensor"], wiring["sensor_pin"],
+                                          wiring["fans_pin"], wiring["mister_pin"], relay_on)
+
+
 def polarity(board, ask, out):
-    """Guided check of Board::kRelayOnLevel. Returns an exit code; the caller switches all off."""
+    """Guided check of the wiring's relay signal. Returns an exit code; the caller switches all
+    off."""
 
     def yes(question):
         return ask(question + " [y/N] ").strip().lower().startswith("y")
@@ -473,16 +490,20 @@ def polarity(board, ask, out):
         out("Unplug them and run this again.")
         return 2
     needs_defaults(board, "max_run", "rest")  # the waits below count on them
+    wiring = board.ok("wiring")
     board.ok("mister off")
     fans_released(board)
     if not yes("Both are requested off. Are BOTH relays released (relay LEDs dark)?"):
-        out("If both are energised, the polarity is inverted: change kRelayOnLevel in "
-            "include/board.h, upload and run this again. If only one is, check its wiring.")
+        other = "high" if wiring["relay_on"] == "low" else "low"
+        out("If both are energised, your relays switch on with a %s signal: send '%s' on the "
+            "serial console (the board restarts) and run this again. If only one is, check its "
+            "wiring." % (other.upper(), wiring_command(wiring, other)))
         return 1
 
-    def switched(name, pin):
+    def switched(name):
         """True, or the exit code to stop with."""
-        if yes("Did the %s relay (%s), and only it, switch on?" % (name, pin)):
+        if yes("Did the %s relay (GPIO%d), and only it, switch on?"
+               % (name, wiring["%s_pin" % name])):
             return True
         if not board.ok("outputs")[name]["on"]:
             out("It had already switched off by itself. Run this again.")
@@ -491,14 +512,14 @@ def polarity(board, ask, out):
         return 1
 
     board.ok("fans on 600")
-    answer = switched("fans", "GPIO5")
+    answer = switched("fans")
     if answer is not True:
         return answer
     board.ok("fans off")
     out("Waiting for the mister's rest to end (up to 30 s)...")
     board.ok("mister on 90")  # up to 30 s of rest, then a full 60 s run
     board.wait_until("outputs", lambda r: r["mister"]["on"], 45, "the mister switching on")
-    answer = switched("mister", "GPIO6")
+    answer = switched("mister")
     if answer is not True:
         return answer
     out("The relay polarity and wiring are right.")
