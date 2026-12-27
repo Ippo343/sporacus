@@ -51,8 +51,8 @@ The box does **not** heat. If you need heat, use a separate mat with its own the
 | `GPIO5` | Relay input for the fans |
 | `GPIO6` | Relay input for the mister |
 
-These three pins are only suggestions: you tell the box in step 5 which ones you used. It accepts 1, 2, 4 to 18 and 38 to 42;
-up to 13 they are the easiest to reach, some of the others are only small solder pads.
+These three pins are only suggestions: you tell the box in step 5 which ones you used. It accepts 1, 2, 4 to 18 and 38 to 42.
+Some of these may be small solder pads on the board instead of pin holes.
 
 Wire each device's own supply through the relay's `COM` and `NO` (normally open) contacts, so that it is off when the relay
 is. **Leave the fans and mister unplugged until step 5 is done.**
