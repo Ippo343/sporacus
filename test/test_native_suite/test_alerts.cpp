@@ -70,7 +70,7 @@ struct Rig
         static char buffer[AlertText::kMessageSize];
         Explain::Text out(buffer);
         AlertText::message({alerts, settings, clockS}, m, out);
-        TEST_ASSERT_FALSE(out.truncated());
+        TEST_ASSERT_FALSE_MESSAGE(out.truncated(), buffer);
         return buffer;
     }
 };
@@ -435,6 +435,76 @@ const char* banner(Rig& rig, Fault fault)
     return buffer;
 }
 }  // namespace
+
+// Each fault in every state it can show: bad, holding, only clearing, without a reading, injected,
+// a test, restored; with every kind of saved data lost, and the widest numbers.
+TEST(test_every_banner_and_message_fits)
+{
+    constexpr SensorPhase kPhases[] = {SensorPhase::Ok, SensorPhase::Holding, SensorPhase::Gone,
+                                       SensorPhase::Waiting};
+    for (uint32_t c = 0; c < 2048; ++c)
+    {
+        const bool restored = (c & 1) != 0;
+        const bool injected = (c & 2) != 0;
+        const bool over = (c & 4) != 0;  // the conditions end again
+        const bool cold = (c & 8) != 0;
+        const SensorPhase last = kPhases[(c >> 4) & 3];
+        const bool test = (c & 64) != 0;
+        const bool long_ = (c & 128) != 0;
+        Rig rig;
+        rig.stepMs = long_ ? kHour : kMinute;
+        rig.settings.coldLimit = -400;
+        rig.settings.hotLimit = -400;
+        rig.settings.dryLimit = 1000;
+        if (cold) rig.settings.coldLimit = 800;
+        rig.settings.dryTime = 0;
+        if (restored) rig.alerts.restore(0xFF);
+        rig.in.wiringDamaged = (c & 256) != 0;
+        rig.in.wired = (c & 512) == 0;
+        rig.in.dataDamaged = (c & 1024) != 0;
+        rig.in.damaged = rig.in.wiringDamaged || rig.in.dataDamaged || !rig.in.wired;
+        rig.in.injected = injected;
+        rig.in.temperatureTenths = -399;
+        rig.in.humidityTenths = 0;
+        rig.in.tankSuspected = rig.in.crashLoop = true;
+        rig.run(rig.stepMs * 20);
+        rig.in.sensor = SensorPhase::Gone;
+        rig.run(rig.stepMs * 2);
+        if (over)
+        {
+            rig.in.sensor = SensorPhase::Ok;
+            rig.in.tankSuspected = rig.in.crashLoop = rig.in.damaged = false;
+            rig.in.wiringDamaged = rig.in.dataDamaged = false;
+            rig.in.wired = true;
+            rig.settings.coldLimit = -400;
+            rig.settings.hotLimit = 800;
+            rig.settings.dryLimit = 0;
+            rig.run(10000);
+        }
+        rig.in.sensor = last;
+        rig.run(10000);
+        for (uint32_t i = 0; i < kFaultCount; ++i)
+        {
+            const Fault fault = static_cast<Fault>(i);
+            if (test) rig.alerts.startTest(fault, kHour);
+            if (rig.alerts.active(fault)) banner(rig, fault);
+            AlertMessage m;
+            for (uint32_t slot = 0; slot < Alerts::kOwedSlots; ++slot)
+            {
+                if (!rig.alerts.owed(slot, m)) continue;
+                rig.text(m, 23 * 3600);
+                m.ageS = m.lastedS = UINT32_MAX / 1000;
+                for (const Kind kind : {Kind::Start, Kind::Reminder, Kind::Cleared, Kind::Summary})
+                {
+                    m.kind = kind;
+                    m.times = UINT8_MAX;
+                    rig.text(m);
+                }
+            }
+            if (test) rig.alerts.stopTest();
+        }
+    }
+}
 
 TEST(test_a_fault_that_is_only_clearing_says_so_until_its_condition_returns)
 {

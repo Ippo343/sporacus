@@ -11,7 +11,7 @@
 
 namespace AlertText
 {
-constexpr uint32_t kBannerSize = 160;
+constexpr uint32_t kBannerSize = 224;
 constexpr uint32_t kMessageSize = 256;
 constexpr uint32_t kLateS = 120;  // older than this, a message says when
 
@@ -202,8 +202,8 @@ inline void problem(Text& out, const Facts& f, Fault fault, bool injected = fals
     out.add(damaged ? "The saved wiring could not be read." : "The wiring is not set.");
     if (f.alerts.dataDamaged())
         out.add(" Saved settings or the grow could not be read either, please check them.");
-    out.add(damaged ? " Nothing is switched until the wiring is set again."
-                    : " Nothing is switched until the wiring is set.");
+    out.add(damaged ? " Nothing is switched until the wiring is set again on the Hardware page."
+                    : " Nothing is switched until the wiring is set on the Hardware page.");
 }
 
 inline void fine(Text& out, const Facts& f, Fault fault)
