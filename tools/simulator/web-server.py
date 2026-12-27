@@ -38,7 +38,7 @@ CONTROLS = {
     "sensor": ("auto", "hand", "stuck", "high", "dead"), "humidity": range(0, 101),
     "temperature": range(0, 51), "tank": ("empty", "full"), "room_humidity": range(0, 101),
     "room_temperature": range(0, 41), "speed": range(1, 601), "wifi": ("on", "off"),
-    "power_cut": range(1, 86401),
+    "power_cut": range(1, 86401), "wiring": ("damaged",),
 }
 _SPEC = importlib.util.spec_from_file_location(
     "web_bundle", os.path.join(ROOT, "build-scripts", "web_bundle.py"))

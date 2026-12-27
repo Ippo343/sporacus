@@ -162,7 +162,7 @@
         return {
             nav: 'settings',
             el: [box, telegram.el, UI.button('Test an alert', testAlert),
-                nav('#connection', 'WiFi and device', 'wifi'), nav('#rules', 'How Sporacus decides', 'mist')],
+                nav('#connection', 'WiFi and device', 'wifi'), nav('#hardware', 'Hardware', 'chip'), nav('#rules', 'How Sporacus decides', 'mist')],
             title: () => 'Settings',
             sub: () => 'Changes are saved right away',
             data(what, error) {

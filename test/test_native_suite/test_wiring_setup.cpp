@@ -275,7 +275,8 @@ TEST(test_wiring_setup_a_grow_with_no_wiring_is_a_fault)
     TEST_ASSERT_TRUE(rig.control().alerts.next(message));
     TEST_ASSERT_TRUE(message.fault == Fault::StorageDamaged);
     TEST_ASSERT_TRUE(has(rig.run("alerts storage"),
-                         "The wiring is not set. Nothing is switched until the wiring is set."));
+                         "The wiring is not set. Nothing is switched until the wiring is set on "
+                         "the Hardware page."));
     TEST_ASSERT_TRUE(has(rig.run("status"), "\"storage\":\"wiring-lost\""));
     TEST_ASSERT_TRUE(has(rig.run("alerts storage"), "\"title\":\"Wiring not set\""));
     TEST_ASSERT_TRUE(has(rig.run("alerts storage"), "Sporacus: Wiring not set! "));

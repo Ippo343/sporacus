@@ -690,6 +690,12 @@ int main(int argc, char** argv)
         {
             if (a == "power_cut")
                 restart(*world, sim, static_cast<uint32_t>(std::strtoul(b.c_str(), nullptr, 10)));
+            else if (a == "wiring")
+            {
+                // Both saved copies spoiled, then a restart, which is when the box reads them.
+                for (const char* key : {"wira", "wirb"}) world->store.blobs[key].assign(8, 0xA5);
+                restart(*world, sim, 0);
+            }
             else if (a != "state")
                 sim->set(a, b);
             sim->report();

@@ -1,6 +1,6 @@
 {
   "private": true,
   "scripts": {
-    "test:web": "node --test test/web/lib.test.js"
+    "test:web": "node --test test/web/lib.test.js test/web/hardware.test.js"
   }
 }

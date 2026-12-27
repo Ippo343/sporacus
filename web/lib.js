@@ -162,6 +162,35 @@ const Lib = (() => {
     };
     const faultName = f => FAULTS[f] || f;
 
+    // The wiring form (PLAN.md "Wiring"). What it starts from: the saved one, or for a new box the
+    // suggested pins. Damaged wiring is never replaced by the suggestions.
+    function wiringForm(data) {
+        const from = data.state === 'set' ? data : data.state === 'unset' ? data.suggested : {};
+        const pin = name => from[name] === undefined ? '' : from[name];
+        return {
+            sensor: from.sensor || data.suggested.sensor, sensor_pin: pin('sensor_pin'), fans_pin: pin('fans_pin'),
+            mister_pin: pin('mister_pin'), relay_on: from.relay_on || ''
+        };
+    }
+    const PIN_USES = [['sensor_pin', 'the sensor'], ['fans_pin', 'the fans'], ['mister_pin', 'the mister']];
+    // What to say beside each field. What is merely not chosen yet counts only once saving was tried.
+    function wiringProblems(form, tried) {
+        const out = {};
+        for (const [name] of PIN_USES) {
+            const other = PIN_USES.find(([n]) => n !== name && form[name] !== '' && form[n] === form[name]);
+            if (other) out[name] = 'Also chosen for ' + other[1] + '. Each pin can be used only once.';
+            else if (tried && form[name] === '') out[name] = 'Choose a pin.';
+        }
+        if (tried && !form.relay_on) out.relay_on = 'Choose high or low.';
+        return out;
+    }
+    const wiringChanged = (data, form) => data.state !== 'set' || Object.keys(form).some(k => form[k] !== data[k]);
+    // Whether two answers of the box tell of different wirings.
+    const wiringMoved = (a, b) => ['state', 'sensor', 'sensor_pin', 'fans_pin', 'mister_pin', 'relay_on'].some(k => a[k] !== b[k]);
+    // The box refuses a change while a grow is on, unless there is no wiring to run it by.
+    const wiringLocked = state => state.wiring === 'set' && !!(state.grow.on || state.grow.finishing);
+    const sensorName = sensor => sensor.toUpperCase();
+
     // Everything a chart says about time. `chart` is {start, end, clock, dated} as loaded; `now` and
     // `clockSet` are the box's now: unix time, or uptime without a clock. A clock set since loading
     // leaves the two incomparable, and then no age is given.
@@ -410,7 +439,8 @@ const Lib = (() => {
         duration, ago, hours, grams, number, capital, flushName, signal, bytes, oneLine, setting, stepped,
         faultName, FAULTS, groupName, settingName, settingBlocks,
         humidityTone, temperatureTone, temperatureWords, chartAges, listed, eventLook, eventText, placePoints, scale, path, humidityAxis, temperatureAxis,
-        nearest, backoff, pages, Client
+        nearest, backoff, pages, Client,
+        wiringForm, wiringProblems, wiringChanged, wiringMoved, wiringLocked, sensorName
     };
 })();
 if (typeof module !== 'undefined') module.exports = Lib;

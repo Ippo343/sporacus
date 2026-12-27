@@ -958,7 +958,7 @@ inline void status(const Facts& facts, Status& out)
     {
         out.say.add("Wiring not set");
         out.why.add("Fans and mister stay off until the wiring is set.");
-        out.next.add("Set the pins, the relay signal and the sensor.");
+        out.next.add("Set it on the Hardware page, under Settings.");
         out.fans.add("Off, wiring not set");
         out.mister.add("Off, wiring not set");
         return;

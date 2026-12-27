@@ -233,3 +233,50 @@ test('a silent socket is dropped, a late reply is ignored', async () => {
     assert.ok(sockets[0].closed);
     assert.equal(client.open, false);
 });
+
+const suggested = { sensor: 'dht11', sensor_pin: 4, fans_pin: 5, mister_pin: 6 };
+const unwired = { state: 'unset', sensor: null, sensor_pin: null, fans_pin: null, mister_pin: null, relay_on: null, suggested };
+const wired = { state: 'set', sensor: 'dht11', sensor_pin: 7, fans_pin: 8, mister_pin: 9, relay_on: 'low', suggested };
+
+test('the wiring form starts from the saved wiring, or a new box from the suggestions', () => {
+    assert.deepEqual(Lib.wiringForm(unwired), Object.assign({ relay_on: '' }, suggested));
+    assert.deepEqual(Lib.wiringForm(wired), { sensor: 'dht11', sensor_pin: 7, fans_pin: 8, mister_pin: 9, relay_on: 'low' });
+    // Damaged: nothing is filled in but the only sensor there is.
+    assert.deepEqual(Lib.wiringForm(Object.assign({}, unwired, { state: 'damaged' })),
+        { sensor: 'dht11', sensor_pin: '', fans_pin: '', mister_pin: '', relay_on: '' });
+});
+
+test('a pin chosen twice is flagged at once, what is missing when saving', () => {
+    const form = Lib.wiringForm(unwired);
+    assert.deepEqual(Lib.wiringProblems(form, false), {});
+    assert.deepEqual(Lib.wiringProblems(form, true), { relay_on: 'Choose high or low.' });
+    form.fans_pin = 4;
+    const twice = Lib.wiringProblems(form, false);
+    assert.deepEqual(Object.keys(twice), ['sensor_pin', 'fans_pin']);
+    assert.match(twice.sensor_pin, /the fans/);
+    assert.match(twice.fans_pin, /the sensor/);
+    const blank = Lib.wiringForm(Object.assign({}, unwired, { state: 'damaged' }));
+    assert.deepEqual(Lib.wiringProblems(blank, false), {});
+    assert.equal(Lib.wiringProblems(blank, true).mister_pin, 'Choose a pin.');
+});
+
+test('new or changed wiring is told apart from the same again', () => {
+    assert.equal(Lib.wiringChanged(unwired, Lib.wiringForm(unwired)), true);
+    assert.equal(Lib.wiringChanged(wired, Lib.wiringForm(wired)), false);
+    assert.equal(Lib.wiringChanged(wired, Object.assign(Lib.wiringForm(wired), { relay_on: 'high' })), true);
+});
+
+test('two answers of the box are compared by their wiring', () => {
+    assert.equal(Lib.wiringMoved(wired, Object.assign({}, wired)), false);
+    assert.equal(Lib.wiringMoved(wired, Object.assign({}, wired, { fans_pin: 10 })), true);
+    assert.equal(Lib.wiringMoved(unwired, wired), true);
+});
+
+test('wiring is locked while a grow is on and there is wiring', () => {
+    const state = (wiring, on, finishing) => ({ wiring, grow: { on, finishing } });
+    assert.equal(Lib.wiringLocked(state('set', true, false)), true);
+    assert.equal(Lib.wiringLocked(state('set', false, true)), true);
+    assert.equal(Lib.wiringLocked(state('set', false, false)), false);
+    assert.equal(Lib.wiringLocked(state('unset', true, false)), false);
+    assert.equal(Lib.wiringLocked(state('damaged', true, false)), false);
+});
