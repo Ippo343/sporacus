@@ -108,6 +108,7 @@ struct Facts
     bool tooCold = false;                    // the alerts'
     bool tooHot = false;
     bool fast = false;  // God mode's fast clock
+    bool wired = true;
 };
 
 struct Status
@@ -953,6 +954,15 @@ inline void status(const Facts& facts, Status& out)
     const ClimateDecision& d = facts.decision;
     const ClimateSettings s = Climate::sanitized(facts.settings, facts.sensor.maxTenths);
     const detail::Outputs m = detail::manual(facts);
+    if (!facts.wired && !facts.fast)
+    {
+        out.say.add("Wiring not set");
+        out.why.add("Fans and mister stay off until the wiring is set.");
+        out.next.add("Set the pins, the relay signal and the sensor.");
+        out.fans.add("Off, wiring not set");
+        out.mister.add("Off, wiring not set");
+        return;
+    }
 
     detail::fanLine(facts, s, m, out.fans);
     detail::misterLine(facts, m, out.mister);

@@ -8,11 +8,12 @@
 
 #include "control.h"
 #include "grow-lifecycle.h"
+#include "wiring.h"
 
 namespace WebServer
 {
 // In setup(), after Net::begin() and TelegramTask::begin().
-void begin(Control& control, GrowLifecycle& grows);
+void begin(Control& control, GrowLifecycle& grows, WiringStore& wiring);
 
 struct Pass
 {

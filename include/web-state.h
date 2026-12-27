@@ -76,6 +76,10 @@ class WebState
         Console::Reply reply(out, size);
         reply.add("{\"type\":\"state\"");
         text(reply, "version", env.version);
+        text(reply, "wiring",
+             control.wired                                       ? "set"
+             : (control.faults & Condition::kWiringDamaged) != 0 ? "damaged"
+                                                                 : "unset");
         reply.add(",\"uptime_s\":%" PRIu32 ",\"time\":%" PRIu32 ",\"utc_offset_s\":%" PRId32,
                   now.uptimeS, net.unixS, env.net.utcOffset());
 

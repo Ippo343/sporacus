@@ -12,6 +12,7 @@
 #include "history-recorder.h"
 #include "mem-store.h"
 #include "report-csv.h"
+#include "wiring-setup.h"
 
 namespace GrowRig
 {
@@ -24,6 +25,7 @@ struct Media
     FakeFlash flash{FlashLayout::kReports.end()};
     MemStore store;
     uint32_t boots = 0;
+    bool wiring = false;  // boot by the saved wiring, as the device does
 };
 
 // Counts every write of either kind; the one after `left` is cut.
@@ -127,6 +129,7 @@ struct Board : HistoryPort
     History history{flash};
     HistoryWorker worker{history};
     GrowStore grows_{flash, history, worker};
+    WiringStore wiring;
     FakeSensor real{kRange};
     Control control{real, kRange};
     Persistence persistence{store};
@@ -136,10 +139,16 @@ struct Board : HistoryPort
     uint32_t unixAtBoot = 0;  // 0: the clock is unknown
     bool noHistory = false;   // it cannot be opened
 
-    Board(Media& media, Power& power) : flash(media.flash, power), store(media.store, power)
+    Board(Media& media, Power& power)
+        : flash(media.flash, power), store(media.store, power), wiring(store)
     {
         media.boots = history.mount(media.boots);
-        real.set(215, 800);
+        if (media.wiring)
+        {
+            wiring.load();
+            WiringSetup::apply(wiring, control);
+        }
+        if (control.wired) real.set(215, 800);
         persistence.restore(control);
         grows_.window(false);
     }

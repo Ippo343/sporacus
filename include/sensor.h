@@ -59,6 +59,7 @@ class SensorHealth
     static constexpr uint32_t kMaxSilenceMs = 15000;
 
     explicit SensorHealth(const TrustedRange& trusted) : mTrusted(trusted) {}
+    void trust(const TrustedRange& trusted) { mTrusted = trusted; }  // before the first read
 
     void success(uint32_t nowMs, int16_t temperatureTenths, uint16_t humidityTenths)
     {
@@ -92,7 +93,7 @@ class SensorHealth
     const SensorReading& reading() const { return mReading; }
 
    private:
-    const TrustedRange mTrusted;
+    TrustedRange mTrusted;
     SensorReading mReading;
     bool mStarted = false;
     uint8_t mFailures = 0;

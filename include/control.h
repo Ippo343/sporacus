@@ -49,7 +49,9 @@ namespace Condition
 constexpr uint8_t kCrashLoop = 1;
 constexpr uint8_t kSettingsDamaged = 2;
 constexpr uint8_t kGrowDamaged = 4;
-constexpr uint8_t kDamaged = kSettingsDamaged | kGrowDamaged;
+constexpr uint8_t kDamaged = kSettingsDamaged | kGrowDamaged;  // saved with the grow
+constexpr uint8_t kWiringDamaged = 8;  // read from its own record at every start
+constexpr uint8_t kAnyDamaged = kDamaged | kWiringDamaged;
 }  // namespace Condition
 
 enum class OutageState : uint8_t
@@ -137,6 +139,7 @@ class InjectedSensor : public SensorSource
         mCountdown.start(nowMs, durationMs);
     }
     void clear() { mCountdown.stop(); }
+    void trust(const TrustedRange& trusted) { mFake.trust(trusted); }
     // For the fast clock: what is injected stays, and update() no longer gets the real time, so the
     // real sensor gets it by updateReal().
     void pin(uint32_t nowMs)
@@ -201,6 +204,8 @@ class OverrideTimer
     bool mServed = false;
 };
 
+constexpr const char* kNotWired = "the wiring is not set";
+
 // The one place where requests meet. The climate controller's join the console's here.
 inline OutputRequest joinRequests(const OutputRequest& automatic, const OutputRequest& console)
 {
@@ -213,6 +218,23 @@ class Control
     Control(SensorSource& real, const TrustedRange& trusted)
         : sensor(real, trusted), trusted(trusted), sensorTopTenths(trusted.maxTenths)
     {
+    }
+
+    // Before the first update: whether there are pins to drive, and the sensor's range.
+    void useWiring(bool set, const TrustedRange& range)
+    {
+        wired = set;
+        trusted = range;
+        sensorTopTenths = range.maxTenths;
+        sensor.trust(range);
+    }
+
+    // The damage to report: a grow whose wiring is gone counts as wiring damaged.
+    uint8_t damage() const
+    {
+        const bool lost = grow && !wired;
+        return static_cast<uint8_t>((faults | (lost ? Condition::kWiringDamaged : 0)) &
+                                    Condition::kAnyDamaged);
     }
 
     // Call every loop with millis(); what it returns is what the relays get.
@@ -264,7 +286,7 @@ class Control
         in.settings = settings;
         in.sensorTopTenths = sensorTopTenths;
         in.growActive = grow;
-        if (finishing) in.growActive = false;
+        if (finishing || !wired) in.growActive = false;
         if (fast.on()) in.growActive = true;  // for the logic only: `grow` stays as saved
         in.fans = fansOverride.state(nowMs);
         in.mister = misterOverride.state(nowMs);
@@ -279,6 +301,7 @@ class Control
 
         mRequested =
             joinRequests({mDecision.fans, mDecision.mister}, {fans.running(), mister.running()});
+        if (!wired && !fast.on()) mRequested = {false, false};
         mOutputs = guard.update(nowMs, mRequested);
         if (mDecision.mister) misterOverride.served(nowMs, mOutputs.mister);
         learn(nowMs, in, limits.settle * 1000U);
@@ -310,6 +333,7 @@ class Control
     // An output forced by hand. Returns why not, or nullptr.
     const char* startOverride(OverrideTimer& timer, uint32_t nowMs, bool on, uint32_t seconds)
     {
+        if (!wired) return kNotWired;
         const int32_t max = Climate::sanitized(settings, sensorTopTenths).overrideMax;
         if (seconds < 1 || seconds > static_cast<uint32_t>(max))
             return "seconds must be 1 to the override_max setting";
@@ -317,10 +341,13 @@ class Control
         return nullptr;
     }
 
-    void refilled()
+    // Returns why not, or nullptr.
+    const char* refilled()
     {
+        if (!wired) return kNotWired;
         mRefilled = true;
         ++mRefills;
+        return nullptr;
     }
     uint32_t refills() const { return mRefills; }
     const ClimateDecision& decision() const { return mDecision; }
@@ -336,8 +363,9 @@ class Control
     bool tankFake() const { return mTankFake; }
 
     InjectedSensor sensor;
-    const TrustedRange trusted;
-    const uint16_t sensorTopTenths;
+    TrustedRange trusted;
+    uint16_t sensorTopTenths;
+    bool wired = true;  // false: no pin is driven and nothing is asked of the outputs
     // The console's requests.
     Countdown fans;
     Countdown mister;
@@ -388,7 +416,10 @@ class Control
         in.refills = mRefills;
         in.grow = grow;
         in.crashLoop = (faults & Condition::kCrashLoop) != 0;
-        in.damaged = (faults & Condition::kDamaged) != 0;
+        in.damaged = damage() != 0;
+        in.dataDamaged = (faults & Condition::kDamaged) != 0;
+        in.wired = wired;
+        in.wiringDamaged = (faults & Condition::kWiringDamaged) != 0;
         in.injected = sensor.injected();
         in.tankFake = mTankFake;
         in.outageKnown = outage.state == OutageState::Known;

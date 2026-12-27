@@ -128,6 +128,11 @@ GROWING = ("a grow is active on the board and a run would end it: nothing was to
            "Use --force to end it and run anyway")
 
 
+UNWIRED = ("the board's wiring is %s, so it drives no pin: nothing was touched. With fans and mister "
+           "unplugged, send 'wiring set dht11 <sensor pin> <fans pin> <mister pin> high|low' on the "
+           "serial console ('wiring' lists the pins), then run --polarity to check the signal")
+
+
 def growing_before_upload(board):
     """False only if the board shows there is no grow to lose: it has no climate firmware, or the
     port opens and nothing answers. Anything less certain stops the run."""
@@ -255,6 +260,9 @@ def main(argv, ports=list_ports, opener=open_serial, out=print, ask=input, uploa
         except CaseFailed as error:
             raise HarnessError("%s on %s: is this firmware on the board?" % (error, port))
         out("board on %s" % port)
+        state = board.ok("wiring")["state"]
+        if state != "set":
+            raise HarnessError(UNWIRED % state)
         chosen = [c for c in CASES if not args.cases or c[0] in args.cases]
         if not args.polarity and all(c[2] and not args.allow_mister for c in chosen):
             return summarise(run_cases(board, chosen, False, out), out)  # nothing to run

@@ -69,7 +69,7 @@ class Persistence
         // Nothing stored and nothing to say: no write until something changes.
         if (settings == SavedRecord::Load::Empty)
             mSettingsSize = encodeSettings(control, mSettingsData);
-        if (state == SavedRecord::Load::Empty && control.faults == 0)
+        if (state == SavedRecord::Load::Empty && (control.faults & Condition::kDamaged) == 0)
             mStateSize = encodeState(control, mStateData);
         control.resume(mTank);
         control.finishing = control.grow && reserved.finishStage != 0;

@@ -7,7 +7,6 @@
 #include <cinttypes>
 #include <cstdlib>
 
-#include "board.h"
 #include "console.h"
 #include "control.h"
 #include "dht11.h"
@@ -23,6 +22,7 @@
 #include "telegram-task.h"
 #include "version.h"
 #include "web-server.h"
+#include "wiring-setup.h"
 
 namespace
 {
@@ -31,8 +31,9 @@ constexpr uint32_t kBytesPerLoop = 128;
 constexpr uint32_t kRebootDelayMs = 200;  // lets the reply leave
 constexpr uint32_t kFlashReadMs = 50;     // quiet needed to read the history
 
-Dht11 sensor(Board::kDhtDataPin);
-Control control(sensor, Dht11Decoder::kTrustedRange);
+WiringStore wiring(Storage::store());
+Dht11 sensor;
+Control control(sensor, kSensorTypes[0].trusted);
 LineReader reader;
 GrowLifecycle grows(control, Storage::lasting(), HistoryTask::port());
 GrowLifecycle::Now growNow;
@@ -89,6 +90,20 @@ void printHistoryPartition()
                          history->size, FlashLayout::kHistorySize);
 }
 
+void printWiring()
+{
+    if (wiring.state() != WiringStore::State::Set)
+    {
+        SerialConsole::print("wiring: %s, no pin is driven",
+                             wiring.state() == WiringStore::State::Unset ? "not set" : "DAMAGED");
+        return;
+    }
+    const Wiring& w = wiring.wiring();
+    SerialConsole::print("wiring: %s on GPIO%u, fans GPIO%u, mister GPIO%u, relays on when %s",
+                         findSensor(w.sensor)->name, w.sensorPin, w.fansPin, w.misterPin,
+                         w.onLevel != 0 ? "high" : "low");
+}
+
 void printBanner()
 {
     SerialConsole::print("%s", "");
@@ -97,6 +112,7 @@ void printBanner()
     SerialConsole::print("reset reason: %s", resetReasonName(esp_reset_reason()));
     SerialConsole::print("free heap: %" PRIu32 " bytes", ESP.getFreeHeap());
     printHistoryPartition();
+    printWiring();
     HistoryTask::printStatus();
     Net::printStatus();
     TelegramTask::printStatus();
@@ -180,7 +196,8 @@ bool pollConsole(uint32_t nowMs)
                                            TelegramTask::core(),
                                            esp_random(),
                                            &grows,
-                                           growNow};
+                                           growNow,
+                                           &wiring};
             action = Console::handle(reader.line(), nowMs, control, info, reply, sizeof(reply));
         }
         else
@@ -200,16 +217,19 @@ bool pollConsole(uint32_t nowMs)
 
 void setup()
 {
-    Relays::begin();  // first, so nothing can delay it
+    // First, so nothing can delay it. Without a wiring no pin is touched.
+    const bool wired = wiring.load() == WiringStore::State::Set;
+    if (wired) Relays::begin(wiring.wiring());
     SerialConsole::begin();
     enableLoopWDT();  // the core feeds it between loop() calls
     Led::begin();
-    sensor.begin(millis());
+    WiringSetup::apply(wiring, control);
+    if (wired) sensor.begin(wiring.wiring().sensorPin, control.trusted, millis());
     Storage::begin(control);  // before the first loop(), so that nothing restored is a change
     HistoryTask::begin(static_cast<uint8_t>(esp_reset_reason()));
     Net::begin();  // takes a while; the outputs are already off
     TelegramTask::begin();
-    WebServer::begin(control, grows);
+    WebServer::begin(control, grows, wiring);
 }
 
 void loop()

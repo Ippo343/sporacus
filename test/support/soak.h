@@ -58,7 +58,8 @@ struct Board : HistoryPort
     NetCore net;
     Telegram telegram;
     PastTime past;
-    WebApi web{{control, net, &telegram, lifecycle, *this}};
+    WiringStore wiring{store};
+    WebApi web{{control, net, &telegram, lifecycle, *this, wiring}};
 
     Board(SensorElement& element, GrowRig::Media& media, GrowRig::Power& power)
         : flash(media.flash, power), store(media.store, power), sensor(element)

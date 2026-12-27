@@ -10,7 +10,8 @@
 // suspicion flap. While a reading is unknown, its faults stay as they are.
 //
 // Readings that were injected raise faults of their own, which show but send nothing, and leave the
-// real ones alone. Without a grow there is only the sensor's banner, and no message.
+// real ones alone. Without a grow there is only the sensor's banner and that of damaged wiring, and
+// no message.
 //
 // Messages are not stored: each fault remembers what its reader was told, so memory is bounded and
 // a long wait for WiFi collapses reminders into one and a fault that came and went into a summary.
@@ -34,7 +35,10 @@ struct AlertInput
     uint32_t refills = 0;
     bool grow = false;
     bool crashLoop = false;
-    bool damaged = false;
+    bool damaged = false;        // any saved data, the wiring included
+    bool dataDamaged = false;    // settings or the grow
+    bool wired = true;           // without wiring no sensor is expected
+    bool wiringDamaged = false;  // shown with or without a grow
     bool injected = false;
     bool tankFake = false;
     bool outageKnown = false;
@@ -90,6 +94,9 @@ class Alerts
         mSensor = in.sensor;
         mGrow = in.grow;
         mInjected = in.injected;
+        mWiringDamaged = in.wiringDamaged;
+        mWiringMissing = !in.wired && in.grow;
+        mDataDamaged = in.dataDamaged;
         if (in.sensor == SensorPhase::Ok)
         {
             Reading& reading = in.injected ? mInjectedReading : mReading;
@@ -109,7 +116,9 @@ class Alerts
         for (uint32_t i = 0; i < kFaultCount; ++i)
         {
             const Fault fault = static_cast<Fault>(i);
-            if (!in.grow && fault != Fault::SensorFailed)
+            const bool without = fault == Fault::SensorFailed ||
+                                 (fault == Fault::StorageDamaged && in.wiringDamaged);
+            if ((!in.grow && !without) || (!in.wired && fault == Fault::SensorFailed))
             {
                 mReal[i] = mFake[i] = Slot();
                 continue;
@@ -162,6 +171,10 @@ class Alerts
     {
         return active(fault) && !mReal[static_cast<uint8_t>(fault)].active;
     }
+    bool wiringDamaged() const { return mWiringDamaged; }
+    // A grow is on and there is no wiring to run it by.
+    bool wiringMissing() const { return mWiringMissing; }
+    bool dataDamaged() const { return mDataDamaged; }
     bool testing(Fault fault) const { return mTest.active && mTestFault == fault; }
     // False if it was on already before the last restart, so since when is not known.
     bool sinceS(Fault fault, uint32_t& seconds) const
@@ -461,6 +474,9 @@ class Alerts
     uint64_t mNowMs = 0;
     SensorPhase mSensor = SensorPhase::Waiting;
     bool mGrow = false;
+    bool mWiringDamaged = false;
+    bool mWiringMissing = false;
+    bool mDataDamaged = false;
     bool mSensorFake = false;
     uint32_t mSinceInjectedMs = UINT32_MAX;
     uint32_t mRefills = 0;

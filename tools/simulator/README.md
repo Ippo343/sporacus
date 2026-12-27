@@ -25,8 +25,11 @@ The test scenarios also cut the power (`Simulation::powerCut`): the board then s
 only (needs g++ and Python, nothing to install):
 
 ```
-python tools/simulator/web-server.py [scenario] [--speed 60] [--port 8080] [--static <web folder>]
+python tools/simulator/web-server.py [scenario] [--speed 60] [--port 8080] [--static <web folder>] [--new-box]
 ```
+
+The box's [wiring](../../docs/console.md#wiring) is set. `--new-box` starts without one, as after flashing: nothing
+runs and no grow can start until `wiring_set`.
 
 | Scenario | What it shows |
 |---|---|

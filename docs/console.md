@@ -20,6 +20,7 @@ blank line gets no reply. Lines over 159 characters and non-ASCII bytes are reje
 | `inject fail [1-600 s]` | a failed sensor |
 | `inject off` | back to the real sensor |
 | `clock`, `clock fast <2-600> [yes]`, `clock normal` | the fast clock, below |
+| `wiring`, `wiring set <sensor> <pin> <fans pin> <mister pin> high\|low` | the [wiring](#wiring) |
 | `reboot` | restarts the board |
 
 The climate controller's commands (`climate`, `explain`, `rules`, `grow`, `override`, `refilled`, `settings`,
@@ -34,6 +35,17 @@ The network and clock commands (`wifi`, `name`, `time`, `timezone`) are in [`con
 Requests go through `OutputGuard` and expire on their own. `off` withdraws the console's request; it does not forbid
 the output to anyone else.
 
+## Wiring
+
+`wiring` shows the sensor type, the pins and the relay signal in use (`state` `set`, else `unset` or `damaged` and
+nulls), what is suggested, and what may be chosen. `wiring set dht11 4 5 6 low` saves a wiring and restarts, which
+applies it. `high|low` is the signal that switches a relay **on**; check it with fans and mister unplugged.
+
+Refused: a pin that is not in `allowed_pins` or is used twice; while a grow is on or being finished; on the fast clock.
+Without a wiring (a new box, or damaged data) no pin is driven, `fans on`, `mister on`, `override`, `refilled` and
+`grow start` are refused, and a wiring may be set even with a grow on. `set defaults yes` leaves it alone. Not settable
+from Telegram.
+
 ## Fast clock
 
 `clock fast 60` runs the control logic's time 60 times faster, to check a day of misting and fans in minutes. It needs
@@ -45,7 +57,7 @@ after the box meanwhile; while a grow is being finished it is refused. Without a
   may record what really happens (the clock being set, the order of saved networks).
 - The console takes `inject`, `fans`, `mister`, `override`, `refilled`, `reboot`, `clock` and the plain reads
   (`status`, `sensor`, `outputs`, `climate`, `explain`, `rules`, `grow`, `settings`, `alerts`, `light`, `history`,
-  `wifi`, `name`, `time`, `timezone`, `help`, `banner`); the web app can only read and restart.
+  `wifi`, `name`, `time`, `timezone`, `wiring` without arguments, `help`, `banner`); the web app can only read and restart.
 - `clock normal`, any restart or power cut, or 30 real minutes end it. Each is a restart, so the box goes on from what
   was saved. A power cut meanwhile is reported as one of unknown length, as the history has a gap; for that one mark is
   saved on entering.
@@ -61,6 +73,7 @@ otherwise.
 ## Board tests
 
 **Unplug the mister and the fans until the polarity check has passed:** if the polarity is wrong, "off" is on.
+The harness needs the [wiring](#wiring) set and otherwise stops without touching anything.
 
 ```
 $py = "$env:USERPROFILE\.platformio\penv\Scripts\python.exe"   # it has pyserial

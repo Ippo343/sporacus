@@ -77,6 +77,7 @@ class SimDht11 : public SensorSource
 
     void update(uint32_t nowMs) override
     {
+        if (!connected) return;  // no wiring: the board reads no pin
         mHealth.tick(nowMs);
         if (!mStarted)
         {
@@ -95,6 +96,7 @@ class SimDht11 : public SensorSource
     const SensorReading& reading() const override { return mHealth.reading(); }
     // The next update reads at once: the simulator's page changed something.
     void readNow() { mReadMs -= kReadIntervalMs; }
+    bool connected = true;
 
    private:
     SensorElement& mElement;

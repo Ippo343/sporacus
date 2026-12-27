@@ -97,7 +97,7 @@ class EventRecorder
         for (const Fault fault : {Fault::TooCold, Fault::TooHot, Fault::TooDry})
             setFault(fault, alerts.active(fault), alerts.fake(fault), 0, send);
         held(Fault::CrashLoop, (control.faults & Condition::kCrashLoop) != 0, false);
-        held(Fault::StorageDamaged, (control.faults & Condition::kDamaged) != 0, false);
+        held(Fault::StorageDamaged, control.damage() != 0, false);
     }
 
    private:

@@ -29,7 +29,8 @@ def echo(command, ident, mister=IDLE, grow=False):
     """A board with nothing requested, whatever it is told."""
     return [json.dumps({"ok": True, "id": ident, "fans": IDLE, "mister": mister,
                         "sensor_source": "real", "grow": grow, "fans_override_s": None,
-                        "mister_override_s": None})]
+                        "mister_override_s": None, "state": "set", "sensor": "dht11",
+                        "sensor_pin": 7, "fans_pin": 8, "mister_pin": 9, "relay_on": "low"})]
 
 
 class Fake:
@@ -97,9 +98,9 @@ def setUpModule():
 class FirmwareBoard(Fake):
     """A serial port with the simulated firmware behind it, on the fake clock."""
 
-    def __init__(self, program=None):
+    def __init__(self, program=None, unwired=False):
         super().__init__()
-        self.process = subprocess.Popen([program or SIM], stdin=subprocess.PIPE,
+        self.process = subprocess.Popen([program or SIM] + ["new"] * unwired, stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE)
 
     def step(self, data=b""):
@@ -276,6 +277,30 @@ class Cases(unittest.TestCase):
     def test_a_late_answer_is_not_blamed_on_the_wiring(self):
         self.assertEqual(self.answering_no("fans relay", 700), 2)
         self.assertEqual(self.answering_no("mister relay", 90), 2)
+
+    def test_a_board_without_wiring_is_left_alone_with_a_hint(self):
+        for argv in (["--polarity"], ["banner"]):
+            fake = self.firmware(lambda: FirmwareBoard(unwired=True))
+            lines = []
+            code = run.main(argv, ports=lambda: [BOARD_PORT], opener=lambda port: fake,
+                            out=lines.append, ask=lambda q: "y", clock=fake.clock, sleep=fake.sleep)
+            self.assertEqual(code, 2, lines)
+            self.assertIn("wiring set dht11", "\n".join(lines))
+            self.assertEqual([c for c in fake.sent if " on " in c or c in OFFS], [])
+
+    def test_the_console_sets_the_wiring_of_a_new_box(self):
+        fake = self.firmware(lambda: FirmwareBoard(unwired=True))
+        board = fake.board()
+        board.ok("wiring set dht11 10 11 12 high")
+        fake.sleep(1)
+        wiring = board.ok("wiring")
+        self.assertEqual((wiring["state"], wiring["fans_pin"], wiring["relay_on"]),
+                         ("set", 11, "high"))
+        asked = []
+        run.main(["--polarity"], ports=lambda: [BOARD_PORT], opener=lambda port: fake,
+                 out=lambda line: None, ask=lambda q: asked.append(q) or "y", clock=fake.clock,
+                 sleep=fake.sleep)
+        self.assertIn("GPIO11", "".join(asked))
 
     def climate(self, fake):
         return fake.board().ok("climate")
@@ -722,7 +747,7 @@ class Main(unittest.TestCase):
         fake = Fake()
         answers = iter(["y", "n"])
         self.assertEqual(self.main(["--polarity"], fake=fake, ask=lambda q: next(answers)), 1)
-        self.said("kRelayOnLevel")
+        self.said("wiring set dht11 7 8 9 high")
         self.assertEqual([c for c in fake.sent if c in OFFS][-len(OFFS):],
                          OFFS)
 

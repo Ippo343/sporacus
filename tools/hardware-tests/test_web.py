@@ -116,10 +116,11 @@ class App(unittest.TestCase):
 class Server(unittest.TestCase):
     scenario = "normal"
     speed = 1
+    new_box = False
 
     @classmethod
     def setUpClass(cls):
-        cls.server = web_server.serve(cls.scenario, cls.speed)
+        cls.server = web_server.serve(cls.scenario, cls.speed, new_box=cls.new_box)
 
     @classmethod
     def tearDownClass(cls):
@@ -300,6 +301,26 @@ class Commands(Server):
         client.ok("wifi_remove", ssid="Other", confirm=True)
         client.ok("telegram_off", confirm=True)
         client.ok("restart", confirm=True)
+
+
+class NewBox(Server):
+    new_box = True
+
+    def test_nothing_runs_until_the_wiring_is_set(self):
+        client = self.client()
+        state = client.next_state()
+        self.assertEqual((state["wiring"], state["grow"]["on"], state["sensor"]["state"]),
+                         ("unset", False, "waiting"))
+        self.assertEqual(state["banners"], [])
+        self.assertFalse(client.call("grow_start", name="x")["ok"])
+        wiring = client.ok("wiring")
+        client.ok("wiring_set", confirm=True, relay_on="low", **wiring["suggested"])
+        with self.assertRaises((ConnectionError, OSError)):
+            while True:
+                client.receive()
+        again = self.client()
+        self.assertEqual(again.next_state()["wiring"], "set")
+        again.ok("grow_start", name="x")
 
 
 class BoardCases(Server):

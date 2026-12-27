@@ -3,7 +3,7 @@ behind HTTP and a WebSocket on 127.0.0.1, speaking docs/web-api.md, and at /sim 
 changes the simulated box (control.html). Standard library only; needs g++ on the PATH.
 
     python tools/simulator/web-server.py [scenario] [--speed 60] [--port 8080] [--static <web folder>]
-                                         [--telegram]
+                                         [--telegram] [--new-box]
 """
 
 import argparse
@@ -153,12 +153,13 @@ class Wire:
 class Sim:
     """The one simulator process. A command and its answer are exchanged under the lock."""
 
-    def __init__(self, scenario, speed, telegram=False, fake_port=None):
+    def __init__(self, scenario, speed, telegram=False, fake_port=None, new_box=False):
         self.telegram = telegram
         self.fake_port = fake_port
         self.wire = None
         self.process = subprocess.Popen(
-            [PROGRAM, scenario, str(int(time.time())), str(speed)] + ["telegram"] * telegram,
+            [PROGRAM, scenario, str(int(time.time())), str(speed)]
+            + ["telegram"] * telegram + ["new"] * new_box,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.lock = threading.Lock()
         self.clients = {}
@@ -442,13 +443,14 @@ class Server(http.server.ThreadingHTTPServer):
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "web")
 
 
-def serve(scenario, speed=1, port=0, static=None, telegram=False, fake_port=None):
+def serve(scenario, speed=1, port=0, static=None, telegram=False, fake_port=None,
+          new_box=False):
     """A running server and its simulator, for the tests; port 0 takes a free one. telegram: the
     jobs really go to Telegram, or for the tests to a fake at fake_port on 127.0.0.1."""
     if telegram and speed > TELEGRAM_SPEED:
         raise ValueError("at most %dx with real Telegram" % TELEGRAM_SPEED)
     build()
-    sim = Sim(scenario, speed, telegram, fake_port)
+    sim = Sim(scenario, speed, telegram, fake_port, new_box)
     server = Server(port, sim, static or WEB)
     for run in (server.serve_forever, sim.tick):
         threading.Thread(target=run, daemon=True).start()
@@ -469,10 +471,13 @@ def main():
     parser.add_argument("--static", help="the app's sources, instead of web/")
     parser.add_argument("--telegram", action="store_true",
                         help="really send to Telegram, with the bot token typed into the app")
+    parser.add_argument("--new-box", action="store_true",
+                        help="start without a wiring, as a box fresh from flashing")
     args = parser.parse_args()
     if args.telegram and args.speed > TELEGRAM_SPEED:
         parser.error("at most --speed %d with --telegram" % TELEGRAM_SPEED)
-    server = serve(args.scenario, args.speed, args.port, args.static, args.telegram)
+    server = serve(args.scenario, args.speed, args.port, args.static, args.telegram,
+                   new_box=args.new_box)
     if args.telegram:
         print("Telegram is real: messages go out to %s." % TELEGRAM_HOST)
     print("http://127.0.0.1:%d  (ws://127.0.0.1:%d/ws), Ctrl+C to stop" %

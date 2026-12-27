@@ -18,6 +18,7 @@
 #include "line-reader.h"
 #include "net-console.h"
 #include "telegram-console.h"
+#include "wiring-setup.h"
 
 namespace Console
 {
@@ -43,6 +44,7 @@ struct DeviceInfo
     uint32_t random = 0;  // for a connecting code
     GrowLifecycle* grows = nullptr;
     GrowLifecycle::Now now = {};  // of the grow: the history's boot and uptime
+    WiringStore* wiring = nullptr;
 };
 
 // What the caller has to do, after sending the reply.
@@ -222,7 +224,7 @@ inline const char* status(Call& call)
     else
         call.reply.add(",\"inject_left_s\":%" PRIu32,
                        ceilSeconds(call.control.sensor.leftMs(call.nowMs)));
-    const uint8_t damaged = call.control.faults & Condition::kDamaged;
+    const uint8_t damaged = call.control.damage();
     const Outage& outage = call.control.outage;
     call.reply.add(",\"crashes\":%" PRIu32
                    ",\"crash_loop\":%s,\"storage\":\"%s\",\"outage\":\"%s\"",
@@ -231,7 +233,9 @@ inline const char* status(Call& call)
                    damaged == 0                             ? "ok"
                    : damaged == Condition::kSettingsDamaged ? "settings-lost"
                    : damaged == Condition::kGrowDamaged     ? "grow-lost"
-                                                            : "all-lost",
+                   : damaged == Condition::kWiringDamaged   ? "wiring-lost"
+                   : damaged == Condition::kDamaged         ? "all-lost"
+                                                            : "several-lost",
                    outage.state == OutageState::None      ? "none"
                    : outage.state == OutageState::Unknown ? "unknown"
                                                           : "known");
@@ -295,6 +299,7 @@ inline const char* request(Call& call, Countdown& countdown, uint32_t maxSeconds
         return nullptr;
     }
     if (call.argCount != 2 || !is(call.args[0], "on")) return "expected: on <seconds> | off";
+    if (!call.control.wired) return kNotWired;
     uint32_t seconds = 0;
     if (!parseSeconds(call.args[1], maxSeconds, seconds)) return badSeconds;
     countdown.start(call.nowMs, seconds * 1000);
@@ -431,6 +436,7 @@ inline Explain::Facts facts(const Control& control, const NetCore* net = nullptr
     f.sensor = control.trusted;
     f.outputs = control.outputs();
     f.fast = control.fast.on();
+    f.wired = control.wired;
     f.console = {control.fans.running(), control.mister.running()};
     const Alerts& alerts = control.alerts;
     f.tooCold = alerts.active(Fault::TooCold) && !alerts.fake(Fault::TooCold);
@@ -601,8 +607,7 @@ inline const char* overrideOutput(Call& call)
 inline const char* refilled(Call& call)
 {
     if (call.argCount != 0) return "takes no arguments";
-    call.control.refilled();
-    return nullptr;
+    return call.control.refilled();
 }
 
 inline const char* unitName(SettingUnit unit)
@@ -799,6 +804,27 @@ inline const char* clock(Call& call)
     return nullptr;
 }
 
+inline const char* wiring(Call& call)
+{
+    const char* const usage = "expected: [set <sensor> <pin> <fans pin> <mister pin> high|low]";
+    WiringStore* const store = call.info.wiring;
+    if (store == nullptr) return "no wiring";
+    if (call.argCount == 0)
+    {
+        WiringSetup::describe(*store, call.reply);
+        return nullptr;
+    }
+    if (call.argCount < 5 || call.argCount > 6 || !is(call.args[0], "set")) return usage;
+    uint32_t pins[3] = {kNoPin, kNoPin, kNoPin};  // stays so, and is refused, if not a number
+    for (uint32_t i = 0; i < 3; ++i) TextCodec::number(call.args[2 + i], pins[i]);
+    const char* error =
+        WiringSetup::set(*store, call.control,
+                         WiringSetup::make(call.args[1], pins[0], pins[1], pins[2],
+                                           call.argCount > 5 ? call.args[5] : nullptr));
+    if (error == nullptr) call.action = Action::Reboot;
+    return error;
+}
+
 inline const char* banner(Call& call)
 {
     if (call.argCount != 0) return "takes no arguments";
@@ -849,6 +875,7 @@ constexpr Verb kVerbs[] = {
     {"time", "time [set <unix>]", network<NetConsole::time<Reply>>, 0},
     {"timezone", "timezone [zone]", network<NetConsole::timezone<Reply>>, 0},
     {"telegram", "telegram [token <t> | code | test | commands on|off | off]", telegram},
+    {"wiring", "wiring [set <sensor> <pin> <pin> <pin> high|low]", wiring, 0},
     {"clock", "clock [fast <2-600> [yes] | normal]", clock, 8},
     {"reboot", "reboot", reboot, 0},
 };
