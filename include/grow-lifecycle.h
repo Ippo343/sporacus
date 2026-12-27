@@ -40,6 +40,7 @@ class GrowLifecycle
     {
         if (finishing()) return kFinishing;
         if (mControl.grow) return "a grow is already on";
+        if (!mControl.wired) return kNotWired;
         const size_t length = std::strlen(name);
         if (length >= kGrowNameSize || !validText(name)) return "name must be 1 to 32 characters";
         mControl.faults &= static_cast<uint8_t>(~Condition::kGrowDamaged);  // somebody has said

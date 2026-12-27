@@ -8,6 +8,7 @@ class FakeSensor : public SensorSource
 {
    public:
     explicit FakeSensor(const TrustedRange& trusted) : mTrusted(trusted) {}
+    void trust(const TrustedRange& trusted) { mTrusted = trusted; }  // before the first reading
 
     // A good reading until changed; its time is set by the next update().
     void set(int16_t temperatureTenths, uint16_t humidityTenths)
@@ -29,6 +30,6 @@ class FakeSensor : public SensorSource
     const SensorReading& reading() const override { return mReading; }
 
    private:
-    const TrustedRange mTrusted;
+    TrustedRange mTrusted;
     SensorReading mReading;
 };

@@ -44,11 +44,17 @@ inline const char* title(Fault fault)
     return "Saved data damaged";
 }
 
-// As title(), but in the past once only the clearing time runs.
+// As title(), but in the past once only the clearing time runs, and about the wiring if that is all
+// that is missing.
 inline const char* title(const Alerts& alerts, Fault fault)
 {
     uint32_t leftS;
-    if (!alerts.clearing(fault, leftS)) return title(fault);
+    if (!alerts.clearing(fault, leftS))
+    {
+        const bool unset = fault == Fault::StorageDamaged && alerts.wiringMissing() &&
+                           !alerts.wiringDamaged() && !alerts.dataDamaged();
+        return unset ? "Wiring not set" : title(fault);
+    }
     switch (fault)
     {
         case Fault::SensorFailed:
@@ -187,7 +193,17 @@ inline void problem(Text& out, const Facts& f, Fault fault, bool injected = fals
         case Fault::StorageDamaged:
             break;
     }
-    out.add("Saved settings or the grow could not be read. Please check them.");
+    const bool damaged = f.alerts.wiringDamaged();
+    if (!damaged && !f.alerts.wiringMissing())
+    {
+        out.add("Saved settings or the grow could not be read. Please check them.");
+        return;
+    }
+    out.add(damaged ? "The saved wiring could not be read." : "The wiring is not set.");
+    if (f.alerts.dataDamaged())
+        out.add(" Saved settings or the grow could not be read either, please check them.");
+    out.add(damaged ? " Nothing is switched until the wiring is set again."
+                    : " Nothing is switched until the wiring is set.");
 }
 
 inline void fine(Text& out, const Facts& f, Fault fault)
@@ -267,7 +283,7 @@ inline void message(const Facts& f, const AlertMessage& m, Explain::Text& out)
             }
             return;
         case AlertMessage::Kind::Reminder:
-            out.add("Reminder, %s", title(m.fault));
+            out.add("Reminder, %s", m.test ? title(m.fault) : title(f.alerts, m.fault));
             if (!m.sinceUnknown)
             {
                 out.add(" for ");

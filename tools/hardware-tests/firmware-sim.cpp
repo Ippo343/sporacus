@@ -14,6 +14,7 @@
 #include "mem-store.h"
 #include "persistence.h"
 #include "sim-history.h"
+#include "wiring-setup.h"
 
 namespace
 {
@@ -26,6 +27,7 @@ struct Firmware
 {
     FakeSensor real{kRange};
     Control control{real, kRange};
+    WiringStore wiring{store};
     Persistence persistence{store};
     GrowLifecycle lifecycle{control, persistence, history};
     LineReader reader;
@@ -35,7 +37,9 @@ struct Firmware
 
     Firmware(uint32_t nowMs, const char* reason) : bootMs(nowMs), resetReason(reason)
     {
-        real.set(215, 800);
+        wiring.load();
+        WiringSetup::apply(wiring, control);
+        if (control.wired) real.set(215, 800);
         persistence.restore(control);
     }
 
@@ -59,8 +63,15 @@ struct Firmware
 };
 }  // namespace
 
-int main()
+// Any argument: a new box, without a wiring.
+int main(int argc, char**)
 {
+    if (argc == 1)
+    {
+        Wiring wired;
+        wired.onLevel = 0;
+        WiringStore(store).save(wired);
+    }
     std::unique_ptr<Firmware> board = std::make_unique<Firmware>(0, "power-on");
     std::string step;
     while (std::getline(std::cin, step))
@@ -89,7 +100,8 @@ int main()
                     nullptr,
                     0,
                     &board->lifecycle,
-                    {upMs / 1000, board->net.unixNow(), history.history.boot()}};
+                    {upMs / 1000, board->net.unixNow(), history.history.boot()},
+                    &board->wiring};
                 action = Console::handle(board->reader.line(), upMs, board->control, info, reply,
                                          sizeof(reply));
             }

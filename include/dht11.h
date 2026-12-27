@@ -9,13 +9,34 @@
 
 #include "dht11-decoder.h"
 #include "sensor.h"
+#include "wiring.h"
+
+// When reads are due. It runs on an unwired box too, so that what waits between two reads still
+// gets its turns.
+class ReadPace
+{
+   public:
+    static constexpr uint32_t kIntervalMs = 2000;
+
+    void start(uint32_t nowMs) { mReadMs = nowMs; }
+    bool due(uint32_t nowMs)
+    {
+        if (nowMs - mReadMs < kIntervalMs) return false;
+        mReadMs = nowMs;
+        return true;
+    }
+    // No read is due for `ms`.
+    bool idleFor(uint32_t nowMs, uint32_t ms) const { return nowMs - mReadMs + ms <= kIntervalMs; }
+
+   private:
+    uint32_t mReadMs = 0;  // when the last read began
+};
 
 class Dht11 : public SensorSource
 {
    public:
-    explicit Dht11(uint8_t pin) : mPin(pin), mHealth(Dht11Decoder::kTrustedRange) {}
-
-    void begin(uint32_t nowMs);
+    // Without begin() no pin is touched and it stays waiting.
+    void begin(uint8_t pin, const TrustedRange& trusted, uint32_t nowMs);
     void update(uint32_t nowMs) override;
     const SensorReading& reading() const override { return mHealth.reading(); }
     // No read is running, and none starts for `ms`.
@@ -31,10 +52,10 @@ class Dht11 : public SensorSource
         Capturing,  // released, the interrupt is collecting edges
     };
 
-    const uint8_t mPin;
-    SensorHealth mHealth;
+    uint8_t mPin = kNoPin;
+    SensorHealth mHealth{kSensorTypes[0].trusted};
     Step mStep = Step::Idle;
     uint32_t mStepMs = 0;  // when the current step began
-    uint32_t mReadMs = 0;  // when the last read began
+    ReadPace mPace;
     Dht11Decoder::Error mError = Dht11Decoder::Error::None;
 };

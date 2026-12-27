@@ -4,7 +4,6 @@
 
 namespace
 {
-constexpr uint32_t kReadIntervalMs = 2000;
 constexpr uint32_t kStartLowMs = 20;  // at least 18
 constexpr uint32_t kFrameMs = 10;     // a frame is over in 5
 
@@ -18,27 +17,34 @@ void IRAM_ATTR onFallingEdge()
 }
 }  // namespace
 
-void Dht11::begin(uint32_t nowMs)
+void Dht11::begin(uint8_t pin, const TrustedRange& trusted, uint32_t nowMs)
 {
+    mPin = pin;
+    mHealth.trust(trusted);
     pinMode(mPin, OUTPUT_OPEN_DRAIN | PULLUP);
     digitalWrite(mPin, HIGH);  // released
-    mReadMs = nowMs;           // the sensor needs a moment after power-up
+    mPace.start(nowMs);        // the sensor needs a moment after power-up
 }
 
 bool Dht11::idleFor(uint32_t nowMs, uint32_t ms) const
 {
-    return mStep == Step::Idle && nowMs - mReadMs + ms <= kReadIntervalMs;
+    return mStep == Step::Idle && mPace.idleFor(nowMs, ms);
 }
 
 void Dht11::update(uint32_t nowMs)
 {
+    if (mPin == kNoPin)
+    {
+        mPace.due(nowMs);
+        return;
+    }
     mHealth.tick(nowMs);
     switch (mStep)
     {
         case Step::Idle:
-            if (nowMs - mReadMs < kReadIntervalMs) return;
+            if (!mPace.due(nowMs)) return;
             digitalWrite(mPin, LOW);
-            mReadMs = mStepMs = nowMs;
+            mStepMs = nowMs;
             mStep = Step::Starting;
             return;
         case Step::Starting:
