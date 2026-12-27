@@ -165,6 +165,8 @@
             }
         }, UI.heading('Start a grow'), UI.muted('It starts now. Fans and mister begin to work.'), name.node, startError,
             startButton);
+        const unwiredCard = UI.card(null, UI.heading('Start a grow'), UI.muted('Set up the wiring first. Until then fans and mister stay off.'),
+            UI.link('#hardware', 'Open Hardware', { class: 'btn green' }));
         // Finishing
         const stepText = h('div'), progress = h('progress', { max: 3, 'aria-label': 'Finishing' });
         const finishing = UI.card(null, UI.heading('Finishing the grow'), stepText, progress, UI.muted('The report is saved first, then the data is cleared. You can leave this page.'));
@@ -202,7 +204,7 @@
 
         const page = {
             nav: 'grow',
-            el: [problem, startCard, finishing, currentBox, past.el],
+            el: [problem, startCard, unwiredCard, finishing, currentBox, past.el],
             title: () => app.state.grow.on && app.state.grow.name || 'Grow',
             sub: () => {
                 const grow = app.state.grow;
@@ -216,7 +218,9 @@
                 const grow = state.grow;
                 problem.hidden = !grow.error || !grow.on;
                 text(problem, grow.error ? 'Finishing failed: ' + grow.error : '');
-                startCard.hidden = grow.on || grow.finishing;
+                const idle = !grow.on && !grow.finishing;
+                startCard.hidden = !idle || state.wiring !== 'set';
+                unwiredCard.hidden = !idle || state.wiring === 'set';
                 finishing.hidden = !grow.finishing;
                 currentBox.hidden = !grow.on || grow.finishing;
                 if (grow.finishing) {

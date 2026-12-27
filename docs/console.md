@@ -44,7 +44,7 @@ applies it. `high|low` is the signal that switches a relay **on**; check it with
 Refused: a pin that is not in `allowed_pins` or is used twice; while a grow is on or being finished; on the fast clock.
 Without a wiring (a new box, or damaged data) no pin is driven, `fans on`, `mister on`, `override`, `refilled` and
 `grow start` are refused, and a wiring may be set even with a grow on. `set defaults yes` leaves it alone. Not settable
-from Telegram.
+from Telegram. The web app sets it on its Hardware page, under Settings.
 
 ## Fast clock
 

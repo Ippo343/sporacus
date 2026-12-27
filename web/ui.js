@@ -37,6 +37,7 @@ const UI = (() => {
         hand: ['M8 13V6a1.5 1.5 0 0 1 3 0v5-6a1.5 1.5 0 0 1 3 0v6-4a1.5 1.5 0 0 1 3 0v8c0 3.5-2 6-5.5 6S7 19 5 14c-.5-1.500 1.5-2 3 1'],
         check: ['M4 13l5 5L20 7'], bolt: ['M13 3L5 14h6l-1 7 8-11h-6z'],
         power: ['M12 3v8M7 6.500a8 8 0 1 0 10 0'], clock: [[12, 12, 9], 'M12 7v5l3 2'],
+        chip: ['M7 7h10v10H7z', 'M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4'],
         note: ['M6 3h9l4 4v14H6zM9 11h6M9 15h6']
     };
     function icon(name, size = 22, color = 'currentColor') {

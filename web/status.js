@@ -82,6 +82,7 @@
                 overridden = !!o.override;
                 text(title, name + ': ' + (paused ? 'paused' : o.on ? 'on' : 'off'));
                 text(why, state.status[output]);
+                button.disabled = state.wiring !== 'set';
                 text(button, overridden ? 'Back to auto' : 'Override');
                 button.setAttribute('aria-label', (overridden ? 'Back to automatic: ' : 'Override the ') + name.toLowerCase());
             }
@@ -155,6 +156,8 @@
         const hum = reading('Humidity', 'blue'), temp = reading('Temperature', 'orange');
         const startCard = UI.card(null, UI.heading('Start a grow'), UI.muted('Fans and mister stay off until you do.'),
             UI.link('#grow', 'Start a grow', { class: 'btn green' }));
+        const wireTitle = h('h2'), wireWhy = UI.muted('');
+        const wireCard = UI.card(null, wireTitle, wireWhy, UI.link('#hardware', 'Open Hardware', { class: 'btn green' }));
         const say = h('h2', { class: 'say' }), why = h('div', { class: 'why' }), next = h('div', { class: 'muted' });
         const explain = UI.card({ class: 'explain' }, h('div', null, say, why, next),
             UI.link('#rules', ['How Sporacus decides', icon('go', 18)], { class: 'rulelink' }));
@@ -170,19 +173,21 @@
         }
         const page = {
             nav: 'status',
-            el: [banners, h('div', { class: 'grid2 gap12' }, hum.el, temp.el), startCard, explain, mini.el, fans.el, mister.el],
+            el: [banners, wireCard, h('div', { class: 'grid2 gap12' }, hum.el, temp.el), startCard, explain, mini.el, fans.el, mister.el],
             title: () => app.state.grow.on && app.state.grow.name || 'Sporacus',
             sub: growLine,
             reload: () => mini.load(),
             data(what) { if (what === 'settings') page.update(app.state); },
             update(state) {
                 const sensor = state.sensor, grow = state.grow;
+                const wired = state.wiring === 'set';
                 const signature = JSON.stringify(state.banners);
                 if (signature !== shown) { shown = signature; fill(banners, state.banners.map(banner)); }
                 const target = app.defs.target ? app.defs.target.value : null;
                 if (sensor.state !== 'ok') {
-                    hum.set('–', '', sensor.state === 'failed' ? 'Sensor not answering' : 'Waiting for the sensor');
-                    temp.set('–', '', sensor.state === 'failed' ? 'Sensor not answering' : 'Waiting for the sensor');
+                    const note = !wired ? 'Wiring not set' : sensor.state === 'failed' ? 'Sensor not answering' : 'Waiting for the sensor';
+                    hum.set('–', '', note);
+                    temp.set('–', '', note);
                 } else {
                     // Against the limits themselves: the alert only comes after minutes.
                     const tone = Lib.humidityTone(sensor, app.defs, grow.on);
@@ -197,7 +202,11 @@
                     temp.set(String(Math.round(sensor.temperature_c)), ' °C', Lib.temperatureWords(sensor, app.defs, grow.on),
                         Lib.temperatureTone(sensor, app.defs, grow.on));
                 }
-                show(startCard, !grow.on);
+                show(wireCard, !wired);
+                text(wireTitle, state.wiring === 'damaged' ? 'Set the wiring again' : 'Set up the wiring');
+                text(wireWhy, state.wiring === 'damaged' ? 'Choose the pins and the relay signal again on the Hardware page.'
+                    : 'Tell Sporacus which pins the sensor, fans and mister use. Nothing is switched until you do.');
+                show(startCard, wired && !grow.on);
                 text(say, state.status.say);
                 text(why, state.status.why);
                 text(next, state.status.next);
