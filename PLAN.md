@@ -532,6 +532,15 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
 - **The live Telegram status starts with `/live`**, instead of appearing in the group by itself. It also ends when Telegram commands are switched
   off (nobody could stop it then) or when the group gets a new id.
 
+**Public release** (the user, 2026-12-27: goal "open sourced with MIT license, usable by a tech-savvy user without any rebuild", with a short user
+manual in the README; "don't block on me"):
+
+- **This repository goes public with its history (decided).** The user is fine with the email address in the commits. The history was searched for secrets:
+  only made-up test values.
+- **The Hardware page is merged without the user's sign-off** once it matches the look of the approved pages; screenshots are left for them.
+- **Ready-made firmware is published as a pre-release, marked untested on a real board**, until the bench test and dry run are done. The alternative
+  was to hold the release until then.
+
 ### Simulator findings, for the user to decide
 
 From simulated weeks with guessed box and sensor constants. Nothing was changed.
