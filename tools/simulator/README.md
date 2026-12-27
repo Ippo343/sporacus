@@ -29,7 +29,8 @@ python tools/simulator/web-server.py [scenario] [--speed 60] [--port 8080] [--st
 ```
 
 The box's [wiring](../../docs/console.md#wiring) is set. `--new-box` starts without one, as after flashing: nothing
-runs and no grow can start until `wiring_set`.
+runs and no grow can start until `wiring_set`, on the app's Hardware page. `POST /sim/set` with
+`{"wiring":"damaged"}` spoils the saved wiring and restarts the box.
 
 | Scenario | What it shows |
 |---|---|
