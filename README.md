@@ -12,9 +12,9 @@ what happened, and is run from your phone.
 - **No account and no cloud.** It keeps working without WiFi and picks up the grow by itself after a power cut.
 
 <p>
-<img src="docs/images/status.png" width="230" alt="Status page: humidity, temperature, what the box is doing and why">
-<img src="docs/images/history.png" width="230" alt="History page: charts and events of a grow">
-<img src="docs/images/hardware.png" width="230" alt="Hardware page: sensor, pins and relay signal">
+<img src="docs/images/status.png" width="230" align="top" alt="Status page: humidity, temperature, what the box is doing and why">
+<img src="docs/images/history.png" width="230" align="top" alt="History page: charts and events of a grow">
+<img src="docs/images/hardware.png" width="230" align="top" alt="Hardware page: sensor, pins and relay signal">
 </p>
 
 > [!WARNING]
