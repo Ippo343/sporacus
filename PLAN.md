@@ -1,7 +1,7 @@
 # Sporacus: plan
 
 Status 2026-12-27: the software for our own box is complete, and nothing has run on real hardware yet. Hardware tests start in a few days: the
-bench test and the dry run (section 8, steps 4 and 5). Being prepared for a public release (section 8, step 6), starting with the wiring settings. Also left: the questions to the user in section 9. Items marked **(proposed)** have not been agreed yet; everything else has.
+bench test and the dry run (section 8, steps 4 and 5). Published as open source with ready-made firmware, as a pre-release (section 8, step 6). Also left: the questions to the user in section 9. Items marked **(proposed)** have not been agreed yet; everything else has.
 
 ## 1. Scope
 
@@ -348,7 +348,7 @@ Flashing new firmware over USB leaves the history intact as long as this layout 
 | `/prep-pr` scripts, `AGENTS.md` structure, on-board test harness | `/prep-pr` review checklist and test commands | `/release` |
 
 - **New standalone repository, locally and on GitHub**, copying files rather than sharing a library: andromeda's web
-  layer is tied to its render loop and OTA. Private until the public release (section 8, step 6).
+  layer is tied to its render loop and OTA. Public since 2026-12-27.
 - Same pinned toolchain: PlatformIO, Arduino core 3.3.12, C++17.
 - **Simulator:** a simple box model (mist raises humidity, vents pull it toward room level) with sped-up time, so
   days of control can be watched in minutes.
@@ -432,14 +432,15 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 4. First bench test, with fans and mister unplugged: relay signal, sensor, on-board tests, everything above. Decided
    2026-12-26: write all the software first, debug on hardware afterwards. Until then every PR says what is untested.
 5. Run on the real box without mushrooms for a few days and tune.
-6. **First public release**, wanted by the user 2026-12-27. Before the bench test:
-   - Wiring settings (section 2): first the core, console and web interface (**done 2026-12-27**), then the Hardware page (**built 2026-12-27**; its look awaits the user's approval).
-   - MIT license instead of GPL-3, with a notice for the two LGPL-3 web server libraries. Check where the time zone table came from.
-   - A real README and a build guide: parts, wiring diagram, box layout, flashing, first start, WiFi, Telegram, limits and safety.
+6. **First public release**, the user's goal of 2026-12-27: open source under MIT, usable without building anything, with a short user manual.
+   - Wiring settings (section 2): core, console and web interface, then the Hardware page.
+   - MIT license, with notices for the libraries in the firmware (`THIRD-PARTY.md`). The time zone table was written for andromeda from public rules.
+   - `README.md` is the user manual.
+   - Ready-made firmware (`docs/releasing.md`): one file for a new board, one for updating, flashed from the browser with Espressif's own page.
+   - `v0.1.0-beta.1` is a pre-release, marked untested on a real board.
 
-   After the bench test and dry run: photos and confirmed values, check the history for secrets, tag `v0.1.0`, publish. Open: make this repository public (the
-   commits show the user's email) or start a new one; temperature limits that suit other species. Nice to have: tests on GitHub, a changelog, a
-   contributing guide, an SHT31/SHT4x driver. Not planned: a web installer.
+   After the bench test and dry run: photos and confirmed values in the README, then `v0.1.0`. Open: temperature limits that suit other species. Nice to
+   have: tests on GitHub, a changelog, a contributing guide, an SHT31/SHT4x driver, a web installer of our own.
 
 Agreed 2026-12-26 for unattended work: the simulator's findings about default numbers are reported, not applied. Usage may be used up.
 
@@ -531,6 +532,18 @@ Choices the coordinator made without the user, to be confirmed or changed. Each 
 
 - **The live Telegram status starts with `/live`**, instead of appearing in the group by itself. It also ends when Telegram commands are switched
   off (nobody could stop it then) or when the group gets a new id.
+
+**Public release** (the user, 2026-12-27: goal "open sourced with MIT license, usable by a tech-savvy user without any rebuild", with a short user
+manual in the README; "don't block on me"):
+
+- **This repository goes public with its history (decided).** The user is fine with the email address in the commits. The history was searched for secrets:
+  only made-up test values.
+- **The Hardware page is merged without the user's sign-off** once it matches the look of the approved pages; screenshots are left for them.
+- **Ready-made firmware is published as a pre-release, marked untested on a real board**, until the bench test and dry run are done. The alternative
+  was to hold the release until then.
+- **The third review still found a medium problem** in the Hardware page: Cancel during a slow check still saved and restarted. The rule says stop and split,
+  so the wiring part, found clean, was merged on its own and the fix became its own small task with its own review.
+- The species in the tests' grow names are made up.
 
 ### Simulator findings, for the user to decide
 
