@@ -1,7 +1,7 @@
 # Sporacus: plan
 
-Status 2026-12-26: the software is complete, and nothing has run on real hardware yet. Hardware tests start in a couple of days: the bench test
-and the dry run (section 8, steps 4 and 5). Also left: the questions to the user in section 9. Items marked **(proposed)** have not been agreed yet; everything else has.
+Status 2026-12-27: the software for our own box is complete, and nothing has run on real hardware yet. Hardware tests start in a few days: the
+bench test and the dry run (section 8, steps 4 and 5). Being prepared for a public release (section 8, step 6), starting with the wiring settings. Also left: the questions to the user in section 9. Items marked **(proposed)** have not been agreed yet; everything else has.
 
 ## 1. Scope
 
@@ -110,6 +110,23 @@ Fans and mister stay off until a grow is started. Live readings and manual overr
   from the console. **(split proposed)**
 - "Longest mist run" and rest are settings too, but `OutputGuard`'s absolute limits (120 s, 10 s) are fixed in code on
   purpose. A change during a run or rest can only make that one stricter.
+
+### Wiring
+
+Agreed 2026-12-27, so that others can use the box without editing code. The **Hardware** page in the app and the USB console set:
+
+- the pins of the sensor, the fans' relay and the mister's relay, and whether a relay switches on with a high or a low signal
+- the sensor type: only the DHT11 for now. Each type brings its own trusted range.
+
+Rules:
+
+- **A new box drives no pin until its wiring has been confirmed once**, so a wrong guess can't switch on a mister. Sensor 4, fans 5 and mister 6 are
+  filled in as suggestions; the relay signal has no suggestion. Until then the app says so, and no grow can start.
+- Saved on the board and applied by a restart, which saving triggers.
+- Only pins that are safe on the ESP32-S3-Zero are accepted, each used once. Not those for boot mode, USB, flash or the status light.
+- Refused while a grow is on, unless the wiring is unset or damaged: then nothing runs anyway. **(proposed)**
+- Damaged wiring data counts as not set: relays untouched, a fault shown. It is never replaced by the suggestions. **(proposed)**
+- "Reset settings" leaves the wiring alone, like WiFi. Not settable from Telegram. **(proposed)**
 
 ### After a power cut
 
@@ -264,7 +281,7 @@ web app <--> WebSocket commands + state broadcast
 ### God mode
 
 Andromeda's USB serial console (one JSON object per line) and its Python harness that runs tests on the real board.
-Always compiled in: there are no public releases, and it needs a USB cable.
+Always compiled in, also in public releases: it needs a USB cable.
 
 - **Fake sensor:** any reading, or a dead, stuck or out-of-range sensor.
 - **Fast clock** for the control logic, to check a day of cycles in minutes. Needs a fake sensor reading. While it runs both relays stay off and nothing is
@@ -331,7 +348,7 @@ Flashing new firmware over USB leaves the history intact as long as this layout 
 | `/prep-pr` scripts, `AGENTS.md` structure, on-board test harness | `/prep-pr` review checklist and test commands | `/release` |
 
 - **New standalone repository, locally and on GitHub**, copying files rather than sharing a library: andromeda's web
-  layer is tied to its render loop and OTA. Private, like `andromeda-dev`. **(visibility proposed)**
+  layer is tied to its render loop and OTA. Private until the public release (section 8, step 6).
 - Same pinned toolchain: PlatformIO, Arduino core 3.3.12, C++17.
 - **Simulator:** a simple box model (mist raises humidity, vents pull it toward room level) with sped-up time, so
   days of control can be watched in minutes.
@@ -390,7 +407,7 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 
 1. ~~Project name~~: Sporacus ("No, I'm Sporacus!"), successor to "Henry Il Selvaggio".
 2. ~~Starting values for alert limits~~: agreed, see Alerts.
-3. Relay signal: unknown whether high or low means on. One setting in the code; first bench test with fans and mister
+3. Relay signal: unknown whether high or low means on. Set on the Hardware page; first bench test with fans and mister
    unplugged. Also, at power-up: some level shifters pull their inputs high, which could switch a relay on for a moment while the
    board boots. Check on the bench.
 4. Layout of the box, to check with a fog test: intake fan high on one side, exhaust fan low on the opposite side, mister
@@ -415,6 +432,14 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
 4. First bench test, with fans and mister unplugged: relay signal, sensor, on-board tests, everything above. Decided
    2026-12-26: write all the software first, debug on hardware afterwards. Until then every PR says what is untested.
 5. Run on the real box without mushrooms for a few days and tune.
+6. **First public release**, wanted by the user 2026-12-27. Before the bench test:
+   - Wiring settings (section 2): first the core, console and web interface, then the Hardware page, whose look the user approves.
+   - MIT license instead of GPL-3, with a notice for the two LGPL-3 web server libraries. Check where the time zone table came from.
+   - A real README and a build guide: parts, wiring diagram, box layout, flashing, first start, WiFi, Telegram, limits and safety.
+
+   After the bench test and dry run: photos and confirmed values, check the history for secrets, tag `v0.1.0`, publish. Open: make this repository public (the
+   commits show the user's email) or start a new one; temperature limits that suit other species. Nice to have: tests on GitHub, a changelog, a
+   contributing guide, an SHT31/SHT4x driver. Not planned: a web installer.
 
 Agreed 2026-12-26 for unattended work: the simulator's findings about default numbers are reported, not applied. Usage may be used up.
 
