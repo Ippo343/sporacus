@@ -267,13 +267,13 @@ class Pages : public AsyncWebHandler
 WebApi::Now apiNow(const WebServer::Pass& pass) { return {pass.nowMs, esp_random(), pass.grow}; }
 }  // namespace
 
-void WebServer::begin(Control& box, GrowLifecycle& lifecycle)
+void WebServer::begin(Control& box, GrowLifecycle& lifecycle, WiringStore& wiring)
 {
     control = &box;
     grows = &lifecycle;
     lock = xSemaphoreCreateMutex();
-    api.emplace(
-        WebApi::Env{box, Net::core(), TelegramTask::core(), lifecycle, HistoryTask::port()});
+    api.emplace(WebApi::Env{box, Net::core(), TelegramTask::core(), lifecycle, HistoryTask::port(),
+                            wiring});
     state.emplace();
     socket.setFilter(mayOpenSocket);
     socket.onEvent(onSocket);

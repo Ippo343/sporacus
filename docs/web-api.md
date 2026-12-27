@@ -42,6 +42,7 @@ Sent once a second and soon after any command, unasked. `{"type":"state", ...}`:
 | Field | Content |
 |---|---|
 | `version`, `uptime_s`, `time`, `utc_offset_s` | firmware, running time, clock |
+| `wiring` | `set`, `unset` or `damaged`. Unless set, no pin is driven, the sensor stays `waiting`, and override, `refilled` and `grow_start` are refused |
 | `sensor` | `state` waiting/ok/failed, `humidity`, `temperature_c`, `range` below/within/above (or null), `trusted_min`, `trusted_max`, `fake` |
 | `fans`, `mister` | `on` (the relay), `guard`, `reason`, `override`: null or `{on, left_s}` |
 | `status` | `say`, `why`, `next`, `fans`, `mister` (texts), `band`, `check_in_s`, `fresh_in_s`, `pulse_left_s`, `tank_empty` |
@@ -59,6 +60,7 @@ Lists that do not fit one reply have `next` (or `before`): send the request agai
 |---|---|---|
 | `settings` | `from?` | `settings[]`: `name`, `group`, `unit`, `value`, `default`, `min`, `max`, `step`, `meaning`; `next` |
 | `rules` | `section?` (0) | `sections`, `title`, `items[]`: `kind` text/bullet/band, `text`; a band also `name`, `does`, `now` |
+| `wiring` | | `state`; `sensor`, `sensor_pin`, `fans_pin`, `mister_pin`, `relay_on` high/low (null unless set); `suggested` (the first four); `sensors[]`, `allowed_pins[]` |
 | `wifi` | | `state`, `ap`, `network`, `ip`, `rssi`, `next_try_s`, `held`, `saved[]` (`ssid`, `open`, `failed`), `scanning`, `found` (null or `ssid`, `rssi`, `open`) |
 | `history` | see below | |
 | `events` | `filter?` all/faults/yours, `before?` | `events[]` newest first, `before` |
@@ -142,6 +144,7 @@ Those marked ! need `"confirm":true`.
 | `telegram_commands` | `on` |
 | `telegram_off` ! | |
 | `alert_test` | `fault`, `seconds?` (60), or `off:true` |
+| `wiring_set` ! | `sensor`, `sensor_pin`, `fans_pin`, `mister_pin`, `relay_on` high/low. Saves, then restarts. [Guards](console.md#wiring) |
 | `restart` ! | |
 
 Passwords and the token go in and never come out.

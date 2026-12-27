@@ -29,7 +29,7 @@ struct Web
     NetCore net;
     Telegram telegram;
     EventRecorder events;
-    WebApi api{{board.control, net, &telegram, board.lifecycle, board}};
+    WebApi api{{board.control, net, &telegram, board.lifecycle, board, board.wiring}};
     std::string seen;  // every reply and state
     bool restart = false;
 
@@ -561,7 +561,7 @@ TEST(without_a_clock_a_span_is_of_this_boot_alone)
     GrowRig::Board board{*media, power};
     for (uint32_t i = 0; i < 20; ++i) board.step(5);
     NetCore net;
-    WebApi api{{board.control, net, nullptr, board.lifecycle, board}};
+    WebApi api{{board.control, net, nullptr, board.lifecycle, board, board.wiring}};
     std::string message = "{\"cmd\":\"history\",\"span\":3600}";
     const WebApi::Now now{0, 0, board.now()};
     api.handle(1, &message[0], now);

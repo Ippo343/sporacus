@@ -31,6 +31,7 @@ class WebApi
         Telegram* telegram;
         GrowLifecycle& grows;
         HistoryPort& history;
+        WiringStore& wiring;
     };
 
     struct Now
@@ -191,7 +192,8 @@ class WebApi
     const char* run(const char* cmd, const WebRequest& r)
     {
         Control& control = mEnv.control;
-        for (const char* key : {"text", "note", "next", "tier", "filter", "before", "part"})
+        for (const char* key :
+             {"text", "note", "next", "tier", "filter", "before", "part", "sensor", "relay_on"})
             if (r.has(key) && r.text(key) == nullptr) return "that field must be text";
         // Reads.
         if (is(cmd, "settings"))
@@ -207,6 +209,11 @@ class WebApi
             return WebData::rules(Console::detail::facts(control, &mEnv.net), section, mOut);
         }
         if (is(cmd, "wifi")) return WebData::wifi(mEnv.net, mOut);
+        if (is(cmd, "wiring"))
+        {
+            WiringSetup::describe(mEnv.wiring, mOut);
+            return nullptr;
+        }
         if (is(cmd, "diary"))
         {
             uint32_t after = 0;
@@ -245,11 +252,7 @@ class WebApi
             return "test on a fast clock: nothing can be changed until it restarts";
         if (is(cmd, "set")) return set(r);
         if (is(cmd, "override")) return overrideOutput(r);
-        if (is(cmd, "refilled"))
-        {
-            control.refilled();
-            return nullptr;
-        }
+        if (is(cmd, "refilled")) return control.refilled();
         if (is(cmd, "factory_reset"))
         {
             const char* confirm = r.text("confirm");
@@ -264,6 +267,7 @@ class WebApi
             mAction = Action::Restart;
             return nullptr;
         }
+        if (is(cmd, "wiring_set")) return wiringSet(r);
 
         // The grow.
         if (is(cmd, "grow_start"))
@@ -386,6 +390,20 @@ class WebApi
             return nullptr;
         }
         return "unknown command";
+    }
+
+    const char* wiringSet(const WebRequest& r)
+    {
+        if (!r.isTrue("confirm")) return kConfirm;
+        uint32_t pins[3] = {kNoPin, kNoPin, kNoPin};  // stays so, and is refused, if not a number
+        r.number("sensor_pin", pins[0]);
+        r.number("fans_pin", pins[1]);
+        r.number("mister_pin", pins[2]);
+        const char* error = WiringSetup::set(
+            mEnv.wiring, mEnv.control,
+            WiringSetup::make(r.text("sensor"), pins[0], pins[1], pins[2], r.text("relay_on")));
+        if (error == nullptr) mAction = Action::Restart;
+        return error;
     }
 
     const char* set(const WebRequest& r)

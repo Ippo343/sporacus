@@ -229,7 +229,7 @@ void setup()
     HistoryTask::begin(static_cast<uint8_t>(esp_reset_reason()));
     Net::begin();  // takes a while; the outputs are already off
     TelegramTask::begin();
-    WebServer::begin(control, grows);
+    WebServer::begin(control, grows, wiring);
 }
 
 void loop()

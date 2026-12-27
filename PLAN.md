@@ -433,7 +433,7 @@ Clickable, phone-sized pages with made-up data, starting from andromeda's look:
    2026-12-26: write all the software first, debug on hardware afterwards. Until then every PR says what is untested.
 5. Run on the real box without mushrooms for a few days and tune.
 6. **First public release**, wanted by the user 2026-12-27. Before the bench test:
-   - Wiring settings (section 2): first the core, console and web interface, then the Hardware page, whose look the user approves.
+   - Wiring settings (section 2): first the core, console and web interface (**done 2026-12-27**), then the Hardware page, whose look the user approves.
    - MIT license instead of GPL-3, with a notice for the two LGPL-3 web server libraries. Check where the time zone table came from.
    - A real README and a build guide: parts, wiring diagram, box layout, flashing, first start, WiFi, Telegram, limits and safety.
 

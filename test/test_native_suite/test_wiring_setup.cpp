@@ -1,5 +1,6 @@
 #include <unity.h>
 
+#include <memory>
 #include <string>
 
 #define TEST_SUITE_NAME "test_wiring_setup"
@@ -8,6 +9,8 @@
 #include "console.h"
 #include "dht11.h"
 #include "status-light.h"
+#include "web-api.h"
+#include "web-state.h"
 
 namespace
 {
@@ -351,4 +354,83 @@ TEST(test_wiring_setup_resetting_the_settings_leaves_it)
     rig.reboot();
     TEST_ASSERT_TRUE(rig.control().wired);
     TEST_ASSERT_EQUAL_UINT8(8, rig.board->wiring.wiring().fansPin);
+}
+
+namespace
+{
+// The web app's side of the same board.
+std::string web(Rig& rig, std::string message, bool& restart)
+{
+    static std::unique_ptr<WebApi> api;
+    api = std::make_unique<WebApi>(WebApi::Env{
+        rig.control(), rig.net, nullptr, rig.board->lifecycle, *rig.board, rig.board->wiring});
+    restart = api->handle(1, &message[0], {rig.board->uptimeS * 1000, 0, rig.board->now()}) ==
+              WebApi::Action::Restart;
+    const std::string reply = api->reply();
+    rig.board->step();
+    return reply;
+}
+
+std::string wiringSet(const char* pins, const char* more = ",\"confirm\":true")
+{
+    return std::string("{\"cmd\":\"wiring_set\",\"sensor\":\"dht11\",") + pins + more + "}";
+}
+
+std::string state(Rig& rig)
+{
+    static WebState builder;
+    char out[WebState::kSize];
+    builder.build({rig.control(), rig.net, nullptr, rig.board->lifecycle, "v9"}, 0,
+                  rig.board->now(), out, sizeof(out));
+    return out;
+}
+
+constexpr const char* kPins =
+    "\"sensor_pin\":7,\"fans_pin\":8,\"mister_pin\":9,\"relay_on\":\"high\"";
+}  // namespace
+
+TEST(test_wiring_setup_the_web_reads_and_sets_it_by_the_same_rules)
+{
+    Rig rig;
+    bool restart = false;
+    TEST_ASSERT_TRUE(has(state(rig), "\"wiring\":\"unset\""));
+    TEST_ASSERT_TRUE(
+        has(web(rig, "{\"cmd\":\"wiring\"}", restart), "\"state\":\"unset\",\"sensor\":null"));
+    TEST_ASSERT_TRUE(has(web(rig, "{\"cmd\":\"grow_start\",\"name\":\"test\"}", restart),
+                         "the wiring is not set"));
+    TEST_ASSERT_TRUE(has(web(rig,
+                             "{\"cmd\":\"override\",\"output\":\"fans\",\"mode\":\"on\","
+                             "\"seconds\":10}",
+                             restart),
+                         "the wiring is not set"));
+
+    TEST_ASSERT_TRUE(has(web(rig, wiringSet(kPins, ""), restart), "confirm"));
+    TEST_ASSERT_FALSE(restart);
+    TEST_ASSERT_TRUE(has(web(rig,
+                             wiringSet("\"sensor_pin\":7,\"fans_pin\":7,\"mister_pin\":9,"
+                                       "\"relay_on\":\"high\""),
+                             restart),
+                         "only once"));
+    TEST_ASSERT_TRUE(
+        has(web(rig, wiringSet("\"sensor_pin\":7,\"relay_on\":1"), restart), "must be text"));
+    TEST_ASSERT_TRUE(has(web(rig, wiringSet("\"sensor_pin\":7"), restart), "the fans' pin"));
+    TEST_ASSERT_FALSE(restart);
+    TEST_ASSERT_TRUE(has(web(rig, wiringSet(kPins), restart), "\"ok\":true"));
+    TEST_ASSERT_TRUE(restart);
+
+    TEST_ASSERT_TRUE(has(web(rig, "{\"cmd\":\"refilled\"}", restart), "the wiring is not set"));
+
+    rig.reboot();
+    TEST_ASSERT_TRUE(has(state(rig), "\"wiring\":\"set\""));
+    TEST_ASSERT_TRUE(
+        has(web(rig, "{\"cmd\":\"wiring\"}", restart), "\"mister_pin\":9,\"relay_on\":\"high\""));
+    TEST_ASSERT_TRUE(rig.ok("grow start test"));
+    TEST_ASSERT_TRUE(has(web(rig, wiringSet(kPins), restart), "a grow is on"));
+    TEST_ASSERT_FALSE(restart);
+
+    rig.damage();
+    rig.reboot();
+    TEST_ASSERT_TRUE(has(state(rig), "\"wiring\":\"damaged\""));
+    TEST_ASSERT_TRUE(has(web(rig, wiringSet(kPins), restart), "\"ok\":true"));
+    TEST_ASSERT_TRUE(restart);
 }

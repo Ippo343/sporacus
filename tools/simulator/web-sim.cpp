@@ -100,7 +100,8 @@ struct World
     bool wifiLost = false;
     const char* sensor = "auto";  // as chosen on the control page
     bool realTelegram = false;
-    uint32_t jobs = 0;  // given out, so that no reply from before a restart is taken
+    bool newBox = false;  // without a wiring
+    uint32_t jobs = 0;    // given out, so that no reply from before a restart is taken
     // What the board keeps in flash and this model does not.
     WifiNetworks networks;
     std::string name, zone;
@@ -115,6 +116,7 @@ class Sim : public HistoryPort
     {
         mHistory.mount(0);
         mGrows.window(false);
+        wire();
         mKeeper.begin(mControl, mWorld.crashNote, false, false, powerLost);
         mTelegram.load(mStore);
         mNet.networks = world.networks;
@@ -144,6 +146,13 @@ class Sim : public HistoryPort
         mBox.room = which == "dry" ? AirState{30, 21} : AirState{55, 21};
         mWorld.unixMs =
             1000ULL * (unixNow - scenario.hours * 3600 - (which == "reports" ? 6 * 86400 : 0));
+        if (!world.newBox)
+        {
+            Wiring wired;
+            wired.onLevel = 0;
+            mWiring.save(wired);
+        }
+        wire();
         mKeeper.begin(mControl, mWorld.crashNote, false, false, false);
         mTelegram.load(mStore);
         if (which != "wifi-setup")
@@ -386,6 +395,13 @@ class Sim : public HistoryPort
     }
 
    private:
+    void wire()
+    {
+        mWiring.load();
+        WiringSetup::apply(mWiring, mControl);
+        mSensor.connected = mControl.wired;
+    }
+
     uint32_t millis() const { return static_cast<uint32_t>(mMs); }
     uint32_t uptimeS() const { return static_cast<uint32_t>(mMs / 1000); }
     GrowLifecycle::Now growNow() const { return {uptimeS(), mNet.unixNow(), mHistory.boot()}; }
@@ -578,6 +594,7 @@ class Sim : public HistoryPort
     Control mControl{mSensor, Dht11Decoder::kTrustedRange};
     Keeper mKeeper{mStore};
     GrowLifecycle mGrowsDo{mControl, mKeeper.persistence, *this};
+    WiringStore mWiring{mStore};
     NetCore mNet;
     Telegram mTelegram;
     TelegramWire::Job mJob;  // the one that is out
@@ -587,7 +604,7 @@ class Sim : public HistoryPort
     WebClients mClients;
     StatePush mPush;
     WebState mState;
-    WebApi mApi{{mControl, mNet, &mTelegram, mGrowsDo, *this}};
+    WebApi mApi{{mControl, mNet, &mTelegram, mGrowsDo, *this, mWiring}};
     std::deque<std::pair<uint32_t, std::string>> mQueue;
     uint64_t mMs = 0;
     uint64_t mJoinMs = 0;
@@ -623,7 +640,7 @@ std::string unhex(const std::string& hex)
 }
 }  // namespace
 
-// web-sim <scenario> <unix now> [speed] [telegram]
+// web-sim <scenario> <unix now> [speed] [telegram] [new]
 int main(int argc, char** argv)
 {
     const Scenario* scenario = nullptr;
@@ -637,7 +654,11 @@ int main(int argc, char** argv)
     const uint32_t speed = argc > 3 ? static_cast<uint32_t>(std::strtoul(argv[3], nullptr, 10)) : 1;
     const auto world = std::make_unique<World>();
     world->speed = speed;
-    world->realTelegram = argc > 4 && std::strcmp(argv[4], "telegram") == 0;
+    for (int i = 4; i < argc; ++i)
+    {
+        if (std::strcmp(argv[i], "telegram") == 0) world->realTelegram = true;
+        if (std::strcmp(argv[i], "new") == 0) world->newBox = true;
+    }
     auto sim = std::make_unique<Sim>(*world, *scenario,
                                      static_cast<uint32_t>(std::strtoul(argv[2], nullptr, 10)));
     std::puts("ready");
